@@ -1,0 +1,30 @@
+{
+  "benchmark": "byte_load_coalescing",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measures gfx942 vector global byte reads from a primed, at-most-4-KiB input on one CU. Each wave repeats 1024 loads with one outstanding vector load instruction at a time. Every wave uses the same lane addresses.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "num_waves",
+    "description": "Number of full wave64 wavefronts in the single workgroup",
+    "type": "int",
+    "values": [1, 2, 4, 8, 16]
+  },
+  "non_scaling_params": [
+    {
+      "name": "lane_stride_bytes",
+      "description": "Byte offset between consecutive lanes in a wave; zero makes all lanes read the same byte",
+      "type": "int",
+      "default": 1,
+      "values": [0, 1, 2, 4, 8, 16, 32, 64]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the shared vector-add warmer before timing. The measured workgroup primes its own target addresses in either mode.",
+      "type": "enum",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["byte_load_coalescing"]
+}

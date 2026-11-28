@@ -48,8 +48,16 @@ def check(repo):
             artifact.write_text('Timestamp fixture, not a compiled executable.\n')
             os.utime(artifact, (1600000010, 1600000010))
 
-        def query(phase, changed, expected):
-            for directory, target, supported in targets:
+        # The byte-load executable embeds a separately built simulator code object.
+        byte_load_target = next((t for t in targets if t[1] == 'byte_load_coalescing'), None)
+        if byte_load_target:
+            directory, target, _ = byte_load_target
+            code_object = tree / directory / (target + '.hsaco')
+            code_object.touch()
+            os.utime(code_object, (1600000005, 1600000005))
+
+        def query(phase, changed, expected, selected=targets):
+            for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
                     command = ['make', '-q', '-C', str(tree / directory),
@@ -70,6 +78,9 @@ def check(repo):
             query('header changed', header, 1)
             os.utime(tree / header, (1600000000, 1600000000))
         query('restored', None, 0)
+        if byte_load_target:
+            code_object.unlink()
+            query('code object missing', code_object.relative_to(tree), 1, [byte_load_target])
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)
 
 

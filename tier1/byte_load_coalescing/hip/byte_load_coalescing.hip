@@ -71,6 +71,7 @@ int main()
     bench_timer_t timer;
     bench_timer_create(&timer);
     bench_pass_warm();
+    // Capture the lap here so we can verify every lane before emitting a timing record.
     const bench_lap_t lap = bench_time_op(&timer, [&]() {
         BENCH_TIMING_CHECK(hipModuleLaunchKernel(kernel, 1, 1, 1, threads, 1, 1, 0, 0,
                                                  args, nullptr));
@@ -93,9 +94,9 @@ int main()
     char params[256];
     snprintf(params, sizeof(params),
              "\"num_waves\":%u,\"lane_stride_bytes\":%u,\"reads_per_lane\":%u,"
-             "\"num_blocks\":1,\"threads_per_block\":%u,\"vector_add_warmup\":%s,"
+             "\"num_blocks\":1,\"threads_per_block\":%u,"
              "\"verification\":\"full_cpu_v1\"",
-             waves, stride, reads_per_lane, threads, bench_vector_add_warmup() ? "true" : "false");
+             waves, stride, reads_per_lane, threads);
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

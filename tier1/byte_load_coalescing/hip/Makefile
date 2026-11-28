@@ -21,9 +21,7 @@ $(TARGET).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
 
-# Keep the same loadable file for simulator runs and embed its bytes in the
-# native executable. A linked executable is self-contained.
-.SECONDARY: $(TARGET).hsaco
+# Embed the same standalone code object that the simulator loads.
 $(TARGET): $(TARGET).hip $(TARGET).hsaco $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	ld -r -b binary -z noexecstack $(TARGET).hsaco -o $(TARGET)_blob.o
 	$(HIPCC) -O3 -std=c++14 $(TARGET).hip -Wl,$(TARGET)_blob.o -o $@

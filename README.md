@@ -18,7 +18,7 @@ The suite is designed to cover the widest possible diversity of GPU compute and 
 
 ## Overview
 
-This suite contains **123 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
+This suite contains **127 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
 
 ---
 
@@ -36,7 +36,7 @@ The rules split cleanly by implementation language: everything that matters when
 
 2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. The exceptions are `instruction_cost`, `loop_wait`, and `byte_load_coalescing`: their kernels are hand-written gfx942 assembly, so they exist for ROCm only and declare `"platforms": ["rocm"]` in their manifests.
 
-3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. The two gfx942 assembly benchmarks additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
+3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. The `instruction_cost` and `loop_wait` benchmarks additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
 
 **Measurement:**
 
@@ -120,7 +120,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (16)
+├── tier1/                          # Microbenchmarks (17)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/

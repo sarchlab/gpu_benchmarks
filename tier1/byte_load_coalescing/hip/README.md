@@ -28,7 +28,7 @@ BENCH_PARAM_num_waves=8 BENCH_PARAM_lane_stride_bytes=4 ./byte_load_coalescing
 
 Each process times one dispatch and emits a kernel record named
 `byte_load_coalescing` with GPU event `time_ms`, `host_time_ms`, wave count,
-stride, reads per lane, grid dimensions, warmer setting, and verification
+stride, reads per lane, grid dimensions, and verification
 status, followed by a summary. Use fresh processes for repeats.
 
 ## What the time covers
@@ -36,7 +36,8 @@ status, followed by a summary. Use fresh processes for repeats.
 The host initializes the entire 4096-byte input before timing. Every wave
 first loads its own lane addresses and waits. A workgroup barrier ensures
 every wave has primed the input on the measured CU before any enters the
-loop. Each wave then executes the following body 1024 times:
+loop. The loop starts on a 64-byte boundary so its 28-byte body fits in one
+instruction-cache line. Each wave executes it 1024 times:
 
 ```asm
 global_load_ubyte v3, v1, s[4:5]
@@ -76,7 +77,7 @@ A simulator can load the same file. The kernel accepts four explicit arguments:
 | 0 | 64-bit device pointer to the 4096-byte input, aligned to at least 64 bytes |
 | 8 | 64-bit device pointer to one 32-bit output per work-item |
 | 16 | 32-bit unsigned lane stride in bytes |
-| 20 | 32-bit unsigned loop count (1024 in every benchmark configuration) |
+| 20 | Positive 32-bit unsigned loop count (1024 in every benchmark configuration) |
 
 The HSA kernarg segment is 280 bytes including the implicit argument area.
 Launch a 1D grid with one full workgroup and identical grid and local sizes.

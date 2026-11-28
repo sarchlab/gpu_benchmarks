@@ -16,6 +16,7 @@ byte_load_coalescing:
 	global_load_ubyte v2, v1, s[4:5]
 	s_waitcnt vmcnt(0)
 	s_barrier
+	.p2alignl 6, 0xbf800000
 .Lread:
 	global_load_ubyte v3, v1, s[4:5]
 	s_waitcnt vmcnt(0)

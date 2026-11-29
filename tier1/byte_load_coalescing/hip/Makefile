@@ -9,6 +9,8 @@ endif
 
 TARGET := byte_load_coalescing
 COMMON := ../../../common_hip
+HSACOS := $(addprefix $(TARGET),.hsaco _nt.hsaco)
+BLOBS := $(HSACOS:.hsaco=_blob.o)
 ROCM_PATH ?= /opt/rocm
 ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
 HIPCC ?= hipcc
@@ -17,18 +19,23 @@ HIPCC ?= hipcc
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
-$(TARGET).hsaco: $(TARGET).S
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
-	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
+$(TARGET)_nt.hsaco: POLICY := -DNON_TEMPORAL
 
-# Embed the same standalone code object that the simulator loads.
-$(TARGET): $(TARGET).hip $(TARGET).hsaco $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	ld -r -b binary -z noexecstack $(TARGET).hsaco -o $(TARGET)_blob.o
-	$(HIPCC) -O3 -std=c++14 $(TARGET).hip -Wl,$(TARGET)_blob.o -o $@
+$(HSACOS): $(TARGET).S
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 $(POLICY) -c $< -o $(@:.hsaco=.o)
+	$(ROCM_LLVM)/ld.lld -shared $(@:.hsaco=.o) -o $@
+
+%_blob.o: %.hsaco
+	ld -r -b binary -z noexecstack $< -o $@
+
+# Include the standalone objects as well so a missing object is rebuilt even
+# when the previously embedded blob and executable are still present.
+$(TARGET): $(TARGET).hip $(HSACOS) $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/hip_cuda_compat.h
+	$(HIPCC) -O3 -std=c++14 $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
 else
 all $(TARGET):
 	@echo "$(TARGET): gfx942 assembly, ROCm only; nothing to build for PLATFORM=$(PLATFORM)"
 endif
 
 clean:
-	$(RM) $(TARGET) $(TARGET).o $(TARGET).hsaco $(TARGET)_blob.o
+	$(RM) $(TARGET) $(HSACOS:.hsaco=.o) $(HSACOS) $(BLOBS)

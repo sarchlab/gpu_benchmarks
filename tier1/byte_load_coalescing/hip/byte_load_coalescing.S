@@ -1,3 +1,9 @@
+#ifdef NON_TEMPORAL
+#define LOAD_POLICY nt
+#else
+#define LOAD_POLICY
+#endif
+
 	.amdhsa_code_object_version 6
 	.text
 	.protected byte_load_coalescing
@@ -12,17 +18,14 @@ byte_load_coalescing:
 	s_waitcnt lgkmcnt(0)
 	v_mul_lo_u32 v1, s8, v1              // same offsets in every wave
 
-	// Prime the exact addresses on this CU before any wave enters the loop.
-	global_load_ubyte v2, v1, s[4:5]
-	s_waitcnt vmcnt(0)
-	s_barrier
+	v_mov_b32 v2, 0                      // start without a priming load
 	.p2alignl 6, 0xbf800000
 .Lread:
-	global_load_ubyte v3, v1, s[4:5]
-	s_waitcnt vmcnt(0)
-	v_add_u32 v2, v2, v3
+	global_load_dword v3, v1, s[4:5] LOAD_POLICY
 	s_sub_u32 s9, s9, 1
 	s_cmp_lg_u32 s9, 0
+	s_waitcnt vmcnt(0)
+	v_add_u32 v2, v2, v3
 	s_cbranch_scc1 .Lread
 
 	v_lshlrev_b32 v0, 2, v0

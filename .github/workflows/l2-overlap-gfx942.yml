@@ -1,6 +1,7 @@
 name: L2 overlap gfx942
 on:
   push:
+    branches: [main]
     paths:
       - 'tier1/l2_overlap/**'
       - 'common_hip/**'
@@ -15,7 +16,7 @@ on:
 jobs:
   gfx942:
     runs-on: ubuntu-latest
-    container: rocm/dev-ubuntu-24.04:7.2.4
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/l2_overlap_gfx942.sh

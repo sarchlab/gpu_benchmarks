@@ -326,6 +326,12 @@ issues under R-13; this test does not establish their correctness.
 CUDA execution and ROCm execution must be reported separately. A CUDA pass or
 ROCm compile alone does not establish AMD runtime qualification (R-19).
 
+Run `bash tests/l2_overlap_gfx942.sh` in the ROCm 10.2.0 development image
+to exercise the L2 overlap CPU oracle under UBSan and inspect the linked
+gfx942 ELF image. This checks all K values for the paired read/write sequence,
+cache policy bits, distinct load destinations, checksum consumption, and
+the batch wait. See the [benchmark instructions](../tier1/l2_overlap/hip/README.md).
+
 `python3 tests/cache_bandwidth_geometry.py --compiler clang++` checks 230
 production geometry and JSON cases under fatal host sanitizers, including the
 private allocation cap and integer boundaries without allocating large buffers.

@@ -12,7 +12,7 @@ Four workgroups each launch one 64-lane wave. Only lane zero issues memory opera
 4. Read the remaining independent dwords, then the hot dword at A+4.
 5. Wait once for the vector batch, then add all K+2 load results to the checksum.
 
-Independent read i uses A+256+i×stride bytes. Compact mapping starts A at the start of its region and uses stride 128. Shifted mapping adds 896 bytes and uses stride 384. The allocation and all read addresses match within a pair. Distinct words avoid read/write data races. Each wave performs 1,021 rounds, issuing 4×(K+3) useful bytes per round plus one final checksum store per wave per launch. Timings include address arithmetic, checksum reduction, loop control and the final store. Increasing K changes each of these costs. Compare conflict/control at the same K and mapping. K counts issued independent load instructions per round. Queue limits and scheduling can constrain simultaneous requests.
+Independent read i uses A+256+i×stride bytes. Compact mapping starts A at the start of its region and uses stride 128. Shifted mapping adds 896 bytes and uses stride 384. The allocation and all read addresses match within a pair. Distinct words avoid read/write data races. Each wave performs 1,021 rounds, issuing 4×(K+3) useful bytes per round plus one final checksum store per wave per launch. Timings include address arithmetic, checksum reduction, loop control and the final store. Increasing K changes each of these costs. Compare conflict/control at the same K and mapping. K counts issued independent load instructions per round. At K=64 the ISA places 67 vector memory operations before the explicit wait. Hardware queues can throttle issue before that wait, so the number simultaneously outstanding requires separate measurement.
 
 ## Cache entry and replay
 
@@ -47,4 +47,4 @@ For example, plot the median and range across repetitions in each (session, warm
 
 ## Cross-build verification
 
-Run `bash tests/l2_overlap_gfx942.sh` on a Linux ROCm development system, or inside `rocm/dev-ubuntu-24.04:7.2.4`. The check exercises layout and checksum error detection on the CPU, builds the executable, extracts its embedded gfx942 image and checks the issued requests and waits for every K. It requires no GPU.
+Run `bash tests/l2_overlap_gfx942.sh` on a Linux ROCm development system, or inside `rocm/dev-ubuntu-24.04:10.2.0-full`. The check exercises layout and checksum error detection on the CPU, builds the executable, extracts its embedded gfx942 image and checks the issued requests and waits for every K. It requires no GPU.

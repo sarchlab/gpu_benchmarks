@@ -4,16 +4,18 @@ One workgroup issues vector global byte reads on one CU. At a fixed stride,
 adding waves increases the number of readers while keeping each wave's work
 and input addresses identical. At a fixed wave count, changing the stride
 changes which bytes the 64 lanes request together.
+The scaling parameter is `lane_stride_bytes`, with a separate series for each
+`num_waves` setting.
 
 | Setting | Values | Meaning |
 | --- | --- | --- |
 | `BENCH_PARAM_num_waves` | 1 (default), 2, 4, 8, 16 | Launch one block with `64 * num_waves` threads |
-| `BENCH_PARAM_lane_stride_bytes` | 0, 1 (default), 2, and 4 through 64 in steps of 4 bytes | Lane `l` reads `input[l * lane_stride_bytes]` |
+| `BENCH_PARAM_lane_stride_bytes` | 0, 1 (default), 2, and 4 through 256 in steps of 4 bytes | Lane `l` reads `input[l * lane_stride_bytes]` |
 | `BENCH_PARAM_vector_add_warmup` | true (default), false | Run the standard untimed vector-add warmer before the dispatch |
 
 Stride 0 makes every lane read the same byte. Stride 1 makes the wave read
-64 consecutive bytes. Stride 64 makes the lanes read 64 distinct bytes
-spread across 4 KiB. All waves address the same aligned input. The kernel
+64 consecutive bytes. Stride 256 spreads the 64 lane addresses across 16 KiB.
+All waves address the same 128-byte-aligned input. The kernel
 is hand-written gfx942 assembly, so even stride 0 executes a vector
 `global_load_ubyte` with all 64 lanes active.
 
@@ -33,7 +35,7 @@ status, followed by a summary. Use fresh processes for repeats.
 
 ## What the time covers
 
-The host initializes the entire 4096-byte input before timing. Every wave
+The host initializes the entire 16 KiB input before timing. Every wave
 first loads its own lane addresses and waits. A workgroup barrier ensures
 every wave has primed the input on the measured CU before any enters the
 loop. The loop starts on a 64-byte boundary so its 28-byte body fits in one
@@ -57,8 +59,8 @@ base pointers, stride and count. All input data reads are vector byte loads.
 For the loop alone, the useful lane-read count is
 `num_waves * 64 * 1024`, including repeated requests for the same address.
 The number of distinct input bytes is 1 at stride 0 and 64 otherwise. The
-number of distinct aligned 64-byte regions addressed per wave is
-`1 + floor(63 * lane_stride_bytes / 64)`. Actual cache hits and transaction
+number of distinct aligned 128-byte regions addressed per wave is
+`min(64, 1 + floor(63 * lane_stride_bytes / 128))`. Actual cache hits and transaction
 counts require hardware counters or simulator instrumentation. Reuse of this
 small footprint is intended to favor L1 hits. A plateau can reflect scheduling,
 load issue, waits, or cache behavior. Qualify clock state and cache residency
@@ -74,7 +76,7 @@ A simulator can load the same file. The kernel accepts four explicit arguments:
 
 | Byte offset | Argument |
 | ---: | --- |
-| 0 | 64-bit device pointer to the 4096-byte input, aligned to at least 64 bytes |
+| 0 | 64-bit device pointer to the 16 KiB input, aligned to at least 128 bytes |
 | 8 | 64-bit device pointer to one 32-bit output per work-item |
 | 16 | 32-bit unsigned lane stride in bytes |
 | 20 | Positive 32-bit unsigned loop count (1024 in every benchmark configuration) |

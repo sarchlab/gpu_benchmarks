@@ -1,6 +1,7 @@
 #include "../../../common_hip/bench_timing.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -10,6 +11,7 @@ extern "C" const unsigned char _binary_byte_load_coalescing_hsaco_start[];
 
 static constexpr char kernel_name[] = "byte_load_coalescing";
 static constexpr unsigned wave_size = 64;
+static constexpr uint32_t max_stride = 256;
 static constexpr uint32_t reads_per_lane = 1024;
 
 [[noreturn]] static void fail(const char *message)
@@ -32,12 +34,23 @@ static uint32_t parameter(const char *name, uint32_t fallback,
     fail(message);
 }
 
+static uint32_t stride_parameter()
+{
+    const char *value = getenv("BENCH_PARAM_lane_stride_bytes");
+    if (!value) return 1;
+    char *end = nullptr;
+    const unsigned long parsed = std::strtoul(value, &end, 10);
+    if (end == value || *end != '\0' || parsed > max_stride ||
+        (parsed > 2 && parsed % 4 != 0) || std::to_string(parsed) != value) {
+        fail("Unsupported value for BENCH_PARAM_lane_stride_bytes");
+    }
+    return static_cast<uint32_t>(parsed);
+}
+
 int main()
 {
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
-    uint32_t stride = parameter("BENCH_PARAM_lane_stride_bytes", 1,
-                                {0, 1, 2, 4, 8, 12, 16, 20, 24, 28, 32,
-                                 36, 40, 44, 48, 52, 56, 60, 64});
+    uint32_t stride = stride_parameter();
     const unsigned threads = wave_size * waves;
 
     int device;
@@ -55,7 +68,7 @@ int main()
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, _binary_byte_load_coalescing_hsaco_start));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
-    std::vector<uint8_t> input(4096);
+    std::vector<uint8_t> input(wave_size * max_stride);
     for (size_t i = 0; i < input.size(); ++i) {
         input[i] = 1 + ((17 * i + i / 64) % 251);
     }
@@ -63,7 +76,7 @@ int main()
     uint32_t *d_output;
     const size_t output_bytes = threads * sizeof(uint32_t);
     BENCH_TIMING_CHECK(hipMalloc(&d_input, input.size()));
-    if (reinterpret_cast<uintptr_t>(d_input) % 64 != 0) fail("Input base must be 64-byte aligned");
+    if (reinterpret_cast<uintptr_t>(d_input) % 128 != 0) fail("Input base must be 128-byte aligned");
     BENCH_TIMING_CHECK(hipMalloc(&d_output, output_bytes));
     BENCH_TIMING_CHECK(hipMemcpy(d_input, input.data(), input.size(), hipMemcpyHostToDevice));
     BENCH_TIMING_CHECK(hipMemset(d_output, 0xff, output_bytes));

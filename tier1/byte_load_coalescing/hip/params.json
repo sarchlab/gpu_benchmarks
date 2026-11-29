@@ -2,21 +2,28 @@
   "benchmark": "byte_load_coalescing",
   "tier": 1,
   "suite": "microbench",
-  "description": "Measures gfx942 vector global byte reads from a primed, at-most-4-KiB input on one CU. Each wave repeats 1024 loads with one outstanding vector load instruction at a time. Every wave uses the same lane addresses.",
+  "description": "Measures gfx942 vector global byte reads from a primed input on one CU, scaling the byte stride between lanes. Each wave repeats 1024 loads with one outstanding vector load instruction at a time. Every wave uses the same lane addresses.",
   "platforms": ["rocm"],
   "scaling_param": {
-    "name": "num_waves",
-    "description": "Number of full wave64 wavefronts in the single workgroup",
+    "name": "lane_stride_bytes",
+    "description": "Byte offset between consecutive lanes in a wave. Zero makes all lanes read the same byte.",
     "type": "int",
-    "values": [1, 2, 4, 8, 16]
+    "values": [
+      0, 1, 2, 4, 8, 12, 16, 20, 24, 28, 32,
+      36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80,
+      84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128,
+      132, 136, 140, 144, 148, 152, 156, 160, 164, 168, 172, 176,
+      180, 184, 188, 192, 196, 200, 204, 208, 212, 216, 220, 224,
+      228, 232, 236, 240, 244, 248, 252, 256
+    ]
   },
   "non_scaling_params": [
     {
-      "name": "lane_stride_bytes",
-      "description": "Byte offset between consecutive lanes in a wave; zero makes all lanes read the same byte",
+      "name": "num_waves",
+      "description": "Number of full wave64 wavefronts in the single workgroup",
       "type": "int",
       "default": 1,
-      "values": [0, 1, 2, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64]
+      "values": [1, 2, 4, 8, 16]
     },
     {
       "name": "vector_add_warmup",

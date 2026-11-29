@@ -34,7 +34,7 @@ The rules split cleanly by implementation language: everything that matters when
 
 1. **Preserve the upstream algorithm; source-level identity is not required.** A Tier 2 benchmark may be an independent HIP/CUDA reimplementation rather than a copy of the upstream source. It is faithful when it preserves the upstream workload's problem definition, mathematical operations or recurrence, algorithmic stages and data dependencies, boundary and termination rules, and asymptotic work and parameter scaling. Exact source text, host scaffolding, memory layout, tiling, thread/block mapping, and kernel decomposition may differ, and portability or correctness fixes are allowed, provided they do not change those algorithmic semantics. Material implementation differences must be documented. Omitting a defining stage, substituting a different algorithm or numerical problem, changing update or convergence semantics, moving defining GPU work out of the measured workload, or changing how work scales is not faithful; such a variant must be brought into alignment or identified as a different benchmark rather than presented as the upstream workload.
 
-2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. The exceptions are `instruction_cost` and `loop_wait`: their kernels are hand-written gfx942 assembly, so they exist for ROCm only and declare `"platforms": ["rocm"]` in their manifests.
+2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. ROCm-only benchmarks declare `"platforms": ["rocm"]` in their manifests.
 
 3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. The two gfx942 assembly benchmarks additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
 
@@ -129,6 +129,7 @@ gpu_benchmarks/
 │   ├── int32_throughput/
 │   ├── cache_latency/
 │   ├── code_fetch_latency/
+│   ├── l2_overlap/                 # gfx942 mixed-access conflict/control pairs
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
 │   ├── mixbench/
@@ -286,6 +287,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `shared_mem_bandwidth` | GB/s | Shared/threadgroup memory bandwidth (single SM/CU) |
 | `atomic_operations` | Gattempts/s | [Fixed-attempt contended Add/CAS/Min](tier1/atomic_operations/hip/README.md); CAS includes an atomic read and success bookkeeping |
 | `warp_shuffle` | Gops/s | Warp/SIMD shuffle issue rate (single SM/CU, dependent chain) |
+| `l2_overlap` | ms | [gfx942 overlap under same-line read/write contention](tier1/l2_overlap/hip/README.md) |
 | `cache_bandwidth` | GB/s | Cache-hierarchy bandwidth vs working-set size (shared/private modes) |
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |

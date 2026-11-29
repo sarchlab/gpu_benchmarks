@@ -1,0 +1,21 @@
+name: L2 overlap gfx942
+on:
+  push:
+    paths:
+      - 'tier1/l2_overlap/**'
+      - 'common_hip/**'
+      - 'tests/l2_overlap_*'
+      - '.github/workflows/l2-overlap-gfx942.yml'
+  pull_request:
+    paths:
+      - 'tier1/l2_overlap/**'
+      - 'common_hip/**'
+      - 'tests/l2_overlap_*'
+      - '.github/workflows/l2-overlap-gfx942.yml'
+jobs:
+  gfx942:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:7.2.4
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/l2_overlap_gfx942.sh

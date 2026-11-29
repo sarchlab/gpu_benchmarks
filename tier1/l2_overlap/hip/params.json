@@ -1,0 +1,37 @@
+{
+  "benchmark": "l2_overlap",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Paired gfx942 vector read/write batches on a primed working set. Compare conflict and control at each independent-read count and mapping.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "k",
+    "description": "Independent vector dword reads issued per round in addition to the two hot reads and one store",
+    "type": "int",
+    "values": [0, 1, 4, 8, 16, 32, 64]
+  },
+  "non_scaling_params": [
+    {
+      "name": "mode",
+      "description": "Conflict places the store on the read line; control moves it to the adjacent line",
+      "type": "enum",
+      "default": "conflict",
+      "values": ["conflict", "control"]
+    },
+    {
+      "name": "mapping",
+      "description": "Compact uses offset 0 and stride 128 bytes; shifted uses offset 896 and stride 384 bytes",
+      "type": "enum",
+      "default": "compact",
+      "values": ["compact", "shifted"]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock warmer before the mandatory untimed primer",
+      "type": "enum",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["l2_overlap_k0", "l2_overlap_k1", "l2_overlap_k4", "l2_overlap_k8", "l2_overlap_k16", "l2_overlap_k32", "l2_overlap_k64"]
+}

@@ -48,12 +48,12 @@ def check(repo):
             artifact.write_text('Timestamp fixture, not a compiled executable.\n')
             os.utime(artifact, (1600000010, 1600000010))
 
-        # The byte-load executable embeds a separately built simulator code object.
-        byte_load_target = next((t for t in targets if t[1] == 'byte_load_coalescing'), None)
+        # The strided-access executable embeds a separately built simulator code object.
+        strided_target = next((t for t in targets if t[1] == 'strided_access'), None)
         code_objects = []
-        if byte_load_target:
-            directory, target, _ = byte_load_target
-            suffixes = ('', '_nt')
+        if strided_target:
+            directory, target, _ = strided_target
+            suffixes = ('', '_nt', '_buffer', '_buffer_nt')
             makefile = (tree / directory / 'Makefile').read_text()
             if 'HSACOS' not in makefile:
                 suffixes = ('',)
@@ -72,7 +72,7 @@ def check(repo):
             for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
-                    if (target == 'byte_load_coalescing' and
+                    if (target == 'strided_access' and
                             changed == Path('common_hip/bench_warmup.h') and
                             'bench_warmup.h' not in (tree / directory / 'Makefile').read_text()):
                         wanted = 0
@@ -96,7 +96,7 @@ def check(repo):
         query('restored', None, 0)
         for code_object in code_objects:
             code_object.unlink()
-            query('code object missing', code_object.relative_to(tree), 1, [byte_load_target])
+            query('code object missing', code_object.relative_to(tree), 1, [strided_target])
             code_object.touch()
             os.utime(code_object, (1600000005, 1600000005))
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)

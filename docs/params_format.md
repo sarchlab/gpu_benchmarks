@@ -36,6 +36,7 @@ Every benchmark directory contains a `params.json` file that fully describes the
 | `scaling_param` | object | **yes** | The single scaling parameter (see below) |
 | `non_scaling_params` | array | **yes** | Zero or more non-scaling parameters (see below) |
 | `kernels` | array | **yes** | List of kernel names emitted by this benchmark. An empty `[]` disables output name checking for compatibility, but a successful run still needs at least one timed `kernel` event |
+| `exclude_non_scaling` | array | no | Partial assignments of non-scaling parameters. A run is omitted when all name/value pairs in any one assignment match. |
 | `metrics` | array | no | Optional list of metric descriptors (see below) |
 
 ### Scaling Parameter Object

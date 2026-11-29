@@ -1014,6 +1014,8 @@ def select_doc(params, best, n_traj, version, reason):
         }
     _, ns, (k, s), n_usable = best
     doc = json.loads(json.dumps(params))
+    # Selection already contains one legal combination.
+    doc.pop('exclude_non_scaling', None)
     combo = json.loads(ns)
     idx = [s + i * k for i in range(SELECT_POINTS)]
     raw = params['scaling_param']['values']

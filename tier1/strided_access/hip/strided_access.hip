@@ -1,5 +1,7 @@
 #include "../../../common_hip/bench_timing.h"
 
+#include "buffer_layout.h"
+
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -7,10 +9,13 @@
 #include <string>
 #include <vector>
 
-extern "C" const unsigned char _binary_byte_load_coalescing_hsaco_start[];
-extern "C" const unsigned char _binary_byte_load_coalescing_nt_hsaco_start[];
+extern "C" const unsigned char _binary_strided_access_hsaco_start[];
+extern "C" const unsigned char _binary_strided_access_nt_hsaco_start[];
 
-static constexpr char kernel_name[] = "byte_load_coalescing";
+extern "C" const unsigned char _binary_strided_access_buffer_hsaco_start[];
+extern "C" const unsigned char _binary_strided_access_buffer_nt_hsaco_start[];
+
+static constexpr char kernel_name[] = "strided_access";
 static constexpr unsigned wave_size = 64;
 static constexpr size_t load_bytes = sizeof(uint32_t);
 
@@ -49,48 +54,54 @@ static uint32_t stride_parameter()
     return static_cast<uint32_t>(parsed);
 }
 
-static bool non_temporal_parameter()
+static bool setting(const char *name, const char *default_value, const char *other)
 {
-    const char *value = getenv("BENCH_PARAM_cache_policy");
-    if (!value || strcmp(value, "T") == 0) return false;
-    if (strcmp(value, "NT") == 0) return true;
-    fail("BENCH_PARAM_cache_policy must be T or NT");
+    const char *value = getenv(name);
+    if (!value || strcmp(value, default_value) == 0) return false;
+    if (strcmp(value, other) == 0) return true;
+    fail((std::string(name) + " must be " + default_value + " or " + other).c_str());
 }
 
-static const void *code_object(bool nt)
+static const void *code_object(bool buffer, bool nt)
 {
-    return nt ? _binary_byte_load_coalescing_nt_hsaco_start
-              : _binary_byte_load_coalescing_hsaco_start;
+    if (buffer) return nt ? _binary_strided_access_buffer_nt_hsaco_start
+                          : _binary_strided_access_buffer_hsaco_start;
+    return nt ? _binary_strided_access_nt_hsaco_start : _binary_strided_access_hsaco_start;
 }
 
-static uint8_t input_at(size_t offset)
+static uint32_t input_at(size_t logical_offset)
 {
-    return 1 + ((17 * offset + offset / 64) % 251);
+    return 0x9e3779b9u ^ uint32_t(logical_offset / load_bytes);
 }
 
-static void initialize_input(uint8_t *input, uint32_t stride, size_t span)
+static void initialize_input(uint8_t *input, uint32_t stride, const BufferLayout &layout, size_t span)
 {
-    if (stride <= 256) {
-        std::vector<uint8_t> data(span);
+    if (span <= 63 * 256 + load_bytes) {
+        std::vector<uint32_t> data(span / load_bytes);
         for (size_t lane = 0; lane < wave_size; ++lane) {
-            const size_t offset = lane * stride;
-            data[offset] = input_at(offset);
+            const size_t offset = layout.byte_offset(lane);
+            data[offset / load_bytes] = input_at(lane * stride);
         }
         BENCH_TIMING_CHECK(hipMemcpy(input, data.data(), span, hipMemcpyHostToDevice));
         return;
     }
     // Populate the touched locations without writing every page in the span.
     for (size_t lane = 0; lane < wave_size; ++lane) {
-        const size_t offset = lane * stride;
-        const uint8_t value[load_bytes] = {input_at(offset), 0, 0, 0};
-        BENCH_TIMING_CHECK(hipMemcpy(input + offset, value, load_bytes, hipMemcpyHostToDevice));
+        const size_t offset = layout.byte_offset(lane);
+        const uint32_t value = input_at(lane * stride);
+        BENCH_TIMING_CHECK(hipMemcpy(input + offset, &value, load_bytes, hipMemcpyHostToDevice));
     }
 }
 
 int main()
 {
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
-    const bool nt = non_temporal_parameter();
+    const bool nt = setting("BENCH_PARAM_cache_policy", "T", "NT");
+    const bool buffer = setting("BENCH_PARAM_load_mode", "global", "buffer");
+    const bool cache_swizzle = setting("BENCH_PARAM_cache_swizzle", "off", "on");
+    const bool address_swizzle = setting("BENCH_PARAM_address_swizzle", "off", "on");
+    if (!buffer && (cache_swizzle || address_swizzle))
+        fail("Swizzle controls require buffer load mode");
     uint32_t stride = stride_parameter();
     uint32_t count = parameter("BENCH_PARAM_reads_per_lane", 512, {1, 8, 64, 512});
     const unsigned threads = wave_size * waves;
@@ -102,25 +113,31 @@ int main()
     const char *arch = properties.gcnArchName;
     if (strncmp(arch, "gfx942", 6) != 0 || (arch[6] != '\0' && arch[6] != ':')) {
         fprintf(stderr, "Detected architecture %s\n", arch);
-        fail("byte_load_coalescing requires gfx942");
+        fail("strided_access requires gfx942");
     }
 
     hipModule_t module;
     hipFunction_t kernel;
-    BENCH_TIMING_CHECK(hipModuleLoadData(&module, code_object(nt)));
+    BENCH_TIMING_CHECK(hipModuleLoadData(&module, code_object(buffer, nt)));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
     uint8_t *d_input;
     uint32_t *d_output;
-    const size_t span = (wave_size - 1) * static_cast<size_t>(stride) + load_bytes;
+    const auto layout = BufferLayout::from_stride(stride, address_swizzle);
+    const size_t span = layout.byte_offset(wave_size - 1) + load_bytes;
     const size_t output_bytes = threads * sizeof(uint32_t);
     BENCH_TIMING_CHECK(hipMalloc(&d_input, span));
     if (reinterpret_cast<uintptr_t>(d_input) % 128 != 0) fail("Input base must be 128-byte aligned");
     BENCH_TIMING_CHECK(hipMalloc(&d_output, output_bytes));
-    initialize_input(d_input, stride, span);
+    initialize_input(d_input, stride, layout, span);
     BENCH_TIMING_CHECK(hipMemset(d_output, 0xff, output_bytes));
 
-    void *args[] = {&d_input, &d_output, &stride, &count};
+    const uintptr_t base = reinterpret_cast<uintptr_t>(d_input);
+    if (buffer && (base >> 48)) fail("Input address does not fit the gfx942 buffer descriptor");
+    BufferDescriptor descriptor = layout.descriptor(base, cache_swizzle);
+    uint32_t step = buffer ? layout.lane_index_step : stride;
+    void *input_arg = buffer ? static_cast<void *>(&descriptor) : static_cast<void *>(&d_input);
+    void *args[] = {input_arg, &d_output, &step, &count};
     bench_timer_t timer;
     bench_timer_create(&timer);
     const bench_lap_t lap = bench_time_op(&timer, [&]() {
@@ -142,13 +159,15 @@ int main()
     BENCH_TIMING_CHECK(hipFree(d_output));
     BENCH_TIMING_CHECK(hipFree(d_input));
     BENCH_TIMING_CHECK(hipModuleUnload(module));
-    char params[384];
+    char params[512];
     snprintf(params, sizeof(params),
              "\"num_waves\":%u,\"lane_stride_bytes\":%u,\"reads_per_lane\":%u,"
+             "\"load_mode\":\"%s\",\"cache_swizzle\":\"%s\",\"address_swizzle\":\"%s\","
              "\"cache_policy\":\"%s\",\"load_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
              "\"verification\":\"full_cpu_v1\"",
-             waves, stride, count, nt ? "NT" : "T", threads);
+             waves, stride, count, buffer ? "buffer" : "global",
+             cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", threads);
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

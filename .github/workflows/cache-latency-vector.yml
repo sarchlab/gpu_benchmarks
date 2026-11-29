@@ -1,0 +1,20 @@
+name: Check gfx942 vector pointer chase
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/cache_latency_vector/hip/**'
+      - 'common_hip/**'
+      - 'tests/cache_latency_vector_isa.py'
+      - '.github/workflows/cache-latency-vector.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+jobs:
+  verify-isa:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:7.2.4
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C tier1/cache_latency_vector/hip PLATFORM=rocm check-isa

@@ -9,7 +9,7 @@ make PLATFORM=rocm check-isa
 ./cache_latency_vector 4096
 ```
 
-The build targets gfx942 explicitly. The ISA check extracts the gfx942 code object from the linked executable and disassembles it. In a Linux ROCm 7.2.4 cross-build, the original measured chase used `s_load_dword s2, s[8:9], 0x0` and `s_waitcnt lgkmcnt(0)`. The new measured loop was:
+The build targets gfx942 explicitly. The ISA check extracts the gfx942 code object from the linked executable and disassembles it. CI uses ROCm 10.2.0, cross-builds both the original HIP benchmark and this variant, and prints their linked gfx942 instructions alongside the compiler version. The vector loop below illustrates the expected instruction sequence. Register allocation can vary.
 
 ```asm
 global_load_dword v1, v1, s[4:5]
@@ -19,7 +19,7 @@ s_cmp_lg_u32 s2, 0
 s_cbranch_scc1 loop
 ```
 
-The load has SC1, SC0 and NT clear, enabling temporal vector L1 caching on CDNA3. Load policy permits L1 hits. Cache capacity, mapping and dispatch placement determine the observed hit rate. [AMD cache policy reference](https://rocm-handbook.amd.com/projects/amd-rocm-optimization-guide/en/latest/compiler-builtins/cross-arch/direct-to-lds-builtins.html#cache-policy-aux-parameter)
+The load has SC1, SC0 and NT clear, enabling temporal vector L1 caching on CDNA3. Load policy permits L1 hits. Cache capacity, mapping and dispatch placement determine the observed hit rate. [AMD CDNA3 ISA, §9.1.10.2, Table 48](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-mi300-cdna3-instruction-set-architecture.pdf)
 
 ## Workload and timing
 

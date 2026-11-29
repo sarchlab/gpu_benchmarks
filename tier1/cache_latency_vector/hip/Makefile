@@ -20,7 +20,7 @@ $(TARGET): $(TARGET).hip $(wildcard ../../../common_hip/*.h)
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -o $@
 
 check-isa: $(TARGET)
-	python3 ../../../tests/cache_latency_vector_isa.py $(ROCM_LLVM) $(TARGET)
+	python3 ../../../tests/cache_latency_vector_isa.py $(ROCM_LLVM) $(TARGET) $(LEGACY_BINARY)
 else
 all:
 	@echo "cache_latency_vector requires ROCm and gfx942"

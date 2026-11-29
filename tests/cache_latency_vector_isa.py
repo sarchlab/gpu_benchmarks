@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 
-def check(llvm, binary):
+def disassemble(llvm, binary):
     with tempfile.TemporaryDirectory() as work:
         fat = Path(work) / "hip.fat"
         obj = Path(work) / "gfx942.hsaco"
@@ -15,7 +15,10 @@ def check(llvm, binary):
         subprocess.run([llvm / "clang-offload-bundler", "-unbundle", "-type=o",
                         "-targets=hipv4-amdgcn-amd-amdhsa--gfx942", f"-input={fat}",
                         f"-output={obj}"], check=True)
-        listing = subprocess.check_output([llvm / "llvm-objdump", "-d", obj], text=True)
+        return subprocess.check_output([llvm / "llvm-objdump", "-d", "--demangle", obj], text=True)
+
+
+def check_vector(listing):
 
     symbol = re.search(r"^([0-9a-fA-F]+) <vector_pointer_chase_kernel>:$", listing, re.M)
     if not symbol:
@@ -40,4 +43,14 @@ def check(llvm, binary):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]), Path(sys.argv[2]))
+    llvm = Path(sys.argv[1])
+    check_vector(disassemble(llvm, Path(sys.argv[2])))
+    if len(sys.argv) == 4:
+        # The compiler selects this kernel's memory path. Record the actual
+        # loop, including its wait and backedge, for the build under test.
+        listing = disassemble(llvm, Path(sys.argv[3]))
+        legacy = re.search(r"^\w+ <pointer_chase_kernel\([^\n]*\)>:\n(.*?)\bs_endpgm\b",
+                           listing, re.M | re.S)
+        if not legacy:
+            raise ValueError("missing original HIP pointer_chase_kernel")
+        print(legacy[0])

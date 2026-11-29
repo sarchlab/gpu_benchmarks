@@ -138,7 +138,7 @@ gpu_benchmarks/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
-│   ├── byte_load_coalescing/       # ROCm only: wave64 byte reads at controlled lane strides
+│   ├── strided_access/       # ROCm only: wave64 dword reads at controlled lane strides
 │   └── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
@@ -293,7 +293,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
-| `byte_load_coalescing` | µs/dispatch | [One-workgroup gfx942 byte reads](tier1/byte_load_coalescing/hip/README.md) across wave counts and lane strides on AMD ROCm |
+| `strided_access` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_access/hip/README.md) across wave counts and lane strides on AMD ROCm |
 
 ---
 

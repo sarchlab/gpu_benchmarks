@@ -29,17 +29,18 @@ type NonScalingParam struct {
 
 // BenchmarkParams represents a parsed params.json.
 type BenchmarkParams struct {
-	Benchmark       string            `json:"benchmark"`
-	Tier            int               `json:"tier"`
-	Suite           string            `json:"suite"`
-	Description     string            `json:"description"`
-	ScalingParam    ScalingParam      `json:"scaling_param"`
-	NonScalingParams []NonScalingParam `json:"non_scaling_params"`
-	Kernels         []string          `json:"kernels"`
-	Language        string            `json:"language,omitempty"`
+	Benchmark         string                   `json:"benchmark"`
+	Tier              int                      `json:"tier"`
+	Suite             string                   `json:"suite"`
+	Description       string                   `json:"description"`
+	ScalingParam      ScalingParam             `json:"scaling_param"`
+	NonScalingParams  []NonScalingParam        `json:"non_scaling_params"`
+	ExcludeNonScaling []map[string]interface{} `json:"exclude_non_scaling,omitempty"`
+	Kernels           []string                 `json:"kernels"`
+	Language          string                   `json:"language,omitempty"`
 	// Platforms lists the platforms ("cuda", "rocm") the benchmark exists
 	// for. Empty means every platform.
-	Platforms       []string          `json:"platforms,omitempty"`
+	Platforms []string `json:"platforms,omitempty"`
 
 	// Internal fields (not from JSON)
 	Dir        string `json:"-"`
@@ -320,6 +321,9 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 			for k, v := range fixed {
 				nsDict[k] = v
 			}
+			if excludedNS(nsDict, params.ExcludeNonScaling) {
+				continue
+			}
 			configs = append(configs, configPair{
 				ScalingValue: sv,
 				NSDict:       nsDict,
@@ -327,6 +331,23 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 		}
 	}
 	return configs
+}
+
+// A partial assignment excludes a configuration when all named values match.
+func excludedNS(config map[string]interface{}, exclusions []map[string]interface{}) bool {
+	for _, rule := range exclusions {
+		match := true
+		for name, value := range rule {
+			if config[name] != value {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // coerceParamValue converts a CLI-provided string to the JSON-native type a

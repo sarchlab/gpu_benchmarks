@@ -1,5 +1,5 @@
 {
-  "benchmark": "byte_load_coalescing",
+  "benchmark": "strided_access",
   "tier": 1,
   "suite": "microbench",
   "description": "Measures repeated gfx942 vector 4-byte loads without a primer. One wave load is outstanding per wave, and all waves reuse the same lane addresses.",
@@ -33,7 +33,7 @@
     },
     {
       "name": "lane_stride_bytes",
-      "description": "Aligned byte offset between consecutive lanes. Zero makes all lanes read the same dword.",
+      "description": "Logical byte spacing between lanes before address swizzling. Zero broadcasts one dword.",
       "type": "int",
       "default": 4,
       "values": [
@@ -118,9 +118,49 @@
         "T",
         "NT"
       ]
+    },
+    {
+      "name": "load_mode",
+      "description": "gfx942 vector load addressing mode.",
+      "type": "enum",
+      "default": "global",
+      "values": [
+        "global",
+        "buffer"
+      ]
+    },
+    {
+      "name": "cache_swizzle",
+      "description": "Buffer resource descriptor bit 62.",
+      "type": "enum",
+      "default": "off",
+      "values": [
+        "off",
+        "on"
+      ]
+    },
+    {
+      "name": "address_swizzle",
+      "description": "Buffer resource descriptor bit 63.",
+      "type": "enum",
+      "default": "off",
+      "values": [
+        "off",
+        "on"
+      ]
     }
   ],
   "kernels": [
-    "byte_load_coalescing"
+    "strided_access"
+  ],
+  "exclude_non_scaling": [
+    {
+      "load_mode": "global",
+      "cache_swizzle": "on"
+    },
+    {
+      "load_mode": "global",
+      "address_swizzle": "on"
+    }
   ]
 }

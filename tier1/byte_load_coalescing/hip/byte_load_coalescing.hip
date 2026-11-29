@@ -8,11 +8,11 @@
 #include <vector>
 
 extern "C" const unsigned char _binary_byte_load_coalescing_hsaco_start[];
+extern "C" const unsigned char _binary_byte_load_coalescing_nt_hsaco_start[];
 
 static constexpr char kernel_name[] = "byte_load_coalescing";
 static constexpr unsigned wave_size = 64;
-static constexpr uint32_t max_stride = 256;
-static constexpr uint32_t reads_per_lane = 1024;
+static constexpr size_t load_bytes = sizeof(uint32_t);
 
 [[noreturn]] static void fail(const char *message)
 {
@@ -29,28 +29,70 @@ static uint32_t parameter(const char *name, uint32_t fallback,
     for (uint32_t choice : allowed) {
         if (std::to_string(choice) == value) return choice;
     }
-    char message[96];
-    snprintf(message, sizeof(message), "Unsupported value for %s", name);
-    fail(message);
+    std::string message = std::string("Unsupported value for ") + name;
+    fail(message.c_str());
 }
 
 static uint32_t stride_parameter()
 {
     const char *value = getenv("BENCH_PARAM_lane_stride_bytes");
-    if (!value) return 1;
+    if (!value) return 4;
     char *end = nullptr;
     const unsigned long parsed = std::strtoul(value, &end, 10);
-    if (end == value || *end != '\0' || parsed > max_stride ||
-        (parsed > 2 && parsed % 4 != 0) || std::to_string(parsed) != value) {
+    const bool small = parsed <= 256 && parsed % load_bytes == 0;
+    const bool large = parsed == 1024 || parsed == 2048 || parsed == 4096 ||
+                       parsed == 16384 || parsed == 524288;
+    if (end == value || *end != '\0' || (!small && !large) ||
+        std::to_string(parsed) != value) {
         fail("Unsupported value for BENCH_PARAM_lane_stride_bytes");
     }
     return static_cast<uint32_t>(parsed);
 }
 
+static bool non_temporal_parameter()
+{
+    const char *value = getenv("BENCH_PARAM_cache_policy");
+    if (!value || strcmp(value, "T") == 0) return false;
+    if (strcmp(value, "NT") == 0) return true;
+    fail("BENCH_PARAM_cache_policy must be T or NT");
+}
+
+static const void *code_object(bool nt)
+{
+    return nt ? _binary_byte_load_coalescing_nt_hsaco_start
+              : _binary_byte_load_coalescing_hsaco_start;
+}
+
+static uint8_t input_at(size_t offset)
+{
+    return 1 + ((17 * offset + offset / 64) % 251);
+}
+
+static void initialize_input(uint8_t *input, uint32_t stride, size_t span)
+{
+    if (stride <= 256) {
+        std::vector<uint8_t> data(span);
+        for (size_t lane = 0; lane < wave_size; ++lane) {
+            const size_t offset = lane * stride;
+            data[offset] = input_at(offset);
+        }
+        BENCH_TIMING_CHECK(hipMemcpy(input, data.data(), span, hipMemcpyHostToDevice));
+        return;
+    }
+    // Populate the touched locations without writing every page in the span.
+    for (size_t lane = 0; lane < wave_size; ++lane) {
+        const size_t offset = lane * stride;
+        const uint8_t value[load_bytes] = {input_at(offset), 0, 0, 0};
+        BENCH_TIMING_CHECK(hipMemcpy(input + offset, value, load_bytes, hipMemcpyHostToDevice));
+    }
+}
+
 int main()
 {
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
+    const bool nt = non_temporal_parameter();
     uint32_t stride = stride_parameter();
+    uint32_t count = parameter("BENCH_PARAM_reads_per_lane", 512, {1, 8, 64, 512});
     const unsigned threads = wave_size * waves;
 
     int device;
@@ -65,28 +107,22 @@ int main()
 
     hipModule_t module;
     hipFunction_t kernel;
-    BENCH_TIMING_CHECK(hipModuleLoadData(&module, _binary_byte_load_coalescing_hsaco_start));
+    BENCH_TIMING_CHECK(hipModuleLoadData(&module, code_object(nt)));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
-    std::vector<uint8_t> input(wave_size * max_stride);
-    for (size_t i = 0; i < input.size(); ++i) {
-        input[i] = 1 + ((17 * i + i / 64) % 251);
-    }
     uint8_t *d_input;
     uint32_t *d_output;
+    const size_t span = (wave_size - 1) * static_cast<size_t>(stride) + load_bytes;
     const size_t output_bytes = threads * sizeof(uint32_t);
-    BENCH_TIMING_CHECK(hipMalloc(&d_input, input.size()));
+    BENCH_TIMING_CHECK(hipMalloc(&d_input, span));
     if (reinterpret_cast<uintptr_t>(d_input) % 128 != 0) fail("Input base must be 128-byte aligned");
     BENCH_TIMING_CHECK(hipMalloc(&d_output, output_bytes));
-    BENCH_TIMING_CHECK(hipMemcpy(d_input, input.data(), input.size(), hipMemcpyHostToDevice));
+    initialize_input(d_input, stride, span);
     BENCH_TIMING_CHECK(hipMemset(d_output, 0xff, output_bytes));
 
-    uint32_t count = reads_per_lane;
     void *args[] = {&d_input, &d_output, &stride, &count};
     bench_timer_t timer;
     bench_timer_create(&timer);
-    bench_pass_warm();
-    // Capture the lap here so we can verify every lane before emitting a timing record.
     const bench_lap_t lap = bench_time_op(&timer, [&]() {
         BENCH_TIMING_CHECK(hipModuleLaunchKernel(kernel, 1, 1, 1, threads, 1, 1, 0, 0,
                                                  args, nullptr));
@@ -96,7 +132,7 @@ int main()
     std::vector<uint32_t> output(threads);
     BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output_bytes, hipMemcpyDeviceToHost));
     for (unsigned i = 0; i < threads; ++i) {
-        const uint32_t expected = (1 + reads_per_lane) * input[(i % wave_size) * stride];
+        const uint32_t expected = count * input_at((i % wave_size) * static_cast<size_t>(stride));
         if (output[i] != expected) {
             fprintf(stderr, "Thread %u stored %u, expected %u\n", i, output[i], expected);
             fail("Stored result differs from the CPU reference");
@@ -106,12 +142,13 @@ int main()
     BENCH_TIMING_CHECK(hipFree(d_output));
     BENCH_TIMING_CHECK(hipFree(d_input));
     BENCH_TIMING_CHECK(hipModuleUnload(module));
-    char params[256];
+    char params[384];
     snprintf(params, sizeof(params),
              "\"num_waves\":%u,\"lane_stride_bytes\":%u,\"reads_per_lane\":%u,"
+             "\"cache_policy\":\"%s\",\"load_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
              "\"verification\":\"full_cpu_v1\"",
-             waves, stride, reads_per_lane, threads);
+             waves, stride, count, nt ? "NT" : "T", threads);
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

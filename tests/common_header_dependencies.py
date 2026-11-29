@@ -50,16 +50,32 @@ def check(repo):
 
         # The byte-load executable embeds a separately built simulator code object.
         byte_load_target = next((t for t in targets if t[1] == 'byte_load_coalescing'), None)
+        code_objects = []
         if byte_load_target:
             directory, target, _ = byte_load_target
-            code_object = tree / directory / (target + '.hsaco')
-            code_object.touch()
-            os.utime(code_object, (1600000005, 1600000005))
+            suffixes = ('', '_nt')
+            makefile = (tree / directory / 'Makefile').read_text()
+            if 'HSACOS' not in makefile:
+                suffixes = ('',)
+            for suffix in suffixes:
+                stem = tree / directory / (target + suffix)
+                code_object = stem.with_suffix('.hsaco')
+                code_object.touch()
+                os.utime(code_object, (1600000005, 1600000005))
+                code_objects.append(code_object)
+                if 'HSACOS' in makefile:
+                    blob = stem.with_name(stem.name + '_blob.o')
+                    blob.touch()
+                    os.utime(blob, (1600000007, 1600000007))
 
         def query(phase, changed, expected, selected=targets):
             for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
+                    if (target == 'byte_load_coalescing' and
+                            changed == Path('common_hip/bench_warmup.h') and
+                            'bench_warmup.h' not in (tree / directory / 'Makefile').read_text()):
+                        wanted = 0
                     command = ['make', '-q', '-C', str(tree / directory),
                                'PLATFORM=' + platform, target]
                     proc = subprocess.run(command, capture_output=True, text=True)
@@ -78,9 +94,11 @@ def check(repo):
             query('header changed', header, 1)
             os.utime(tree / header, (1600000000, 1600000000))
         query('restored', None, 0)
-        if byte_load_target:
+        for code_object in code_objects:
             code_object.unlink()
             query('code object missing', code_object.relative_to(tree), 1, [byte_load_target])
+            code_object.touch()
+            os.utime(code_object, (1600000005, 1600000005))
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)
 
 

@@ -34,20 +34,20 @@ The rules split cleanly by implementation language: everything that matters when
 
 1. **Preserve the upstream algorithm; source-level identity is not required.** A Tier 2 benchmark may be an independent HIP/CUDA reimplementation rather than a copy of the upstream source. It is faithful when it preserves the upstream workload's problem definition, mathematical operations or recurrence, algorithmic stages and data dependencies, boundary and termination rules, and asymptotic work and parameter scaling. Exact source text, host scaffolding, memory layout, tiling, thread/block mapping, and kernel decomposition may differ, and portability or correctness fixes are allowed, provided they do not change those algorithmic semantics. Material implementation differences must be documented. Omitting a defining stage, substituting a different algorithm or numerical problem, changing update or convergence semantics, moving defining GPU work out of the measured workload, or changing how work scales is not faithful; such a variant must be brought into alignment or identified as a different benchmark rather than presented as the upstream workload.
 
-2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. The exceptions are `instruction_cost` and `loop_wait`: their kernels are hand-written gfx942 assembly, so they exist for ROCm only and declare `"platforms": ["rocm"]` in their manifests.
+2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. Benchmarks with gfx942-specific assembly declare `"platforms": ["rocm"]` in their manifests.
 
-3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. The two gfx942 assembly benchmarks additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
+3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. `instruction_cost` and `loop_wait` additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
 
 **Measurement:**
 
-4. **One measurement per execution.** A benchmark binary executes its operation **exactly once** and times it — no in-program warmup or iteration loop. The single run is the **full algorithm**: an iterative benchmark still runs its complete algorithm (BFS its whole traversal, k-means its whole `max_iter` refinement, a stencil all its timesteps) — "once" means the algorithm is not *repeated*, not that it is truncated. The untimed `cache_latency` primer is an explicit entry-policy exception described below.
+4. **One measurement per execution.** A benchmark binary executes its operation **exactly once** and times it — no in-program warmup or iteration loop. The single run is the **full algorithm**: an iterative benchmark still runs its complete algorithm (BFS its whole traversal, k-means its whole `max_iter` refinement, a stencil all its timesteps) — "once" means the algorithm is not *repeated*, not that it is truncated. The untimed pointer-chase primer is an explicit entry-policy exception described below.
 
 5. **Cold cache, warm clock is the default entry policy.** Immediately before the timed operation, run the **vector-add warmer**: a grid-stride read-modify-write kernel over a 768 MiB scratch buffer, repeated toward a target of **~100 ms of sustained load**.
 
    - Sustained ALU and memory traffic is intended to raise clocks from idle.
    - Touching the separate scratch buffer is intended to evict the benchmark's working set from the last-level cache without priming its own buffers.
 
-   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`cache_latency`](tier1/cache_latency/hip/README.md) runs the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
+   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`cache_latency`](tier1/cache_latency/hip/README.md) and [`cache_latency_vector`](tier1/cache_latency_vector/hip/README.md) run the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
 
    | Parameter | Env var | Default | Meaning |
    |-----------|---------|---------|---------|
@@ -89,7 +89,7 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 
 4. **Store raw, derive downstream.** Every run's parameters, per-kernel times, and summary land in SQLite exactly as emitted; GFLOPS/GB/s/latency are computed later by analysis scripts, never at collection time.
 
-5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `cache_latency`'s untimed primer. Replay must preserve its primed state while excluding primer work from measured latency; see the [cache-latency replay requirements](tier1/cache_latency/hip/README.md).
+5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `cache_latency`'s untimed primer. On ROCm, the same replay rule applies to both `cache_latency` and `cache_latency_vector`. Replay the primer to establish cache state and exclude its time from measured latency. See the [cache-latency replay requirements](tier1/cache_latency/hip/README.md).
 
 ### Notes for MI300X data collection
 
@@ -97,7 +97,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 
 - **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.
 - **Without a cap the clock depends on load:** about 130 MHz idle, 2100 MHz with one wavefront, about 1930 MHz with the whole GPU busy at its 750 W power cap, and the kernel that follows the warmer is slower for roughly its first millisecond.
-- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `cache_latency` launches `pointer_chase_kernel` twice with the same launch shape, an untimed primer and then the timed chase; take the last one. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
+- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `cache_latency` launches `pointer_chase_kernel` twice, and `cache_latency_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
 - **Clear stray `BENCH_PARAM_*` variables** from the shell first; a benchmark reads all of them, including parameters the sweep does not set.
 
 ---
@@ -128,6 +128,7 @@ gpu_benchmarks/
 │   ├── fp16_throughput/
 │   ├── int32_throughput/
 │   ├── cache_latency/
+│   ├── cache_latency_vector/       # gfx942 dependent VMEM pointer chase
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -280,6 +281,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `fp16_throughput` | GFLOPS | Half-precision FP16 FMA throughput (declared grid: one block) |
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
 | `cache_latency` | ns | L1/L2/global cache latency via pointer-chasing |
+| `cache_latency_vector` | ns/access | [Primed dependent vector memory latency on gfx942](tier1/cache_latency_vector/hip/README.md) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |

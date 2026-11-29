@@ -1,0 +1,34 @@
+name: Check gfx942 vector pointer chase
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/cache_latency_vector/hip/**'
+      - 'tier1/cache_latency/hip/**'
+      - 'common_hip/**'
+      - 'tests/cache_latency_vector_isa.py'
+      - '.github/workflows/cache-latency-vector.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+jobs:
+  verify-isa:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain
+        run: |
+          /opt/rocm/bin/hipcc --version
+          /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Cross-build both gfx942 executables and inspect their linked kernels
+        run: |
+          make -C tier1/cache_latency/hip PLATFORM=rocm CC=/opt/rocm/bin/hipcc CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
+          make -C tier1/cache_latency_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../cache_latency/hip/cache_latency
+      - name: Reject a zero-trip timed loop before device setup
+        run: |
+          if BENCH_PARAM_num_accesses=0 tier1/cache_latency_vector/hip/cache_latency_vector 4096 > /tmp/vector-zero.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "num_accesses must be positive" /tmp/vector-zero.log

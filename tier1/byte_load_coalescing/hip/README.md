@@ -8,7 +8,7 @@ changes which bytes the 64 lanes request together.
 | Setting | Values | Meaning |
 | --- | --- | --- |
 | `BENCH_PARAM_num_waves` | 1 (default), 2, 4, 8, 16 | Launch one block with `64 * num_waves` threads |
-| `BENCH_PARAM_lane_stride_bytes` | 0, 1 (default), 2, 4, 8, 16, 32, 64 | Lane `l` reads `input[l * lane_stride_bytes]` |
+| `BENCH_PARAM_lane_stride_bytes` | 0, 1 (default), 2, and 4 through 64 in steps of 4 bytes | Lane `l` reads `input[l * lane_stride_bytes]` |
 | `BENCH_PARAM_vector_add_warmup` | true (default), false | Run the standard untimed vector-add warmer before the dispatch |
 
 Stride 0 makes every lane read the same byte. Stride 1 makes the wave read

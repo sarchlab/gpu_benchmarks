@@ -35,7 +35,9 @@ static uint32_t parameter(const char *name, uint32_t fallback,
 int main()
 {
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
-    uint32_t stride = parameter("BENCH_PARAM_lane_stride_bytes", 1, {0, 1, 2, 4, 8, 16, 32, 64});
+    uint32_t stride = parameter("BENCH_PARAM_lane_stride_bytes", 1,
+                                {0, 1, 2, 4, 8, 12, 16, 20, 24, 28, 32,
+                                 36, 40, 44, 48, 52, 56, 60, 64});
     const unsigned threads = wave_size * waves;
 
     int device;

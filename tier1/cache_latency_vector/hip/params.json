@@ -2,7 +2,7 @@
   "benchmark": "cache_latency_vector",
   "tier": 1,
   "suite": "microbench",
-  "description": "One lane executing a dependent gfx942 VMEM byte-offset chase after an untimed primer; reports raw HIP event time.",
+  "description": "One gfx942 wave with one or 64 active lanes following a shared dependent VMEM byte-offset chase after an untimed primer; reports raw HIP event time.",
   "scaling_param": {
     "name": "array_bytes",
     "description": "Array size in bytes; sweeps the dependent chase footprint across target cache capacities",
@@ -37,6 +37,16 @@
     ]
   },
   "non_scaling_params": [
+    {
+      "name": "active_lanes",
+      "description": "Active lanes in one wave; each lane starts at the same byte offset and follows the same chain",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        64
+      ]
+    },
     {
       "name": "cacheline_bytes",
       "description": "Configured byte spacing between chase nodes; qualify physical cache-line/sector size on the target",

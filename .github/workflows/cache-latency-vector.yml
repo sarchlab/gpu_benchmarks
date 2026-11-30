@@ -32,3 +32,9 @@ jobs:
             exit 1
           fi
           grep -Fx "num_accesses must be positive" /tmp/vector-zero.log
+      - name: Reject unsupported active lane counts before device setup
+        run: |
+          if BENCH_PARAM_active_lanes=2 tier1/cache_latency_vector/hip/cache_latency_vector 4096 > /tmp/vector-lanes.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "active_lanes must be 1 or 64" /tmp/vector-lanes.log

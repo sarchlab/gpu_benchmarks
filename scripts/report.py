@@ -32,6 +32,7 @@ import datetime as dt
 import glob
 import html
 import json
+import math
 import os
 import re
 import sqlite3
@@ -369,8 +370,9 @@ def report_data(gt, sims, version):
             c = {'label': label, 'points': ps,
                  'note': ({'kp': extra[0]['kp'], 'ku': extra[0]['ku'], 'names': extra[0]['unprof'],
                            'n': len(extra), 'of': len(ps)} if extra else None)}
+            c['traj'] = {mode: traj_metrics(ps, mode == 'anc') for mode in MODES}
             for mode in MODES:
-                c[mode] = traj_metrics(ps, mode == 'anc')
+                c[mode] = agg([c['traj'][mode]])
             clist.append(c)
         clist.sort(key=lambda c: (-len(c['points']), c['label']))
         suite = b['suite']
@@ -385,7 +387,7 @@ def report_data(gt, sims, version):
               'numeric': numeric, 'logx': numeric and min(xs) > 0 and max(xs) / min(xs) >= 8,
               'n': len(pts), 'combos': clist}
         for mode in MODES:
-            bd[mode] = bench_metrics([c[mode] for c in clist])
+            bd[mode] = agg([c['traj'][mode] for c in clist])
         out.append(bd)
     out.sort(key=lambda b: (b['suite'], b['short']))
     suites = {}
@@ -395,21 +397,37 @@ def report_data(gt, sims, version):
     for sname, bs in sorted(suites.items()):
         d = {'name': sname, 'nb': len(bs), 'nc': sum(b['n'] for b in bs)}
         for mode in MODES:
-            d[mode] = group_metrics([b[mode] for b in bs])
+            d[mode] = agg([c['traj'][mode] for b in bs for c in b['combos']])
         slist.append(d)
-    overall = {mode: group_metrics([b[mode] for b in out]) for mode in MODES}
-    return {'freq': freq, 'benches': out, 'suites': slist, 'overall': overall,
+    overall = {mode: agg([c['traj'][mode] for b in out for c in b['combos']]) for mode in MODES}
+    pooled = {}
+    for mode in MODES:     # every configuration that enters the error metrics, for the overview charts
+        pts = []
+        for b in out:
+            for c in b['combos']:
+                t = c['traj'][mode]
+                for (sv, hv), k in zip(t['pairs'], t['idx']):
+                    lab = '%s · %s=%s' % (b['short'], b['sp'], c['points'][k]['sv'])
+                    if len(b['combos']) > 1:
+                        lab += ' · ' + c['label']
+                    pts.append({'sim': sv, 'hw': hv, 'ratio': sv / hv, 'sym': sym_err(sv, hv), 'label': lab})
+        pooled[mode] = {'points': pts, 'stats': pooled_stats(pts)}
+    return {'freq': freq, 'benches': out, 'suites': slist, 'overall': overall, 'pooled': pooled,
             'unmatched': unmatched, 'n': sum(b['n'] for b in out)}
 
 
 # key, short name, full name; +1 = higher is better, -1 = lower is better, 0 = signed
-METRICS = [('mean', 'MRE', 'Mean Relative Error', 0), ('mae', 'MARE', 'Mean Absolute Relative Error', -1),
+METRICS = [('msym', 'MeanSE', 'Mean Symmetric Error', -1), ('medsym', 'MedSE', 'Median Symmetric Error', -1),
+           ('maxsym', 'MaxSE', 'Maximum Symmetric Error', -1), ('le50', '≤50%', 'Within 50% Symmetric Error', 1),
+           ('mean', 'MRE', 'Mean Relative Error', 0), ('mae', 'MARE', 'Mean Absolute Relative Error', -1),
            ('lsp', 'LSP', 'Log-Space Pearson', 1), ('malge', 'MALGE', 'Mean Absolute Log-Growth Error', -1)]
+TRAJ_KEYS = ('lsp', 'malge')          # per trajectory; every other metric is per configuration
 MODES = ('raw', 'anc')  # raw simulation / first-point anchored (additive offset per trajectory)
-COUNT_KEY = {'mean': 'n_rel', 'mae': 'n_rel', 'lsp': 'n_lsp', 'malge': 'n_malge'}
 LSP_MIN_POINTS = 3      # Pearson of 2 points is always +-1
 MALGE_MIN_POINTS = 2    # one growth step is enough
 SUITE_ROWS_SHOWN = 30
+SYM_EDGES = (0.05, 0.10, 0.20, 0.50, 1.0, 2.0, 5.0, 10.0)   # error-bucket boundaries (5% ... 1000%)
+PERCENTILES = (0.50, 0.75, 0.90, 0.95)
 
 
 def mean_or_none(vals):
@@ -427,63 +445,114 @@ def pearson(a, b):
     return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5
 
 
-def traj_metrics(ps, anchored=False):
-    """Metrics of one trajectory (points sorted by scaling value).
+def sym_err(sim, hw):
+    """Symmetric relative error: 2x too slow and 2x too fast are both 100%."""
+    return abs(sim - hw) / min(sim, hw)
 
-    anchored: the simulation is shifted by the constant hw - sim of the first point, so
-    the first point matches exactly; it is then left out of MRE / MARE. A shifted value
-    that is not positive cannot be shown on a log axis and is dropped.
+
+def nearest_rank(sorted_vals, q):
+    """Nearest-rank percentile (no interpolation): the smallest value with >= q of the data at or below it."""
+    if not sorted_vals:
+        return None
+    return sorted_vals[max(1, math.ceil(q * len(sorted_vals))) - 1]
+
+
+def traj_metrics(ps, anchored=False):
+    """One trajectory (points sorted by scaling value).
+
+    pairs: (shown simulation, hardware) of the configurations that enter the error metrics,
+    idx: their positions in ps. anchored: the simulation is shifted by the constant hw - sim
+    of the first point, so the first point matches exactly and is left out of the error
+    metrics. A shifted value that is not positive cannot be shown on a log axis and is dropped.
     """
-    import math
     off = (ps[0]['hw'] - ps[0]['sim']) if anchored else 0.0
     sims = [p['sim'] + off for p in ps]
-    rel = [(s - p['hw']) / p['hw'] for s, p in zip(sims, ps) if s > 0]
-    if anchored:
-        rel = [(s - p['hw']) / p['hw'] for s, p in list(zip(sims, ps))[1:] if s > 0]
-    valid = [(s, p['hw']) for s, p in zip(sims, ps) if s > 0 and p['hw'] > 0]
-    ls = [math.log(s) for s, _ in valid]
+    use = [k for k, (sv, p) in enumerate(zip(sims, ps)) if sv > 0 and p['hw'] > 0 and not (anchored and k == 0)]
+    valid = [(sv, p['hw']) for sv, p in zip(sims, ps) if sv > 0 and p['hw'] > 0]
+    ls = [math.log(sv) for sv, _ in valid]
     lh = [math.log(h) for _, h in valid]
     lsp = pearson(ls, lh) if len(ls) >= LSP_MIN_POINTS else None
     malge = None
     if len(ls) >= MALGE_MIN_POINTS:     # natural log; growth between neighbouring scaling values
         malge = statistics.mean(abs((ls[i + 1] - ls[i]) - (lh[i + 1] - lh[i])) for i in range(len(ls) - 1))
-    return {'rel': rel, 'mean': statistics.mean(rel) if rel else None,
-            'mae': statistics.mean(abs(x) for x in rel) if rel else None,
-            'lsp': lsp, 'malge': malge, 'n_rel': len(rel),
+    return {'pairs': [(sims[k], ps[k]['hw']) for k in use], 'idx': use, 'lsp': lsp, 'malge': malge,
             'n_lsp': len(ls) if lsp is not None else 0, 'n_malge': len(ls) if malge is not None else 0,
-            'dropped': sum(1 for s in sims if s <= 0), 'off': off}
+            'dropped': sum(1 for sv in sims if sv <= 0), 'off': off}
 
 
-def bench_metrics(trajs):
-    """MRE / MARE over the benchmark's configurations; LSP / MALGE averaged over trajectories."""
-    rel = [x for t in trajs for x in t['rel']]
-    return {'mean': statistics.mean(rel) if rel else None,
-            'mae': statistics.mean(abs(x) for x in rel) if rel else None,
-            'lsp': mean_or_none(t['lsp'] for t in trajs), 'malge': mean_or_none(t['malge'] for t in trajs),
-            'n_rel': len(rel), 'n_lsp': sum(t['n_lsp'] for t in trajs),
-            'n_malge': sum(t['n_malge'] for t in trajs), 'dropped': sum(t['dropped'] for t in trajs)}
+def agg(trajs):
+    """Metrics of a set of trajectories (one combination, a benchmark, a suite or the page).
 
-
-def group_metrics(ms):
-    """Suite or page: average of the benchmarks that have a value; counts summed over those."""
-    d = {}
-    for k, _, _, _ in METRICS:
-        have = [m for m in ms if m[k] is not None]
-        d[k] = statistics.mean(m[k] for m in have) if have else None
-        d['nb_' + k] = len(have)
-        d['nc_' + k] = sum(m[COUNT_KEY[k]] for m in have)
-    d['dropped'] = sum(m['dropped'] for m in ms)
+    Configuration metrics pool every configuration of the set; LSP / MALGE average the
+    trajectories that have a value.
+    """
+    pairs = [q for t in trajs for q in t['pairs']]
+    n = len(pairs)
+    rel = [(sv - h) / h for sv, h in pairs]
+    sym = sorted(sym_err(sv, h) for sv, h in pairs)
+    within = sum(1 for x in sym if x <= 0.5 + 1e-12)
+    d = {'msym': statistics.mean(sym) if n else None, 'medsym': nearest_rank(sym, 0.5),
+         'maxsym': sym[-1] if n else None, 'le50': within / n if n else None, 'n_le50': within,
+         'mean': statistics.mean(rel) if n else None,
+         'mae': statistics.mean(abs(x) for x in rel) if n else None, 'n_rel': n,
+         'dropped': sum(t['dropped'] for t in trajs)}
+    for k in TRAJ_KEYS:
+        have = [t for t in trajs if t[k] is not None]
+        d[k] = statistics.mean(t[k] for t in have) if have else None
+        d['nt_' + k] = len(have)
+        d['n_' + k] = sum(t['n_' + k] for t in have)
     return d
 
 
-def fmt_metric(k, v):
+def kendall(x, y):
+    """Kendall's tau-b of y against x, and (concordant, pairs with distinct x)."""
+    n = len(x)
+    con = dis = tx = ty = 0
+    for i in range(n):
+        xi, yi = x[i], y[i]
+        for j in range(i + 1, n):
+            dx, dy = x[j] - xi, y[j] - yi
+            if dx == 0:
+                if dy != 0:
+                    tx += 1
+            elif dy == 0:
+                ty += 1
+            elif (dx > 0) == (dy > 0):
+                con += 1
+            else:
+                dis += 1
+    den = math.sqrt((con + dis + tx) * (con + dis + ty))
+    return ((con - dis) / den if den else None), con, con + dis + ty
+
+
+def pooled_stats(pts):
+    sym = sorted(p['sym'] for p in pts)
+    n = len(sym)
+    edges = (0.0,) + SYM_EDGES + (float('inf'),)
+    buckets = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        c = sum(1 for x in sym if (x > lo + 1e-12 or lo == 0) and x <= hi + 1e-12)
+        buckets.append((lo, hi, c))
+    tau, con, distinct = kendall([p['hw'] for p in pts], [p['sim'] for p in pts]) if n > 1 else (None, 0, 0)
+    lsp = pearson([math.log(p['sim']) for p in pts], [math.log(p['hw']) for p in pts]) if n >= 3 else None
+    return {'n': n, 'buckets': buckets, 'pcts': [(q, nearest_rank(sym, q)) for q in PERCENTILES],
+            'zero': sum(1 for x in sym if x == 0), 'tau': tau, 'con': con, 'distinct': distinct,
+            'lsp': lsp, 'over': sum(1 for p in pts if p['ratio'] > 1),
+            'under': sum(1 for p in pts if p['ratio'] < 1)}
+
+
+def fmt_metric(k, v, d=None):
+    """d: the metric dict, for the count behind ≤50% (shown on hover)."""
     if v is None:
         return '–'
     if k == 'mean':
         return pct(v)
-    if k == 'mae':
-        return pct(v, False)
-    return ('−' if v < 0 else '') + '%.4f' % abs(v)
+    if k == 'le50' and d is not None:
+        return '<span title="%s of %s configurations">%s</span>' % (num(d['n_le50']), num(d['n_rel']),
+                                                                    pct(v, False))
+    if k in TRAJ_KEYS:
+        return ('−' if v < 0 else '') + '%.4f' % abs(v)
+    return pct(v, False)
 
 
 def dual(raw, anc):
@@ -504,7 +573,8 @@ def metric_cells(d, plain=False):
         parts = []
         for mode in MODES:
             v = d[mode][k]
-            parts.append(fmt_metric(k, v) if plain else signed(k, v, fmt_metric(k, v)))
+            t = fmt_metric(k, v, d[mode])
+            parts.append(t if plain else signed(k, v, t))
         out.append('<td class="n">%s</td>' % dual(*parts))
     return ''.join(out)
 
@@ -518,7 +588,7 @@ def metric_stats(d, used_note=None):
             cls = 'stat'
             if k == 'mean' and v is not None:
                 cls += ' pos' if v >= 0 else ' neg'
-            spans.append('<span class="%s">%s %s</span>' % (cls, sh, fmt_metric(k, v)))
+            spans.append('<span class="%s">%s %s</span>' % (cls, sh, fmt_metric(k, v, d[mode])))
         if mode == 'anc' and used_note:
             spans.append('<span class="muted used">%s</span>' % used_note)
         parts.append(''.join(spans))
@@ -534,7 +604,7 @@ def metric_head(sh, better):
 
 
 def anc_used_note(n_rel, n_total, dropped):
-    s = 'MRE/MARE on %s of %s configurations (first of each trajectory excluded' % (num(n_rel), num(n_total))
+    s = 'error metrics on %s of %s configurations (first of each trajectory excluded' % (num(n_rel), num(n_total))
     if dropped:
         s += '; %d dropped: shifted value ≤ 0' % dropped
     return s + ')'
@@ -542,7 +612,7 @@ def anc_used_note(n_rel, n_total, dropped):
 
 def report_tab(data, version, n_sim_ok):
     if not data['benches']:
-        return '<p class="headline">No simulated configuration matches a hardware measurement yet.</p>', '[]'
+        return '<p class="headline">No simulated configuration matches a hardware measurement yet.</p>', '[]', '{}'
     nb = len(data['benches'])
     head = ('<p class="headline"><b class="sname">%d</b> suites · <b class="bname">%d</b> benchmarks · '
             '<b>%s</b> configurations compared (simulation vs hardware)</p>'
@@ -559,42 +629,64 @@ def report_tab(data, version, n_sim_ok):
         for mode in MODES:
             o = data['overall'][mode]
             vals.append(signed(k, o[k], fmt_metric(k, o[k])))
-            subs.append('average of %d benchmarks · %s configurations' % (o['nb_' + k], num(o['nc_' + k])))
+            if k in TRAJ_KEYS:
+                subs.append('average of %d trajectories · %s configurations' % (o['nt_' + k], num(o['n_' + k])))
+            elif k == 'le50':
+                subs.append('%s of %s configurations' % (num(o['n_le50']), num(o['n_rel'])))
+            else:
+                subs.append('over %s configurations' % num(o['n_rel']))
         tiles2.append(('%s (%s)' % (full, sh), dual(*vals), dual(*subs)))
     notes = [
         'Each point is one configuration. <span class="key sim">Simulation</span> = MGPUSim simulated '
         'cycles (<code>%s</code>); <span class="key hw">hardware</span> = median measured time × %.0f MHz. '
         'A trajectory is one line on a chart: the configurations of a benchmark that share the same '
-        'non-scaling parameters, ordered by the scaling value (switch between them with the menu). Every '
-        'metric is computed per benchmark, then averaged over the benchmarks of a suite, and over all '
-        'benchmarks for the page; a benchmark without a value for a metric is left out of those averages, '
-        'and the configuration counts under the averages count only what went into them. '
+        'non-scaling parameters, ordered by the scaling value (switch between them with the menu). '
+        'The configuration is the unit of every error metric (MeanSE, MedSE, MaxSE, ≤50%%, MRE, MARE): a '
+        'benchmark, a suite or the page pools all of its configurations, so a benchmark value is only shown '
+        'in its own place and is never averaged into a higher level. LSP and MALGE belong to a trajectory and '
+        'are averaged over the trajectories of the benchmark, the suite or the page. '
         'Chart axes are logarithmic when the values span a factor of 8 or more. '
         '<span class="warn-inline">!</span> marks a benchmark whose trace contains kernels that the '
         'hardware timing does not include; hover it for details.' % (e(version), data['freq']),
         '<b>First-point anchored</b> (switch at the top): within each trajectory the simulation is shifted '
         'by one constant number of cycles, hardware − simulation at the first (smallest) scaling value, so '
         'the first point matches hardware exactly and every later point moves by the same amount. This '
-        'removes a fixed per-run overhead difference. Every metric on this page changes; MRE and MARE then '
-        'leave out the first point of each trajectory (its error is 0 by construction), and a shifted value '
-        'that is not positive is dropped. Charts show the anchored simulation, with the raw simulation as a '
-        'faint dashed line. Grey frames turn light blue in this mode.',
+        'removes a fixed per-run overhead difference. Every metric and chart on this page then uses the '
+        'shifted simulation: the error metrics and the three overview charts leave out the first point of '
+        'each trajectory (its error is 0 by construction), and a shifted value that is not positive is '
+        'dropped. Benchmark charts show the anchored simulation, with the raw simulation as a faint dashed '
+        'line. Grey frames turn light blue in this mode.',
+        '<b>Symmetric error</b> = |simulation − hardware| / min(simulation, hardware) for each '
+        'configuration, so an overestimate and an underestimate by the same factor count the same: 2× too '
+        'slow and 2× too fast are both 100%%, 10× either way is 900%%. <b>MeanSE</b>, <b>MedSE</b> and '
+        '<b>MaxSE</b> are its mean, median and maximum over the configurations; the median is the '
+        'nearest-rank median (the lower middle value for an even count). <b>≤50%%</b> is the share of '
+        'configurations whose symmetric error is at most 50%% (hover it for the count); higher is better.',
         '<b>MRE</b> (mean relative error) = (simulation − hardware) / hardware for each configuration, '
-        "averaged over the benchmark's configurations. It is signed, so over- and underestimates cancel.",
+        'averaged over the configurations. It is signed, so over- and underestimates cancel.',
         '<b>MARE</b> (mean absolute relative error) = the average of |simulation − hardware| / hardware '
-        'over the configurations. It does not cancel; lower is better.',
+        'over the configurations. It does not cancel; lower is better. An underestimate counts at most 100%%.',
         '<b>LSP</b> (log-space Pearson) = the Pearson correlation between log(simulated cycles) and '
         'log(hardware cycles) along a trajectory: does the simulation rise and fall with the hardware? '
         'Range −1 to 1, higher is better. Computed for trajectories with at least %d configurations and '
-        'left out where the simulated or the hardware cycles do not change, then averaged over the '
-        'trajectories of the benchmark.' % LSP_MIN_POINTS,
+        'left out where the simulated or the hardware cycles do not change.' % LSP_MIN_POINTS,
         '<b>MALGE</b> (mean absolute log-growth error) = (1 / (N − 1)) Σ |Δln S<sub>i</sub> − '
         'Δln H<sub>i</sub>| along a trajectory of N configurations, where Δln S<sub>i</sub> and '
         'Δln H<sub>i</sub> are the changes of the natural log of simulated and hardware cycles from one '
         'scaling value to the next: does each step grow by the right amount? A constant factor does not '
         'count (simulation = 2 × hardware everywhere gives 0). 0.10 is about a 10%% error in each '
         "step's growth factor; lower is better. Computed for trajectories with at least %d "
-        'configurations, then averaged over the trajectories of the benchmark.' % MALGE_MIN_POINTS,
+        'configurations.' % MALGE_MIN_POINTS,
+        '<b>Overview charts</b> (all configurations of the page together). <i>Simulated / hardware time</i>: '
+        'every configuration sorted by simulated ÷ hardware cycles on a log<sub>2</sub> axis, red above 1× '
+        '(simulation slower than hardware), blue below. <i>Symmetric error distribution</i>: the fraction '
+        'of configurations at or below each error (log axis), with the counts per error range and the '
+        'nearest-rank percentiles; P90 means at least 90%% of the configurations have that error or less. '
+        '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. '
+        "Kendall's τ-b is the rank correlation of the two; pairs ordered correctly = the share of "
+        'configuration pairs with different hardware times whose simulated times are ordered the same way; '
+        'pooled LSP = the Pearson correlation of log cycles over all these configurations together (unlike '
+        'LSP above, which is per trajectory).',
     ]
     note = '<div class="notes">%s</div>' % ''.join('<p>%s</p>' % n for n in notes)
     rows = []
@@ -652,7 +744,7 @@ def report_tab(data, version, n_sim_ok):
             '<h2>%s</h2><span class="muted">%d benchmarks · %s configurations</span></header>%s'
             '<div class="cards">%s</div></section>' % (
                 e(s['name']), e(s['name']), s['nb'], num(s['nc']), metric_stats(s, s_used), ''.join(cards)))
-    keys = [m[0] for m in METRICS] + ['n_rel', 'dropped']
+    keys = [m[0] for m in METRICS] + ['n_rel', 'n_le50', 'dropped']
     js = json.dumps([{
         'sp': b['sp'], 'numeric': b['numeric'], 'logx': b['logx'],
         'combos': [{'raw': {k: c['raw'][k] for k in keys}, 'anc': {k: c['anc'][k] for k in keys},
@@ -660,9 +752,40 @@ def report_tab(data, version, n_sim_ok):
                     'p': [[p['x'], p['sv'], p['sim'], round(p['hw']), p['err'], p['hw_ms'], p['reps']]
                           for p in c['points']]} for c in b['combos']]} for b in data['benches']],
         separators=(',', ':'))
-    body = (head + tiles_html(tiles1) + tiles_html(tiles2, 'metric-tiles') + note + stable +
-            ''.join(panels))
-    return body, js
+    gcaps = {}
+    for mode in MODES:
+        st = data['pooled'][mode]['stats']
+        n = st['n'] or 1
+        share = lambda c: '%s (%s)' % (num(c), pct(c / n, False))
+        gcaps.setdefault('scurve', []).append(
+            '%s configurations · <span class="pos">slower than hardware: %s</span> · '
+            '<span class="neg">faster: %s</span>' % (num(st['n']), share(st['over']), share(st['under'])))
+        rows_b = []
+        for lo, hi, c in st['buckets']:
+            lab = ('≤%s' % pct(hi, False)) if lo == 0 else (
+                '>%s' % pct(lo, False) if hi == float('inf') else '%s–%s' % (pct(lo, False), pct(hi, False)))
+            rows_b.append('<tr><td>%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
+                          % (lab.replace('.00%', '%'), num(c), pct(c / n, False)))
+        gcaps.setdefault('cdf', []).append(
+            '<table class="buckets"><tbody>%s</tbody></table><p class="pcts">%s</p><p>Exact zero error: %s</p>'
+            % (''.join(rows_b), ' · '.join('P%d %s' % (round(q * 100), pct(v, False) if v is not None else '–')
+                                            for q, v in st['pcts']), share(st['zero'])))
+        gcaps.setdefault('scatter', []).append(
+            "Kendall's τ-b = %s · pairs ordered correctly: %s (%s / %s) · pooled LSP = %s" % (
+                fmt_metric('lsp', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–',
+                num(st['con']), num(st['distinct']), fmt_metric('lsp', st['lsp'])))
+    fig = ('<figure class="gchart"><figcaption>%s</figcaption><div class="gplot" id="g-%s"></div>'
+           '<div class="gcap">%s</div></figure>')
+    overview = ('<section><h2>All configurations</h2><div class="gcharts">%s%s%s</div></section>' % (
+        fig % ('Simulated / hardware time, sorted', 'scurve', dual(*gcaps['scurve'])),
+        fig % ('Symmetric error distribution (CDF)', 'cdf', dual(*gcaps['cdf'])),
+        fig % ('Hardware vs simulated cycles', 'scatter', dual(*gcaps['scatter']))))
+    gjs = json.dumps({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label']]
+                             for p in data['pooled'][mode]['points']] for mode in MODES},
+                     separators=(',', ':'))
+    body = (head + tiles_html(tiles1) + tiles_html(tiles2, 'metric-tiles') + overview + stable +
+            ''.join(panels) + '<section><h2>How to read this page</h2>%s</section>' % note)
+    return body, js, gjs
 
 
 # ── html helpers ─────────────────────────────────────────────────────────
@@ -776,12 +899,34 @@ button.link:focus-visible { outline: 2px solid var(--bench); outline-offset: 2px
 .tablewrap.mid { width: fit-content; max-width: 100%; }
 #suite-table { width: auto; }
 #suite-table th, #suite-table td { white-space: nowrap; }
-#suite-table th + th, #suite-table td + td { padding-left: 28px; }
+#suite-table th + th, #suite-table td + td { padding-left: 18px; }
 .notes { display: grid; gap: 6px; }
 .notes p { margin: 0; max-width: 118ch; color: var(--muted); font-size: 13px; }
 .notes b { color: var(--ink); font-weight: 600; }
 .metrics { display: flex; gap: 8px; flex-wrap: wrap; }
 .tiles.metric-tiles { margin-top: -14px; }
+#panel-report .tiles.metric-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { #panel-report .tiles.metric-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px; }
+.gchart { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 12px; display: grid; gap: 6px; align-content: start; }
+.gchart figcaption { font-weight: 600; font-size: 14px; }
+.gcap { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gcap p { margin: 4px 0 0; }
+.gcap .pcts { color: var(--ink); }
+table.buckets { border-collapse: collapse; width: 100%; min-width: 0; font-size: 12px; }
+table.buckets td { padding: 1px 4px; border-bottom: 1px dotted var(--line); }
+table.buckets td.n { text-align: right; }
+body.anchored #panel-report .gchart { border-color: var(--anchor); }
+.gplot svg { display: block; width: 100%; height: auto; }
+.gchart { min-width: 0; }
+.gplot svg .grid.faint { opacity: .5; }
+.gplot svg .grid { stroke: var(--line); stroke-width: 1; }
+.gplot svg .ax { fill: var(--muted); font: 10.5px var(--font-body); }
+.gplot svg .eq { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
+.gplot svg .over { fill: var(--sim); }
+.gplot svg .under { fill: var(--hw); }
+.gplot svg .same { fill: var(--muted); }
+.gplot svg .lcdf { stroke: var(--ink); stroke-width: 1.8; fill: none; }
 /* raw / first-point anchored: both versions are in the page, one is shown */
 body:not(.anchored) .ma, body.anchored .mr { display: none !important; }
 .metrics > .mr, .metrics > .ma { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -840,8 +985,8 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
         <button type="button" id="mode-anc" data-mode="anc" aria-pressed="true">First-point anchored</button>
       </div>
       <p class="mode-desc"><span class="mr">Simulated cycles as MGPUSim reports them.</span><span class="ma">Each
-      trajectory's simulation is shifted by one constant so its first configuration matches hardware; MRE and
-      MARE leave that first point out.</span></p>
+      trajectory's simulation is shifted by one constant so its first configuration matches hardware; the
+      error metrics and overview charts leave that first point out.</span></p>
     </div>
   </header>
   {{report}}
@@ -1037,10 +1182,12 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     box.appendChild(lg); box.appendChild(svg);
     var fr = function (v) { return v === null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(4); };
     var fp = function (v, sg) { return v === null ? '–' : (sg ? fmtP(v) : fmtP(v).slice(1)); };
-    document.getElementById('cerr-' + i).textContent = 'This combination: MRE ' + fp(M.mean, 1) +
-      ', MARE ' + fp(M.mae, 0) + ', LSP ' + fr(M.lsp) + ', MALGE ' + fr(M.malge) + ', ' + P.length +
+    document.getElementById('cerr-' + i).textContent = 'This combination: MeanSE ' + fp(M.msym, 0) +
+      ', MedSE ' + fp(M.medsym, 0) + ', MaxSE ' + fp(M.maxsym, 0) + ', ≤50% ' + fp(M.le50, 0) +
+      ' (' + M.n_le50 + ' of ' + M.n_rel + '), MRE ' + fp(M.mean, 1) + ', MARE ' + fp(M.mae, 0) +
+      ', LSP ' + fr(M.lsp) + ', MALGE ' + fr(M.malge) + ', ' + P.length +
       ' configuration' + (P.length > 1 ? 's' : '') +
-      (anc ? ' (MRE/MARE on ' + M.n_rel + (M.dropped ? '; ' + M.dropped + ' dropped' : '') + ')' : '');
+      (anc ? ' (error metrics on ' + M.n_rel + (M.dropped ? '; ' + M.dropped + ' dropped' : '') + ')' : '');
     var warn = document.getElementById('warn-' + i);
     if (c.note) {
       warn.hidden = false;
@@ -1050,8 +1197,123 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
         (c.note.n < c.note.of ? '; ' + c.note.n + ' of ' + c.note.of + ' configurations' : '') + '.';
     } else { warn.hidden = true; }
   }
+  // overview charts over all configurations
+  var G = {{gdata}};
+  var SYM_EDGES = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10];
+  function fmtPc(e) { var v = e * 100; return (v < 10 ? +v.toFixed(1) : Math.round(v)).toLocaleString('en-US') + '%'; }
+  function fmtR(r) { return (r >= 1 ? +r.toPrecision(3) + '× slower' : +(1 / r).toPrecision(3) + '× faster'); }
+  function cls(r) { return r > 1 ? 'over' : (r < 1 ? 'under' : 'same'); }
+  function put(id, svg) { var box = document.getElementById(id); if (box) { box.innerHTML = ''; box.appendChild(svg); } }
+  function svgBox(W, H, label) { return el('svg', {viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label}); }
+  function labels(svg, items, minGap, horiz) {   // items: [pos, text, attrs]; drops labels that would collide
+    var kept = [];
+    items.sort(function (a, b) { return a[3] - b[3]; });       // priority: lower first
+    items.forEach(function (it) {
+      if (kept.some(function (k) { return Math.abs(k - it[0]) < minGap; })) return;
+      kept.push(it[0]); svg.appendChild(el('text', it[2], it[1]));
+    });
+  }
+  function drawScurve(P) {
+    var W = 420, H = 290, L = 74, R = 8, T = 10, Bm = 36;
+    var svg = svgBox(W, H, 'simulated / hardware time of every configuration, sorted');
+    var pts = P.slice().sort(function (a, b) { return a[0] - b[0]; }), n = pts.length;
+    if (!n) { put('g-scurve', svg); return; }
+    var lr = pts.map(function (p) { return Math.log2(p[0]); });
+    var ylo = Math.min(lr[0], -1), yhi = Math.max(lr[n - 1], 1), pad = (yhi - ylo) * 0.04;
+    ylo -= pad; yhi += pad;
+    var fy = function (v) { return T + (H - T - Bm) * (1 - (v - ylo) / (yhi - ylo)); };
+    var fx = function (k) { return L + 4 + (W - L - R - 8) * (n === 1 ? 0.5 : k / (n - 1)); };
+    var items = [[fy(0), '1× (equal)', {x: L - 6, y: fy(0) + 4, 'class': 'ax', 'text-anchor': 'end'}, 0]];
+    svg.appendChild(el('line', {x1: L, x2: W - R, y1: fy(0), y2: fy(0), 'class': 'eq'}));
+    // 2x, 5x, 10x, then every decade, both ways
+    [2, 5, 10, 100, 1000, 1e4, 1e5, 1e6].forEach(function (r) {
+        [[Math.log2(r), r + '× slower'], [-Math.log2(r), r + '× faster']].forEach(function (g) {
+          if (g[0] < ylo || g[0] > yhi) return;
+          var yy = fy(g[0]);
+          svg.appendChild(el('line', {x1: L, x2: W - R, y1: yy, y2: yy, 'class': 'grid'}));
+          items.push([yy, g[1], {x: L - 6, y: yy + 4, 'class': 'ax', 'text-anchor': 'end'}, Math.abs(g[0])]);
+        });
+    });
+    labels(svg, items, 12);
+    pts.forEach(function (p, k) {
+      var c = el('circle', {cx: fx(k), cy: fy(lr[k]), r: 2.3, 'class': cls(p[0])});
+      c.appendChild(el('title', {}, p[4] + '\\nsimulation ' + fmtR(p[0]) + '\\nsymmetric error ' + fmtPc(p[1])));
+      svg.appendChild(c);
+    });
+    svg.appendChild(el('text', {x: fx(0), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, '1'));
+    svg.appendChild(el('text', {x: fx(n - 1), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, String(n)));
+    svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
+                       'configurations, sorted (faster → slower)'));
+    put('g-scurve', svg);
+  }
+  function drawCDF(P) {
+    var W = 420, H = 290, L = 40, R = 24, T = 10, Bm = 36;
+    var svg = svgBox(W, H, 'cumulative distribution of the symmetric error');
+    var v = P.map(function (p) { return p[1]; }).sort(function (a, b) { return a - b; }), n = v.length;
+    if (!n) { put('g-cdf', svg); return; }
+    var pos = v.filter(function (x) { return x > 0; });
+    var lo = Math.pow(10, Math.floor(Math.log10(Math.min(pos.length ? pos[0] : 0.01, 0.05))));
+    var hi = Math.pow(10, Math.ceil(Math.log10(Math.max(v[n - 1], 1))));
+    var fx = function (e) { return L + (W - L - R) * (Math.log10(Math.max(e, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)); };
+    var fy = function (f) { return T + (H - T - Bm) * (1 - f); };
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (f) {
+      svg.appendChild(el('line', {x1: L, x2: W - R, y1: fy(f), y2: fy(f), 'class': 'grid'}));
+      svg.appendChild(el('text', {x: L - 6, y: fy(f) + 4, 'class': 'ax', 'text-anchor': 'end'}, String(f)));
+    });
+    var marks = SYM_EDGES.slice();
+    for (var d = 100; d <= hi; d *= 10) marks.push(d);      // 10000% ... beyond the last edge
+    var items = [];
+    marks.forEach(function (e, k) {
+      if (e < lo || e > hi) return;
+      svg.appendChild(el('line', {x1: fx(e), x2: fx(e), y1: T, y2: H - Bm, 'class': 'grid' + (e === 0.5 ? '' : ' faint')}));
+      items.push([fx(e), fmtPc(e), {x: fx(e), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'},
+                  [0.5, 1, 10].indexOf(e) >= 0 ? 0 : 1 + k]);
+    });
+    labels(svg, items, 30);
+    var d = 'M' + fx(lo).toFixed(1) + ' ' + fy(0).toFixed(1);
+    v.forEach(function (x, k) { d += ' H' + fx(x).toFixed(1) + ' V' + fy((k + 1) / n).toFixed(1); });
+    d += ' H' + fx(hi).toFixed(1);
+    svg.appendChild(el('path', {d: d, 'class': 'lcdf'}));
+    svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
+                       'symmetric error (log scale)'));
+    svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
+                                transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'fraction of configurations'));
+    put('g-cdf', svg);
+  }
+  function drawScatter(P) {
+    var W = 420, H = 290, L = 52, R = 12, T = 10, Bm = 36;
+    var svg = svgBox(W, H, 'hardware against simulated cycles, one dot per configuration');
+    if (!P.length) { put('g-scatter', svg); return; }
+    var all = []; P.forEach(function (p) { all.push(p[2], p[3]); });
+    var a = Math.floor(Math.log10(Math.min.apply(null, all))), b = Math.ceil(Math.log10(Math.max.apply(null, all)));
+    if (b === a) b = a + 1;
+    var fx = function (x) { return L + (W - L - R) * (Math.log10(x) - a) / (b - a); };
+    var fy = function (y) { return T + (H - T - Bm) * (1 - (Math.log10(y) - a) / (b - a)); };
+    var step = Math.max(1, Math.ceil((b - a) / 6));
+    for (var d = a; d <= b; d += step) {
+      var v = Math.pow(10, d);
+      svg.appendChild(el('line', {x1: fx(v), x2: fx(v), y1: T, y2: H - Bm, 'class': 'grid'}));
+      svg.appendChild(el('line', {x1: L, x2: W - R, y1: fy(v), y2: fy(v), 'class': 'grid'}));
+      svg.appendChild(el('text', {x: fx(v), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, fmtC(v)));
+      svg.appendChild(el('text', {x: L - 6, y: fy(v) + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtC(v)));
+    }
+    svg.appendChild(el('line', {x1: fx(Math.pow(10, a)), y1: fy(Math.pow(10, a)), x2: fx(Math.pow(10, b)),
+                                y2: fy(Math.pow(10, b)), 'class': 'eq'}));
+    P.forEach(function (p) {
+      var c = el('circle', {cx: fx(p[2]), cy: fy(p[3]), r: 2.4, 'class': cls(p[0]), 'fill-opacity': 0.75});
+      c.appendChild(el('title', {}, p[4] + '\\nhardware ' + fmtC(p[2]) + ' cycles\\nsimulation ' + fmtC(p[3]) +
+                                     ' cycles (' + fmtR(p[0]) + ')'));
+      svg.appendChild(c);
+    });
+    svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'}, 'hardware cycles'));
+    svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
+                                transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'simulated cycles'));
+    put('g-scatter', svg);
+  }
+  function drawOverview() { var P = G[MODE] || []; drawScurve(P); drawCDF(P); drawScatter(P); }
   function setMode(m) {
     MODE = m === 'anc' ? 'anc' : 'raw';
+    drawOverview();
     document.body.classList.toggle('anchored', MODE === 'anc');
     document.querySelectorAll('.modesw button').forEach(function (b) {
       b.setAttribute('aria-pressed', b.dataset.mode === MODE ? 'true' : 'false');
@@ -1100,11 +1362,11 @@ def main():
     t_style, t_main, t_script, t_tot = trace_tab(index_rows)
     data = report_data(gt, sims, version)
     n_sim_ok = sum(1 for s in sims if s['sim_version'] == version and s['status'] == 'ok')
-    rep_html, rep_js = report_tab(data, version, n_sim_ok)
+    rep_html, rep_js, rep_gjs = report_tab(data, version, n_sim_ok)
     stamp = dt.datetime.now().strftime('%Y%m%d_%H%M%S')
     vals = {
         'trace_style': t_style, 'trace_main': t_main, 'trace_script': t_script,
-        'n_traced': num(t_tot['ok']), 'report': rep_html, 'data': rep_js,
+        'n_traced': num(t_tot['ok']), 'report': rep_html, 'data': rep_js, 'gdata': rep_gjs,
         'profile': profile_tab(gt, gt_runs, plat, span),
         'simulation': simulation_tab(sims, sim_runs, version, index_ok, gt),
         'generated': dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
@@ -1121,7 +1383,8 @@ def main():
     print('report: %s' % out)
     for mode, label in (('raw', 'raw'), ('anc', 'anchored')):
         o = data['overall'][mode]
-        print('  %-8s %s' % (label, ', '.join('%s %s' % (m[1], fmt_metric(m[0], o[m[0]])) for m in METRICS)))
+        print('  %-8s %s' % (label, ', '.join('%s %s' % (m[1], re.sub('<[^>]+>', '', fmt_metric(m[0], o[m[0]])))
+                                               for m in METRICS)))
     print('  %d suites, %d benchmarks, %d configurations compared; sim_version %s (%s)' % (
         len(data['suites']), len(data['benches']), data['n'], version, os.path.basename(a.sim_db)))
     if data['unmatched']:

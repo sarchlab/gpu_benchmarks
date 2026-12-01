@@ -3,6 +3,8 @@ on:
   pull_request:
     paths: &inputs
       - 'tier1/cache_latency_vector/hip/**'
+      - 'tier1/tlb_paired_chase/hip/**'
+      - 'tests/tlb_paired_chase_geometry.cpp'
       - 'tier1/cache_latency/hip/**'
       - 'common_hip/**'
       - 'tests/cache_latency_vector_isa.py'
@@ -38,3 +40,8 @@ jobs:
             exit 1
           fi
           grep -Fx "active_lanes must be 1 or 64" /tmp/vector-lanes.log
+      - name: Check paired TLB geometry and its linked gfx942 chase
+        run: |
+          c++ -std=c++14 -O2 -Wall -Wextra -Werror tests/tlb_paired_chase_geometry.cpp -o /tmp/tlb-pair-geometry
+          /tmp/tlb-pair-geometry
+          make -C tier1/tlb_paired_chase/hip PLATFORM=rocm check-isa

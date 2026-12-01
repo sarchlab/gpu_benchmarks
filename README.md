@@ -97,7 +97,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 
 - **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.
 - **Without a cap the clock depends on load:** about 130 MHz idle, 2100 MHz with one wavefront, about 1930 MHz with the whole GPU busy at its 750 W power cap, and the kernel that follows the warmer is slower for roughly its first millisecond.
-- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `cache_latency` launches `pointer_chase_kernel` twice, and `cache_latency_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
+- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `cache_latency` launches `pointer_chase_kernel` twice, and `cache_latency_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. In `tlb_paired_chase`, `link_pairs` initializes the chain and the single `vector_pointer_chase_kernel` dispatch is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
 - **Clear stray `BENCH_PARAM_*` variables** from the shell first; a benchmark reads all of them, including parameters the sweep does not set.
 
 ---
@@ -129,6 +129,7 @@ gpu_benchmarks/
 │   ├── int32_throughput/
 │   ├── cache_latency/
 │   ├── cache_latency_vector/       # gfx942 dependent VMEM pointer chase
+│   ├── tlb_paired_chase/           # gfx942 paired-address TLB probe
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -282,6 +283,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
 | `cache_latency` | ns | L1/L2/global cache latency via pointer-chasing |
 | `cache_latency_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/cache_latency_vector/hip/README.md) |
+| `tlb_paired_chase` | ns/load, UTCL1 misses/load | [Paired-address probe for effective translation coverage and capacity on gfx942](tier1/tlb_paired_chase/hip/README.md) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |

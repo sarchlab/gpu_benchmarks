@@ -1,0 +1,20 @@
+{
+  "benchmark": "tlb_paired_chase",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": ["rocm"],
+  "description": "Single-lane dependent gfx942 vector loads visiting 128-byte address pairs across or within a candidate translation boundary.",
+  "scaling_param": {
+    "name": "num_pairs", "type": "int",
+    "description": "Number of disjoint address pairs visited once per lap",
+    "values": [1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512]
+  },
+  "non_scaling_params": [
+    {"name": "boundary_bytes", "type": "int", "description": "Candidate power-of-two translation boundary in virtual address space", "default": 4096, "values": [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152]},
+    {"name": "layout", "type": "enum", "description": "Visit both addresses within one candidate region or across its boundary", "default": "within", "values": ["within", "cross"]},
+    {"name": "measure_laps", "type": "int", "description": "Complete laps, followed by one verification load", "default": 128, "values": [8, 128]},
+    {"name": "rng_seed", "type": "int", "description": "Selects sampled regions, their visitation order and within-page halves", "default": 42, "values": [42, 137, 271]},
+    {"name": "vector_add_warmup", "type": "enum", "description": "Run the standard clock/cache warmer before the timed dispatch", "default": "true", "values": ["true", "false"]}
+  ],
+  "kernels": ["vector_pointer_chase_kernel"]
+}

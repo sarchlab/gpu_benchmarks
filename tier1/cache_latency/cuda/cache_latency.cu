@@ -78,9 +78,9 @@ static const uint32_t DEFAULT_RNG_SEED        = 42u;
 // ---------------------------------------------------------------------------
 
 /**
- * pointer_chase_kernel — single-threaded pointer-chasing latency measurement.
+ * pointer_chase — single-threaded dependent chase shared by both kernels.
  */
-__global__ void pointer_chase_kernel(
+__device__ __forceinline__ void pointer_chase(
     const uint32_t * __restrict__ arr,
     uint32_t  start_idx,
     uint64_t  num_accesses,
@@ -95,6 +95,31 @@ __global__ void pointer_chase_kernel(
     }
 
     *result = idx;
+}
+
+/**
+ * pointer_chase_kernel — the timed pointer-chasing latency measurement.
+ */
+__global__ void pointer_chase_kernel(
+    const uint32_t * __restrict__ arr,
+    uint32_t  start_idx,
+    uint64_t  num_accesses,
+    uint32_t *result)
+{
+    pointer_chase(arr, start_idx, num_accesses, result);
+}
+
+/**
+ * pointer_chase_primer_kernel — the untimed primer. Same chase under its own
+ * name, so a trace replay can tell the primer launch from the timed one.
+ */
+__global__ void pointer_chase_primer_kernel(
+    const uint32_t * __restrict__ arr,
+    uint32_t  start_idx,
+    uint64_t  num_accesses,
+    uint32_t *result)
+{
+    pointer_chase(arr, start_idx, num_accesses, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -254,7 +279,7 @@ int main(int argc, char *argv[])
 
     /* One untimed primer, retained even when the clock warmer is disabled
      * (including trace collection). Large chains receive a capped prefix. */
-    pointer_chase_kernel<<<dim3(1), dim3(1)>>>(d_arr, start_idx, num_warmup, d_result);
+    pointer_chase_primer_kernel<<<dim3(1), dim3(1)>>>(d_arr, start_idx, num_warmup, d_result);
     CUDA_CHECK(cudaDeviceSynchronize());
 
     char params[320];

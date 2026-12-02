@@ -57,8 +57,9 @@ Usage (from the repo root on the server):
   python3 scripts/simulation_run.py run --all-params   # every traced configuration
   python3 scripts/simulation_run.py run --quick   # 14 benchmarks, ~15 min: check a change
   python3 scripts/simulation_run.py run --reuse-db OLD.db
-      # first copy matching results (same trace_id and sim_version, ok/timeout)
-      # from an earlier simulation.db or <stamp>.db instead of simulating them
+      # first copy matching results (same trace_id, sim_version and trace sizes,
+      # ok/timeout) from an earlier simulation.db or <stamp>.db instead of
+      # simulating them; a configuration retraced since is simulated again
   python3 scripts/simulation_run.py stats   # summary of simulation.db
   python3 scripts/simulation_run.py select [--select-from <stamp>.db] [--dry-run]
       # (re)write params_selected.json next to every tier 1/2 params.json
@@ -160,6 +161,7 @@ CREATE TABLE IF NOT EXISTS sims (
     finished_at             TEXT,
     updated_at              TEXT NOT NULL,
     opcode_mix_json         TEXT,            -- mgpusim -opcode-mix: {"total","opcodes":[...]}
+    kernel_times_json       TEXT,            -- mgpusim -kernel-times: [{"name","cycles","start","end"}] per launch
     PRIMARY KEY (trace_id, sim_version)
 );
 CREATE INDEX IF NOT EXISTS sims_version ON sims(sim_version, benchmark, status);
@@ -318,6 +320,7 @@ class Simulator:
         self.version = None
         self.host = socket.gethostname()
         self.opcode_mix = False
+        self.kernel_times = False
 
     # ── output ────────────────────────────────────────────────────────────
     def say(self, msg):
@@ -376,6 +379,9 @@ class Simulator:
         self.opcode_mix = '-opcode-mix' in usage    # mgpusim after nvidia-v1.0
         if not self.opcode_mix:
             self.say('note: this simulator has no -opcode-mix; instruction mixes are not recorded')
+        self.kernel_times = '-kernel-times' in usage
+        if not self.kernel_times:
+            self.say('note: this simulator has no -kernel-times; per-launch cycles are not recorded')
         if not os.path.isfile(self.dsm_bin):
             if not os.path.isdir(self.dsm_dir):
                 raise SystemExit('Accel-Sim checkout missing (%s); run `python3 scripts/'
@@ -395,8 +401,12 @@ class Simulator:
         con = sqlite3.connect(self.db_path, timeout=60)
         con.executescript(SCHEMA)
         cols = [r[1] for r in con.execute('PRAGMA table_info(sims)')]
-        if 'opcode_mix_json' not in cols:   # databases from before the column existed
-            con.execute('ALTER TABLE sims ADD COLUMN opcode_mix_json TEXT')
+        added = False
+        for col in ('opcode_mix_json', 'kernel_times_json'):  # databases from before the column
+            if col not in cols:
+                con.execute('ALTER TABLE sims ADD COLUMN %s TEXT' % col)
+                added = True
+        if added:
             con.commit()
         return con
 
@@ -465,13 +475,23 @@ class Simulator:
             raise SystemExit('--reuse-db points at the working simulation.db itself')
         con = sqlite3.connect('file:%s?mode=ro' % src, uri=True, timeout=60)
         con.row_factory = sqlite3.Row
-        want = set(j.trace_id for j in jobs)
+        want = dict((j.trace_id, j) for j in jobs)
         rows = [dict(r) for r in con.execute("SELECT * FROM sims WHERE status IN ('ok', 'timeout')")
                 if r['trace_id'] in want]
         con.close()
         same = [r for r in rows if r['sim_version'] == self.version]
+        # A configuration that was retraced since (e.g. the benchmark changed but its
+        # parameters did not) keeps its trace_id: only reuse rows of the same trace.
+        stale = [r for r in same if (r.get('trace_s0') or 0, r.get('trace_s2') or 0)
+                 != (want[r['trace_id']].s0, want[r['trace_id']].s2)]
+        if stale:
+            self.say('--reuse-db: %d rows skipped, their trace changed since (%s)' % (
+                len(stale), ', '.join(sorted(set('%s %s' % (r['benchmark'], r['scaling_value'])
+                                                 for r in stale))[:10])))
+            stale_ids = set(id(r) for r in stale)
+            same = [r for r in same if id(r) not in stale_ids]
         other = sorted(set(r['sim_version'] for r in rows if r['sim_version'] != self.version))
-        status = self.done_status()
+        status = self.done_status(jobs)
         new = [r for r in same if status.get(r['trace_id']) != 'ok']
         self.say('--reuse-db %s: %d of %d configurations found for sim_version %s, %d of them not '
                  'yet ok here%s' % (src, len(same), len(want), self.version, len(new),
@@ -488,12 +508,16 @@ class Simulator:
         con.close()
         self.say('--reuse-db: copied %d rows into %s' % (len(new), self.db_path))
 
-    def done_status(self):
+    def done_status(self, jobs):
+        """{trace_id: status} of this sim_version, for rows simulated from the jobs' current
+        traces (a retraced configuration keeps its trace_id but not its trace sizes)."""
         if not os.path.isfile(self.db_path):
             return {}
+        size = dict((j.trace_id, (j.s0, j.s2)) for j in jobs)
         con = self.db()
-        rows = dict(con.execute('SELECT trace_id, status FROM sims WHERE sim_version=?',
-                                (self.version,)).fetchall())
+        rows = dict((tid, st) for tid, st, s0, s2 in con.execute(
+            'SELECT trace_id, status, trace_s0, trace_s2 FROM sims WHERE sim_version=?',
+            (self.version,)) if tid in size and size[tid] == (s0 or 0, s2 or 0))
         con.close()
         return rows
 
@@ -598,6 +622,9 @@ class Simulator:
                 cmd = [self.sim_bin, '-trace-dir', work, '-device', DEVICE]
                 if self.opcode_mix:
                     cmd += ['-opcode-mix', mix_path]
+                times_path = os.path.join(work, 'kernel_times.json')
+                if self.kernel_times:
+                    cmd += ['-kernel-times', times_path]
                 p = subprocess.Popen(cmd,
                                      cwd=work, stdout=of, stderr=subprocess.STDOUT,
                                      preexec_fn=os.setpgrp)
@@ -633,6 +660,9 @@ class Simulator:
             if self.opcode_mix and os.path.isfile(mix_path):
                 with open(mix_path) as f:
                     fields['opcode_mix_json'] = json.dumps(json.load(f), separators=(',', ':'))
+            if self.kernel_times and os.path.isfile(times_path):
+                with open(times_path) as f:
+                    fields['kernel_times'] = json.load(f)
             return 'ok', fields, '', '\n'.join(raw)
         except Exception as e:  # keep the run going; the row says what broke
             return 'error', {}, '%s: %s' % (type(e).__name__, e), '\n'.join(raw)
@@ -704,7 +734,7 @@ class Simulator:
         self.say('csv: %s' % self.csv_path)
         if self.a.reuse_db:
             self.reuse(jobs)
-        status = self.done_status()
+        status = self.done_status(jobs)
         # skipped_after_timeout rows are decided again on every run
         skip = ('ok',) if self.a.retry_timeouts else ('ok', 'timeout')
         todo = [j for j in jobs if force or status.get(j.trace_id) not in skip]
@@ -825,6 +855,13 @@ class Simulator:
                 done += 1
                 if st == 'timeout':
                     timed_out.add(job.group)
+                times = fields.pop('kernel_times', None)
+                if times:
+                    plain = demangle([k['name'] for k in times])
+                    fields['kernel_times_json'] = json.dumps(
+                        [{'name': plain.get(k['name'], k['name']), 'cycles': k['cycles'],
+                          'start': k['start_cycle'], 'end': k['end_cycle']} for k in times],
+                        separators=(',', ':'))
                 names = fields.pop('launch_names', None)
                 if names is not None:
                     plain = demangle(names)

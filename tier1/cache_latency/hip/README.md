@@ -62,7 +62,9 @@ a different entry policy and should be recollected rather than pooled with these
 ## Timing and trace replay
 
 Stdout contains one `pointer_chase_kernel` record for the timed launch and one
-summary; the primer has no timing record. The summary equals the timed record's
+summary; the primer has no timing record. The primer runs the same chase as
+`pointer_chase_primer_kernel`, so a trace replay can leave it out of the
+simulated time that is compared with the timed record. The summary equals the timed record's
 GPU time. `host_time_ms` spans event submission, launch, checking and synchronization.
 
 Trace collection currently forces the clock warmer off. It must retain both

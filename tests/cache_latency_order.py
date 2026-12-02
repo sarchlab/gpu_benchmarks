@@ -27,7 +27,7 @@ def check_capture(database, output, array_bytes, warmer):
             "JOIN StringIds s ON s.id=r.nameId ORDER BY r.start"
         ).fetchall()
     names = [k[0].split("(")[0] for k in kernels]
-    assert names[-2:] == ["pointer_chase_kernel"] * 2, names
+    assert names[-2:] == ["pointer_chase_primer_kernel", "pointer_chase_kernel"], names
     warmers = names[:-2]
     assert all(n == "bench_warmer_kernel" for n in warmers), names
     assert bool(warmers) == warmer, names

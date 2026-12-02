@@ -166,6 +166,27 @@ def kernel_split(trace_kernels, timed):
     return prof, unprof
 
 
+def compared_cycles(s, unprof):
+    """(simulated cycles to compare with the truth, whether unprofiled launches were excluded).
+
+    The truth times only the profiled kernels. With the simulator's per-launch times
+    (kernel_times_json), every launch of an unprofiled kernel (e.g. an untimed primer)
+    is taken out together with the launch overhead before it: launch i spans from the
+    end of launch i-1 to its own end, so the spans add up to the total."""
+    times = json.loads(s.get('kernel_times_json') or 'null')
+    if not unprof or not times:
+        return s['sim_cycles'], False
+    skip = set(unprof)
+    prev, drop = 0, 0
+    for k in times:
+        if k['name'] in skip:
+            drop += k['end'] - prev
+        prev = k['end']
+    if drop <= 0 or drop >= s['sim_cycles']:
+        return s['sim_cycles'], False
+    return s['sim_cycles'] - drop, True
+
+
 # ── tabs ─────────────────────────────────────────────────────────────────
 def trace_tab(index_rows):
     """Body, style and script of trace_collect.py's report page."""
@@ -337,13 +358,14 @@ def report_data(gt, sims, version):
             continue
         hw = g['median_ms'] * 1e-3 * freq * 1e6
         prof, unprof = kernel_split(json.loads(s['kernels_json'] or '[]'), g['kernels'])
+        sim, excl = compared_cycles(s, unprof)
         b = benches.setdefault(s['benchmark'], {
             'suite': g['suite'], 'tier': s['tier'], 'sp': s['scaling_param'], 'points': []})
         b['points'].append({
             'tid': s['trace_id'], 'sv': s['scaling_value'], 'ns': s['non_scaling_params_json'],
-            'sim': s['sim_cycles'], 'hw': hw, 'hw_ms': g['median_ms'], 'reps': len(g['times']),
-            'err': (s['sim_cycles'] - hw) / hw, 'kp': len(prof), 'ku': len(unprof),
-            'unprof': unprof[:6]})
+            'sim': sim, 'hw': hw, 'hw_ms': g['median_ms'], 'reps': len(g['times']),
+            'err': (sim - hw) / hw, 'kp': len(prof), 'ku': len(unprof),
+            'unprof': unprof[:6], 'excl': excl})
     out = []
     for name, b in benches.items():
         ranks = tc.scaling_ranks(REPO, b['tier'], name)
@@ -369,7 +391,8 @@ def report_data(gt, sims, version):
             extra = [p for p in ps if p['ku']]
             c = {'label': label, 'points': ps,
                  'note': ({'kp': extra[0]['kp'], 'ku': extra[0]['ku'], 'names': extra[0]['unprof'],
-                           'n': len(extra), 'of': len(ps)} if extra else None)}
+                           'n': len(extra), 'of': len(ps),
+                           'excl': sum(1 for p in extra if p['excl'])} if extra else None)}
             c['traj'] = {mode: traj_metrics(ps, mode == 'anc') for mode in MODES}
             for mode in MODES:
                 c[mode] = agg([c['traj'][mode]])
@@ -1194,7 +1217,11 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       document.getElementById('tip-' + i).textContent = 'This benchmark trace contains ' + c.note.kp +
         ' (profiled) + ' + c.note.ku + ' (unprofiled) kernels, while the truth contains only ' + c.note.kp +
         ' profiled kernels' + (c.note.names.length ? ' (unprofiled: ' + c.note.names.join(', ') + ')' : '') +
-        (c.note.n < c.note.of ? '; ' + c.note.n + ' of ' + c.note.of + ' configurations' : '') + '.';
+        (c.note.n < c.note.of ? '; ' + c.note.n + ' of ' + c.note.of + ' configurations' : '') + '. ' +
+        (c.note.excl === c.note.n ? 'Their launches are excluded from the simulated cycles.'
+          : c.note.excl ? 'Their launches are excluded from the simulated cycles in ' + c.note.excl + ' of ' +
+            c.note.n + ' configurations; the rest have no per-launch times and still include them.'
+          : 'The simulated cycles still include them (no per-launch times from the simulator).');
     } else { warn.hidden = true; }
   }
   // overview charts over all configurations

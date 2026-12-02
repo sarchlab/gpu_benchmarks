@@ -24,8 +24,9 @@ workers only run the subprocesses. Within one benchmark + non-scaling
 combination the sizes run one after another, smallest first; once one times
 out the larger sizes of that combination are skipped (as in trace_collect.py).
 Different combinations run in parallel, heaviest first. Memory: a simulation
-needs roughly 20-40x the raw trace size S0, so a job starts only while the sum of
-the estimates (--mem-per-s0 x S0) of running jobs stays within --mem-budget-gb;
+needs about 0.2 GB + 10x the raw trace size S0, so a job starts only while the sum
+of the estimates (--mem-base-gb + --mem-per-s0 x S0, default 1 GB + 16 x S0) of
+running jobs stays within --mem-budget-gb;
 a job larger than the budget runs alone. New work is also held back while
 available memory or free disk is below --min-free-mem-gb / --min-free-gb.
 --timeout limits the simulator; expanding the .tracez files (4 traceDsm at a
@@ -688,17 +689,17 @@ class Simulator:
                     pass
 
     def mem_est_gb(self, job):
-        """Expected simulator peak memory: --mem-per-s0 x raw trace size."""
-        return max(0.5, self.a.mem_per_s0 * job.s0 / 1e9)
+        """Expected simulator peak memory: --mem-base-gb + --mem-per-s0 x raw trace size."""
+        return self.a.mem_base_gb + self.a.mem_per_s0 * job.s0 / 1e9
 
     # ── main loop ─────────────────────────────────────────────────────────
     def run(self, jobs, force=False):
         self.say('mgpusim %s @ %s, simulator %s, device %s' % (self.branch, self.version,
                                                               self.sim_bin, DEVICE))
         self.say('trace root %s, db %s, jobs %d, timeout %ds (simulator only), memory budget %d GB'
-                 ' (estimate %g x S0), min free mem %d GB, min free disk %d GB'
+                 ' (estimate %g GB + %g x S0), min free mem %d GB, min free disk %d GB'
                  % (self.trace_root, self.db_path, self.a.jobs, self.a.timeout, self.a.mem_budget_gb,
-                    self.a.mem_per_s0, self.a.min_free_mem_gb, self.a.min_free_gb))
+                    self.a.mem_base_gb, self.a.mem_per_s0, self.a.min_free_mem_gb, self.a.min_free_gb))
         self.say('csv: %s' % self.csv_path)
         if self.a.reuse_db:
             self.reuse(jobs)
@@ -1146,9 +1147,13 @@ def main():
     ap.add_argument('--jobs', type=int, default=None, help='simulations at once (default: 32, demo 8)')
     ap.add_argument('--mem-budget-gb', type=int, default=180,
                     help='sum of the memory estimates of running simulations (default: %(default)s)')
-    ap.add_argument('--mem-per-s0', type=float, default=40,
-                    help='memory estimate per byte of raw trace S0 (demo peak was 38x; '
-                         'default: %(default)s)')
+    ap.add_argument('--mem-per-s0', type=float, default=16,
+                    help='memory estimate per byte of raw trace S0 (default: %(default)s)')
+    ap.add_argument('--mem-base-gb', type=float, default=1.0,
+                    help='memory estimate of a simulation regardless of its trace size; the '
+                         'defaults (1 GB + 16 x S0) covered all 2440 simulations of the 2026-11 '
+                         'runs, which needed 0.2 GB + 10 x S0 with up to 5 GB more '
+                         '(default: %(default)s)')
     ap.add_argument('--timeout', type=int, default=None,
                     help='simulator time limit per configuration, seconds; expanding the '
                          '.tracez files has its own limit of the same length (default: 3600, demo 600)')

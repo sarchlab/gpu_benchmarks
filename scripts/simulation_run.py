@@ -54,6 +54,7 @@ Usage (from the repo root on the server):
   python3 scripts/simulation_run.py demo    # smallest trace of every benchmark
   python3 scripts/simulation_run.py run     # the selected configurations (in tmux)
   python3 scripts/simulation_run.py run --all-params   # every traced configuration
+  python3 scripts/simulation_run.py run --quick   # 14 benchmarks, ~15 min: check a change
   python3 scripts/simulation_run.py run --reuse-db OLD.db
       # first copy matching results (same trace_id and sim_version, ok/timeout)
       # from an earlier simulation.db or <stamp>.db instead of simulating them
@@ -105,6 +106,15 @@ DEFAULT_GT_DB = os.path.join('ground_truth_h100_all', 'ground_truth_all.db')
 DEVICE = 'H100'
 DSM_PARALLEL = 4          # traceDsm processes per configuration
 BACKFILL_SEC = 600        # how long smaller jobs may overtake one waiting for memory
+# --quick: one or two benchmarks per error pattern of the nvidia-v1.0 report, each
+# job under ~12 minutes, so a simulator change can be checked in ~15 minutes
+QUICK_BENCHMARKS = (
+    'empty_kernel', 'fp32_throughput',                   # hardware floor, block dispatch
+    'shoc_reduction', 'cuda_transpose', 'heteromark_aes',  # shared memory
+    'atomic_operations', 'altis_gups', 'warp_shuffle',     # atomics, shuffles
+    'shoc_triad', 'shared_mem_bandwidth', 'mixbench',      # memory system
+    'lonestar_bh', 'graph_cc', 'polybench_gramschmidt',    # already close / irregular
+)
 
 CSV_COLS = [
     'progress', 'timestring_start', 'timestring_end', 'time_span_sec', 'tier', 'benchmark',
@@ -147,6 +157,7 @@ CREATE TABLE IF NOT EXISTS sims (
     started_at              TEXT,
     finished_at             TEXT,
     updated_at              TEXT NOT NULL,
+    opcode_mix_json         TEXT,            -- mgpusim -opcode-mix: {"total","opcodes":[...]}
     PRIMARY KEY (trace_id, sim_version)
 );
 CREATE INDEX IF NOT EXISTS sims_version ON sims(sim_version, benchmark, status);
@@ -304,6 +315,7 @@ class Simulator:
         self.stop_event = threading.Event()
         self.version = None
         self.host = socket.gethostname()
+        self.opcode_mix = False
 
     # ── output ────────────────────────────────────────────────────────────
     def say(self, msg):
@@ -358,6 +370,10 @@ class Simulator:
                 raise SystemExit('simulator build failed:\n' + out[-3000:])
         if not os.path.isfile(self.sim_bin):
             raise SystemExit('no simulator binary at %s (run without --skip-build)' % self.sim_bin)
+        _, usage = self.sh([self.sim_bin, '-h'])
+        self.opcode_mix = '-opcode-mix' in usage    # mgpusim after nvidia-v1.0
+        if not self.opcode_mix:
+            self.say('note: this simulator has no -opcode-mix; instruction mixes are not recorded')
         if not os.path.isfile(self.dsm_bin):
             if not os.path.isdir(self.dsm_dir):
                 raise SystemExit('Accel-Sim checkout missing (%s); run `python3 scripts/'
@@ -376,6 +392,10 @@ class Simulator:
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         con = sqlite3.connect(self.db_path, timeout=60)
         con.executescript(SCHEMA)
+        cols = [r[1] for r in con.execute('PRAGMA table_info(sims)')]
+        if 'opcode_mix_json' not in cols:   # databases from before the column existed
+            con.execute('ALTER TABLE sims ADD COLUMN opcode_mix_json TEXT')
+            con.commit()
         return con
 
     def jobs_from_index(self):
@@ -572,7 +592,11 @@ class Simulator:
             # simulate
             out_path = os.path.join(work, 'sim.out')
             with open(out_path, 'w') as of:
-                p = subprocess.Popen([self.sim_bin, '-trace-dir', work, '-device', DEVICE],
+                mix_path = os.path.join(work, 'opcode_mix.json')
+                cmd = [self.sim_bin, '-trace-dir', work, '-device', DEVICE]
+                if self.opcode_mix:
+                    cmd += ['-opcode-mix', mix_path]
+                p = subprocess.Popen(cmd,
                                      cwd=work, stdout=of, stderr=subprocess.STDOUT,
                                      preexec_fn=os.setpgrp)
                 st, rc, rss = wait_child(p, t1 + self.a.timeout, self.stop_event)
@@ -604,6 +628,9 @@ class Simulator:
             if fields['sim_cycles'] is None:
                 return 'error', fields, 'no "simulated cycles" in simulator output', '\n'.join(raw)
             fields['launch_names'] = launches
+            if self.opcode_mix and os.path.isfile(mix_path):
+                with open(mix_path) as f:
+                    fields['opcode_mix_json'] = json.dumps(json.load(f), separators=(',', ':'))
             return 'ok', fields, '', '\n'.join(raw)
         except Exception as e:  # keep the run going; the row says what broke
             return 'error', {}, '%s: %s' % (type(e).__name__, e), '\n'.join(raw)
@@ -1131,6 +1158,9 @@ def main():
                     help='hold new work below this much free disk on the trace root (default: %(default)s)')
     ap.add_argument('--tiers', default='1,2')
     ap.add_argument('--benchmarks', default='', help='comma-separated subset (default: all)')
+    ap.add_argument('--quick', action='store_true',
+                    help='only the %d benchmarks of QUICK_BENCHMARKS, for checking a simulator '
+                         'change fast' % len(QUICK_BENCHMARKS))
     ap.add_argument('--force', action='store_true', help='resimulate everything for this sim_version')
     ap.add_argument('--retry-timeouts', action='store_true',
                     help='resimulate only the timed-out configurations (keep ok ones)')
@@ -1151,6 +1181,8 @@ def main():
     a.mgpusim = os.path.abspath(os.path.expanduser(a.mgpusim))
     a.gt_db = os.path.abspath(a.gt_db or os.path.join(a.repo, DEFAULT_GT_DB))
     a.benchmarks = set(x.strip() for x in a.benchmarks.split(',') if x.strip())
+    if a.quick:
+        a.benchmarks |= set(QUICK_BENCHMARKS)
     if a.jobs is None:
         a.jobs = 8 if a.mode == 'demo' else 32
     if a.timeout is None:

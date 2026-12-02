@@ -53,7 +53,7 @@ def check_capture(database, output, array_bytes, warmer):
     assert params['cache_entry'] == 'primed' and params['primer_launches'] == 1, params
     assert params['array_bytes'] == array_bytes and params['cacheline_bytes'] == 64, params
     assert params['num_accesses'] == 131072, params
-    assert params['warmup_accesses'] == min(array_bytes // 64, (256 << 20) // 64), params
+    assert params['warmup_accesses'] == min(array_bytes // 64, (64 << 20) // 64), params
     assert params['measure_laps'] == 4 and params['rng_seed'] == 42, params
     assert math.isfinite(event['time_ms']) and event['time_ms'] >= 0, event
     assert math.isfinite(event['host_time_ms']) and event['host_time_ms'] >= 0, event
@@ -73,7 +73,7 @@ def main():
     env.update(BENCH_PARAM_cacheline_bytes='64', BENCH_PARAM_measure_laps='4',
                BENCH_PARAM_rng_seed='42', BENCH_PARAM_num_accesses='131072')
     results = []
-    for array_bytes in (4096, (256 << 20) + 64):
+    for array_bytes in (4096, (64 << 20) + 64):
         for warmer in (False, True):
             label = f'{array_bytes}-warmer-{str(warmer).lower()}'
             prefix = args.work_dir.resolve() / label

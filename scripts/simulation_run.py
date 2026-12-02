@@ -74,7 +74,8 @@ then the earliest in params.json order. A benchmark without such a trajectory
 (too few points, no kernels, timeouts, never traced) gets an "excluded" file:
 empty scaling values, no non-scaling parameters, and the reason. cuda/ and hip/
 get the same selection; non-scaling parameters that were not swept keep their
-default.
+default. Exception: benchmarks in SELECT_ALL_POINTS (tier1 cache_latency) keep
+every params.json scaling value with the default non-scaling combination.
 run and demo rebuild the simulator first (go build is incremental).
 
 Python 3.6+, stdlib only. Needs Go, g++, libzstd-dev, c++filt, and the
@@ -954,6 +955,10 @@ def gt_kernel_check(sim, gt_db, version):
 # ── select: write params_selected.json ───────────────────────────────────
 SELECT_POINTS = 6
 SELECT_TIERS = (1, 2)
+# Benchmarks that keep every declared scaling value (default non-scaling
+# combination) instead of the 6-point window: the cache_latency pointer chase
+# needs the whole curve to show the L1, L2 and DRAM plateaus.
+SELECT_ALL_POINTS = {(1, 'cache_latency')}
 SELECT_FILE = 'params_selected.json'
 
 
@@ -1063,6 +1068,23 @@ def select_doc(params, best, n_traj, version, reason):
     return doc
 
 
+def select_all_doc(params, version):
+    """params_selected.json content for SELECT_ALL_POINTS: every scaling value, defaults."""
+    doc = json.loads(json.dumps(params))
+    for p in doc.get('non_scaling_params', []):
+        v = p.get('default', (p.get('values') or [None])[0])
+        p['values'] = [v]
+        p['default'] = v
+    n = len(params['scaling_param']['values'])
+    doc['selection'] = {
+        'status': 'selected', 'points': n, 'stride': 1, 'start_index': 0,
+        'scaling_indices': list(range(n)), 'declared_scaling_values': n,
+        'non_scaling_combination': 'defaults', 'rule': 'all declared scaling values',
+        'sim_version': version,
+    }
+    return doc
+
+
 def select_reason(trajectories, statuses):
     if not statuses:
         return 'never traced'
@@ -1099,6 +1121,17 @@ def select_params(a):
                 params = json.load(f)
             values = [tc.fmt_value(v) for v in params['scaling_param']['values']]
             trajs = usable.get((tier, bench), {})
+            if (tier, bench) in SELECT_ALL_POINTS:
+                kept += 1
+                print('  keep    tier%d %-28s all %d points, default non-scaling'
+                      % (tier, bench, len(values)))
+                for pf in files:
+                    with open(pf) as f:
+                        p = json.load(f)
+                    if not a.dry_run:
+                        with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
+                            json.dump(select_all_doc(p, version), f, indent=2)
+                continue
             best = select_best(params, trajs)
             reason = None
             if best:

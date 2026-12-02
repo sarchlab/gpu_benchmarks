@@ -19,7 +19,7 @@
  *
  *   Entry policy is primed: optional vector-add clock warmer, then an
  *   untimed pointer-chase primer, then one timed chase. The primer is capped
- *   at 256 MiB of configured node spacing. This is an explicit exception to
+ *   at 64 MiB of configured node spacing. This is an explicit exception to
  *   the suite's default cold-cache entry. Keep the primer during tracing.
  *   Priming targets resident-cache measurements; actual hit levels depend on
  *   capacity, load policy and launch placement. A separate primer does not
@@ -67,9 +67,9 @@
 static const size_t   DEFAULT_ARRAY_BYTES     = 2ULL * 1024 * 1024;  // 2 MB
 static const uint32_t DEFAULT_CACHELINE_BYTES = 64u;       // configured node spacing; qualify physical lines per target
 static const uint32_t DEFAULT_MEASURE_LAPS    = 4u;        // requested timed laps after the untimed primer
-static const size_t   WARMUP_CAP_BYTES        = 256ULL * 1024 * 1024; // bound primer cost; not a discovered cache size
+static const size_t   WARMUP_CAP_BYTES        = 64ULL * 1024 * 1024;  // bound primer cost (and trace size); not a discovered cache size
 static const uint64_t MIN_TIMED_ACCESSES      = 131072u;   // floor so tiny resident sizes still get enough samples
-static const uint64_t MAX_TIMED_ACCESSES      = 16000000u; // ceiling so the DRAM end stays bounded (~seconds, fits the harness timeout)
+static const uint64_t MAX_TIMED_ACCESSES      = 2097152u;  // ceiling so the DRAM end stays bounded and traceable (~1 ms on H100)
 static const uint32_t DEFAULT_RNG_SEED        = 42u;
 
 // ---------------------------------------------------------------------------

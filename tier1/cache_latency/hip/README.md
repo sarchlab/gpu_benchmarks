@@ -20,11 +20,11 @@ still runs. Each repetition is a fresh process; the measured chase executes once
 Both the warmer and primer are outside the GPU and host timing brackets.
 
 The chain has `M = floor(array_bytes / cacheline_bytes)` nodes for the declared,
-word-aligned spacing. The primer traverses `min(M, 256 MiB / cacheline_bytes)`
+word-aligned spacing. The primer traverses `min(M, 64 MiB / cacheline_bytes)`
 nodes. This is one full cycle within the fixed cap and a prefix for larger
 chains. `warmup_accesses` records that actual count; the cap bounds setup cost
 and is not a discovered cache size. The timed count is
-`clamp(measure_laps * M, 131072, 16000000)`, unless `num_accesses` overrides it.
+`clamp(measure_laps * M, 131072, 2097152)`, unless `num_accesses` overrides it.
 
 Priming targets resident-cache measurements, but **primed does not guarantee a
 particular hit level or hit rate**. Cache capacity, replacement, compiled load
@@ -118,7 +118,7 @@ and event ordering using a new output directory:
 python3 ../../../tests/cache_latency_order.py --binary "$PWD/cache_latency" --work-dir /tmp/cache-entry-check
 ```
 
-The check covers warmer on/off at 4 KiB and just above the 256 MiB primer cap.
+The check covers warmer on/off at 4 KiB and just above the 64 MiB primer cap.
 It retains profiler databases and checks the real CUDA timeline, not source text.
 It is a functional protocol check; timings under profiling are not performance
 measurements. Equivalent ROCm runtime/cache qualification remains R-19.

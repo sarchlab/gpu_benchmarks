@@ -47,11 +47,11 @@ def expected(size, spacing=64, laps=4, seed=42, accesses=None):
     nodes = size // spacing
     if nodes > UINT32_MAX or (nodes - 1) * stride > UINT32_MAX:
         return 'Chain node count or index exceeds uint32_t\n'
-    timed = max(131072, min(2097152, laps * nodes)) if accesses is None else accesses
+    timed = max(131072, min(131072, laps * nodes)) if accesses is None else accesses
     if timed == 0:
         return 'num_accesses must be positive\n'
     return dict(array_bytes=size, cacheline_bytes=spacing, nodes=nodes, stride=stride,
-                timed=timed, primer=max(1, min(nodes, (64 << 20) // spacing)),
+                timed=timed, primer=nodes if nodes <= (48 << 20) // spacing else 1,
                 laps=laps, seed=seed)
 
 

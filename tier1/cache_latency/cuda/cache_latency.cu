@@ -18,8 +18,9 @@
  *   the effective cache footprint must be qualified on the target.
  *
  *   Entry policy is primed: optional vector-add clock warmer, then an
- *   untimed pointer-chase primer, then one timed chase. The primer is capped
- *   at 64 MiB of configured node spacing. This is an explicit exception to
+ *   untimed pointer-chase primer, then one timed chase. The primer walks the
+ *   whole chain when it spans at most 48 MiB of configured node spacing;
+ *   larger chains get a 1-access primer, so their timed chase is cold. This is an explicit exception to
  *   the suite's default cold-cache entry. Keep the primer during tracing.
  *   Priming targets resident-cache measurements; actual hit levels depend on
  *   capacity, load policy and launch placement. A separate primer does not
@@ -67,9 +68,9 @@
 static const size_t   DEFAULT_ARRAY_BYTES     = 2ULL * 1024 * 1024;  // 2 MB
 static const uint32_t DEFAULT_CACHELINE_BYTES = 64u;       // configured node spacing; qualify physical lines per target
 static const uint32_t DEFAULT_MEASURE_LAPS    = 4u;        // requested timed laps after the untimed primer
-static const size_t   WARMUP_CAP_BYTES        = 64ULL * 1024 * 1024;  // bound primer cost (and trace size); not a discovered cache size
+static const size_t   WARMUP_CAP_BYTES        = 48ULL * 1024 * 1024;  // larger chains are not primed (cold chase); bounds primer and trace size
 static const uint64_t MIN_TIMED_ACCESSES      = 131072u;   // floor so tiny resident sizes still get enough samples
-static const uint64_t MAX_TIMED_ACCESSES      = 2097152u;  // ceiling so the DRAM end stays bounded and traceable (~1 ms on H100)
+static const uint64_t MAX_TIMED_ACCESSES      = 131072u;   // == MIN: a fixed timed count keeps traces/simulation small (~50 ms DRAM on H100)
 static const uint32_t DEFAULT_RNG_SEED        = 42u;
 
 // ---------------------------------------------------------------------------
@@ -192,10 +193,11 @@ int main(int argc, char *argv[])
     }
     const uint32_t M = (uint32_t)node_count;   // number of configured chase nodes
 
-    /* Prime one lap when within the fixed cap; bound setup cost for larger
-     * chains. This access count does not establish a target's cache capacity. */
+    /* Prime one full lap when within the fixed cap. Larger chains get a
+     * 1-access primer: a partial prefix would let the timed chase (same start)
+     * walk only primed nodes. The cap does not establish a target's cache capacity. */
     const uint64_t warm_cap = (uint64_t)(WARMUP_CAP_BYTES / cacheline_bytes);
-    uint64_t num_warmup = ((uint64_t)M < warm_cap) ? (uint64_t)M : warm_cap;
+    uint64_t num_warmup = ((uint64_t)M <= warm_cap) ? (uint64_t)M : 1u;
     if (num_warmup < 1u) num_warmup = 1u;
 
     /* Timed accesses = measure_laps steady-state laps, clamped: a floor so tiny

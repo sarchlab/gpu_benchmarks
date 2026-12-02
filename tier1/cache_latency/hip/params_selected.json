@@ -34,12 +34,7 @@
       67108864,
       134217728,
       201326592,
-      268435456,
-      402653184,
-      536870912,
-      1073741824,
-      2147483648,
-      4294967296
+      268435456
     ]
   },
   "non_scaling_params": [
@@ -85,7 +80,7 @@
   ],
   "selection": {
     "status": "selected",
-    "points": 32,
+    "points": 27,
     "stride": 1,
     "start_index": 0,
     "scaling_indices": [
@@ -115,14 +110,9 @@
       23,
       24,
       25,
-      26,
-      27,
-      28,
-      29,
-      30,
-      31
+      26
     ],
-    "declared_scaling_values": 32,
+    "declared_scaling_values": 27,
     "non_scaling_combination": "defaults",
     "rule": "all declared scaling values",
     "sim_version": "84aa6995707e"

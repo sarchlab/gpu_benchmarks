@@ -124,6 +124,9 @@ Options:
                         the single GPU named by CUDA_VISIBLE_DEVICES (default 0).
   --ncu-timeout SECS    Per-run timeout under ncu (default: max(10 x timeout, 600))
   --resume              With --profilers: skip runs already stored as ok or n/a
+  --params-file NAME    Sweep from NAME next to each params.json instead, e.g.
+                        params_selected.json (written by simulation_run.py
+                        select); benchmarks without it or excluded are skipped
 
 Examples:
   gpubench run                                    # run everything, 7 reps, results.db

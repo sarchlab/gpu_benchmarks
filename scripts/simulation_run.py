@@ -3,7 +3,7 @@
 
 Reads the trace index written by trace_collect.py (index.db, status='ok' rows),
 keeps the configurations listed in each benchmark's params_selected.json (one
-non-scaling combination x 6 scaling values, written by the `select` mode below;
+non-scaling combination x up to 20 scaling values, written by the `select` mode below;
 benchmarks whose file says "excluded", or that have
 none, are skipped; --all-params keeps every traced configuration instead), and
 for every one of them:
@@ -61,22 +61,24 @@ Usage (from the repo root on the server):
       # ok/timeout) from an earlier simulation.db or <stamp>.db instead of
       # simulating them; a configuration retraced since is simulated again
   python3 scripts/simulation_run.py stats   # summary of simulation.db
-  python3 scripts/simulation_run.py select [--select-from <stamp>.db] [--dry-run]
+  python3 scripts/simulation_run.py select [--gt-db GT] [--dry-run]
       # (re)write params_selected.json next to every tier 1/2 params.json
 
-select: a configuration is usable when it has hardware timing (--gt-db), an ok
-trace (index.db) and an ok simulation (--select-from, default the newest
-<stamp>.db). Every non-scaling combination is a trajectory over the params.json
-scaling values in declared order. It qualifies with stride k and start s when
-the 6 values at s, s+k, ..., s+5k are all usable (evenly spaced, no gaps).
-The widest stride wins (most of the range), then the smallest start (the first
-point is the anchor), then the combination closest to the params.json defaults,
-then the earliest in params.json order. A benchmark without such a trajectory
-(too few points, no kernels, timeouts, never traced) gets an "excluded" file:
-empty scaling values, no non-scaling parameters, and the reason. cuda/ and hip/
-get the same selection; non-scaling parameters that were not swept keep their
-default. Exception: benchmarks in SELECT_ALL_POINTS (tier1 cache_latency) keep
-every params.json scaling value with the default non-scaling combination.
+select: a configuration is usable when it has hardware timing (--gt-db; any
+profiler, legacy runs included) and an ok trace (index.db). Every non-scaling
+combination is a trajectory over the params.json scaling values. One
+trajectory per benchmark is kept: the combination of the existing
+params_selected.json if it still has at least SELECT_MIN_POINTS usable
+values (comparable with earlier rounds), otherwise the one with the most
+usable values (ties: closest to the params.json defaults, then earliest in
+params.json order). Its usable values are kept in declared order, at most
+SELECT_MAX_POINTS (the first ones). A benchmark with no trajectory of at least
+SELECT_MIN_POINTS usable values (too few points, no kernels, timeouts, never
+traced) gets an "excluded" file: empty scaling values, no non-scaling
+parameters, and the reason. cuda/ and hip/ get the same selection;
+non-scaling parameters that were not swept keep their default. Exception:
+benchmarks in SELECT_ALL_POINTS (tier1 cache_latency) keep every params.json
+scaling value with the default non-scaling combination.
 run and demo rebuild the simulator first (go build is incremental).
 
 Python 3.6+, stdlib only. Needs Go, g++, libzstd-dev, c++filt, and the
@@ -990,11 +992,12 @@ def gt_kernel_check(sim, gt_db, version):
 
 
 # ── select: write params_selected.json ───────────────────────────────────
-SELECT_POINTS = 6
+SELECT_MIN_POINTS = 6      # fewer usable values: the benchmark is excluded
+SELECT_MAX_POINTS = 20     # at most this many (the first ones in declared order)
 SELECT_TIERS = (1, 2)
 # Benchmarks that keep every declared scaling value (default non-scaling
-# combination) instead of the 6-point window: the cache_latency pointer chase
-# needs the whole curve to show the L1, L2 and DRAM plateaus.
+# combination): the cache_latency pointer chase needs the whole curve to show
+# the L1, L2 and DRAM plateaus.
 SELECT_ALL_POINTS = {(1, 'cache_latency')}
 SELECT_FILE = 'params_selected.json'
 
@@ -1003,23 +1006,14 @@ def ns_canon(d):
     return json.dumps({k: tc.canon(v) for k, v in d.items()}, sort_keys=True, separators=(',', ':'))
 
 
-def select_usable(gt_db, index_path, sim_db):
-    """{(tier, bench): {ns_json: set(scaling value text)}}, trace status counts, sim_version."""
+def select_usable(gt_db, index_path):
+    """{(tier, bench): {ns_json: set(scaling value text)}} with hardware timing and an ok trace,
+    and the trace status counts."""
     import report  # noqa: E402  (ground-truth loader shared with the report)
-    for path in (gt_db, index_path, sim_db):
+    for path in (gt_db, index_path):
         if not os.path.isfile(path):
             raise SystemExit('select: database not found: %s' % path)
     gt = report.load_gt(gt_db)[0]
-    con = sqlite3.connect('file:%s?mode=ro' % sim_db, uri=True)
-    counts = {}
-    for (v,) in con.execute("SELECT sim_version FROM sims WHERE status='ok'"):
-        counts[v] = counts.get(v, 0) + 1
-    if not counts:
-        raise SystemExit('select: no ok simulations in %s' % sim_db)
-    version = max(counts, key=counts.get)
-    sim_ok = set(r[0] for r in con.execute(
-        "SELECT trace_id FROM sims WHERE status='ok' AND sim_version=?", (version,)))
-    con.close()
     usable, statuses = {}, {}
     con = sqlite3.connect('file:%s?mode=ro' % index_path, uri=True)
     con.row_factory = sqlite3.Row
@@ -1031,29 +1025,40 @@ def select_usable(gt_db, index_path, sim_db):
         pts = usable.setdefault(key, {}).setdefault(ns_canon(json.loads(r['non_scaling_params_json'])),
                                                     set())
         g = gt.get(r['trace_id'])
-        if r['status'] == 'ok' and r['trace_id'] in sim_ok and g and g['median_ms']:
+        if r['status'] == 'ok' and g and g['median_ms']:
             pts.add(tc.fmt_value(r['scaling_value']))
     con.close()
-    return usable, statuses, version
+    return usable, statuses
 
 
-def select_window(avail):
-    """(stride, start) of the widest evenly spaced window of usable points, or None."""
-    n = len(avail)
-    for k in range((n - 1) // (SELECT_POINTS - 1), 0, -1):
-        for s in range(n - (SELECT_POINTS - 1) * k):
-            if all(avail[s + i * k] for i in range(SELECT_POINTS)):
-                return k, s
-    return None
+def current_combo(path):
+    """ns_json of the combination in an existing params_selected.json, or None."""
+    try:
+        with open(path) as f:
+            sel = json.load(f).get('selection') or {}
+    except (OSError, ValueError):
+        return None
+    combo = sel.get('non_scaling_combination')
+    if sel.get('status') != 'selected' or not isinstance(combo, dict):
+        return None
+    return ns_canon(combo)
 
 
-def select_best(params, trajectories):
-    """Best (rank, ns_json, (stride, start), n_usable) over the trajectories, or None."""
+def select_best(params, trajectories, keep_ns=None):
+    """(ns_json, [scaling value text], how) of the kept trajectory, or None.
+
+    keep_ns: the combination selected before; kept if it still has SELECT_MIN_POINTS usable values.
+    """
     values = [tc.fmt_value(v) for v in params['scaling_param']['values']]
+
+    def pts(ns):
+        return [v for v in values if v in trajectories.get(ns, ())]
+    if keep_ns is not None and len(pts(keep_ns)) >= SELECT_MIN_POINTS:
+        return keep_ns, pts(keep_ns)[:SELECT_MAX_POINTS], 'kept combination'
     best = None
-    for ns, pts in trajectories.items():
-        win = select_window([v in pts for v in values])
-        if not win:
+    for ns in trajectories:
+        n = len(pts(ns))
+        if n < SELECT_MIN_POINTS:
             continue
         combo = json.loads(ns)
         off_default, order = 0, []
@@ -1065,28 +1070,30 @@ def select_best(params, trajectories):
                 off_default += 1
             vals = [tc.canon(x) for x in p.get('values', [])]
             order.append(vals.index(v) if v in vals else len(vals))
-        rank = (-win[0], win[1], off_default, order)
+        rank = (-n, off_default, order)
         if best is None or rank < best[0]:
-            best = (rank, ns, win, len(pts))
-    return best
+            best = (rank, ns)
+    if best is None:
+        return None
+    return best[1], pts(best[1])[:SELECT_MAX_POINTS], 'most usable values'
 
 
-def select_doc(params, best, n_traj, version, reason):
+def select_doc(params, best, n_traj, reason):
     """params_selected.json content: the reduced sweep, or the excluded form."""
     if best is None:
         return {
             'benchmark': params.get('benchmark'), 'tier': params.get('tier'),
             'suite': params.get('suite'),
-            'selection': {'status': 'excluded', 'reason': reason, 'sim_version': version},
+            'selection': {'status': 'excluded', 'reason': reason},
             'scaling_param': {'name': params['scaling_param']['name'], 'values': []},
             'non_scaling_params': [],
             'kernels': params.get('kernels', []),
         }
-    _, ns, (k, s), n_usable = best
+    ns, chosen, how = best
     doc = json.loads(json.dumps(params))
     combo = json.loads(ns)
-    idx = [s + i * k for i in range(SELECT_POINTS)]
     raw = params['scaling_param']['values']
+    idx = [i for i, v in enumerate(raw) if tc.fmt_value(v) in set(chosen)]
     doc['scaling_param']['values'] = [raw[i] for i in idx]
     for p in doc.get('non_scaling_params', []):
         if p['name'] in combo:
@@ -1097,15 +1104,15 @@ def select_doc(params, best, n_traj, version, reason):
         p['values'] = [v]
         p['default'] = v
     doc['selection'] = {
-        'status': 'selected', 'points': SELECT_POINTS, 'stride': k, 'start_index': s,
-        'scaling_indices': idx, 'declared_scaling_values': len(raw),
-        'non_scaling_combination': combo, 'usable_points_in_combination': n_usable,
-        'combinations_considered': n_traj, 'sim_version': version,
+        'status': 'selected', 'points': len(idx), 'max_points': SELECT_MAX_POINTS,
+        'min_points': SELECT_MIN_POINTS, 'scaling_indices': idx, 'declared_scaling_values': len(raw),
+        'non_scaling_combination': combo, 'combination_rule': how,
+        'combinations_considered': n_traj,
     }
     return doc
 
 
-def select_all_doc(params, version):
+def select_all_doc(params):
     """params_selected.json content for SELECT_ALL_POINTS: every scaling value, defaults."""
     doc = json.loads(json.dumps(params))
     for p in doc.get('non_scaling_params', []):
@@ -1117,7 +1124,6 @@ def select_all_doc(params, version):
         'status': 'selected', 'points': n, 'stride': 1, 'start_index': 0,
         'scaling_indices': list(range(n)), 'declared_scaling_values': n,
         'non_scaling_combination': 'defaults', 'rule': 'all declared scaling values',
-        'sim_version': version,
     }
     return doc
 
@@ -1129,24 +1135,17 @@ def select_reason(trajectories, statuses):
     st = ', '.join('%s %d' % kv for kv in sorted(statuses.items()))
     if most == 0:
         return 'no usable configuration (traces: %s)' % st
-    return ('no non-scaling combination has %d evenly spaced usable configurations '
-            '(at most %d usable in one combination; traces: %s)' % (SELECT_POINTS, most, st))
+    return ('no non-scaling combination has %d usable configurations '
+            '(at most %d usable in one combination; traces: %s)' % (SELECT_MIN_POINTS, most, st))
 
 
 def select_params(a):
     """The select mode: write params_selected.json for every tier 1/2 benchmark."""
-    sim_db = a.select_from
-    if sim_db is None:
-        cands = sorted(p for p in glob.glob(os.path.join(HERE, 'logs_simulation', '2*.db'))
-                       if not p.endswith('_demo.db'))
-        if not cands:
-            raise SystemExit('select: no snapshot under scripts/logs_simulation; pass --select-from')
-        sim_db = cands[-1]
     index_path = os.path.join(os.path.abspath(a.trace_root), 'index.db')
-    usable, statuses, version = select_usable(a.gt_db, index_path, os.path.abspath(sim_db))
-    print('select: gt %s\n        traces %s\n        sims %s (sim_version %s)'
-          % (a.gt_db, index_path, sim_db, version))
-    kept = excluded = written = 0
+    usable, statuses = select_usable(a.gt_db, index_path)
+    print('select: gt %s\n        traces %s\n        at least %d, at most %d points per benchmark'
+          % (a.gt_db, index_path, SELECT_MIN_POINTS, SELECT_MAX_POINTS))
+    kept = excluded = written = total = 0
     for tier in SELECT_TIERS:
         for bdir in sorted(glob.glob(os.path.join(a.repo, 'tier%d' % tier, '*', ''))):
             bench = os.path.basename(os.path.dirname(bdir))
@@ -1160,6 +1159,7 @@ def select_params(a):
             trajs = usable.get((tier, bench), {})
             if (tier, bench) in SELECT_ALL_POINTS:
                 kept += 1
+                total += len(values)
                 print('  keep    tier%d %-28s all %d points, default non-scaling'
                       % (tier, bench, len(values)))
                 for pf in files:
@@ -1167,15 +1167,16 @@ def select_params(a):
                         p = json.load(f)
                     if not a.dry_run:
                         with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
-                            json.dump(select_all_doc(p, version), f, indent=2)
+                            json.dump(select_all_doc(p), f, indent=2)
                 continue
-            best = select_best(params, trajs)
+            best = select_best(params, trajs,
+                               current_combo(os.path.join(os.path.dirname(files[0]), SELECT_FILE)))
             reason = None
             if best:
                 kept += 1
-                k, s = best[2]
-                print('  keep    tier%d %-28s stride %d  %s  %s' % (
-                    tier, bench, k, best[1], ' '.join(values[s + i * k] for i in range(SELECT_POINTS))))
+                total += len(best[1])
+                print('  keep    tier%d %-28s %2d points (%s)  %s  %s' % (
+                    tier, bench, len(best[1]), best[2], best[0], ' '.join(best[1])))
             else:
                 excluded += 1
                 reason = select_reason(trajs, statuses.get((tier, bench)))
@@ -1187,11 +1188,11 @@ def select_params(a):
                     raise SystemExit('select: %s has other scaling values than %s' % (pf, files[0]))
                 if not a.dry_run:
                     with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
-                        json.dump(select_doc(p, best, len(trajs), version, reason), f, indent=2)
+                        json.dump(select_doc(p, best, len(trajs), reason), f, indent=2)
                         f.write('\n')
                     written += 1
-    print('select: %d benchmarks kept, %d excluded; %s' % (
-        kept, excluded, 'dry run, nothing written' if a.dry_run else '%d files written' % written))
+    print('select: %d benchmarks kept (%d configurations), %d excluded; %s' % (
+        kept, total, excluded, 'dry run, nothing written' if a.dry_run else '%d files written' % written))
 
 
 def demo_pick(jobs):
@@ -1243,9 +1244,6 @@ def main():
     ap.add_argument('--skip-build', action='store_true', help='use the existing simulator binary')
     ap.add_argument('--any-branch', action='store_true',
                     help='allow an mgpusim branch other than %s' % MGPUSIM_BRANCH)
-    ap.add_argument('--select-from', default=None, metavar='PATH',
-                    help='select mode: simulation db whose ok results count as usable '
-                         '(default: newest scripts/logs_simulation/<stamp>.db)')
     ap.add_argument('--all-params', action='store_true',
                     help='simulate every traced configuration, not only those in params_selected.json')
     ap.add_argument('--reuse-db', default=None, metavar='PATH',

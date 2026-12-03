@@ -136,3 +136,28 @@ exec "$@"
 		t.Fatalf("res %+v", res)
 	}
 }
+
+func TestApplyParamsFile(t *testing.T) {
+	mk := func(name, body string) *BenchmarkParams {
+		dir := t.TempDir()
+		if body != "" {
+			if err := os.WriteFile(filepath.Join(dir, "params_selected.json"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &BenchmarkParams{Benchmark: name, Dir: dir}
+	}
+	sel := mk("a", `{"benchmark":"a","tier":2,"suite":"s","scaling_param":{"name":"n","values":[1,2]},"non_scaling_params":[]}`)
+	excl := mk("b", `{"benchmark":"b","tier":2,"suite":"s","scaling_param":{"name":"n","values":[]},"non_scaling_params":[]}`)
+	none := mk("c", "")
+	kept, skipped, err := applyParamsFile([]*BenchmarkParams{sel, excl, none}, "params_selected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 1 || kept[0].Benchmark != "a" || len(kept[0].ScalingParam.Values) != 2 || kept[0].Dir != sel.Dir {
+		t.Fatalf("kept %+v", kept)
+	}
+	if !reflect.DeepEqual(skipped, []string{"b (excluded)", "c (no params_selected.json)"}) {
+		t.Fatalf("skipped %v", skipped)
+	}
+}

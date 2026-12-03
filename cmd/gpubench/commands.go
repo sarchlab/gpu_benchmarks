@@ -953,6 +953,7 @@ type runArgs struct {
 	expectClockMHz  int      // SM clock ncu must measure (0 = no check)
 	ncuTimeout      string   // per-run timeout under ncu
 	resume          bool     // skip (config, rep, profiler) runs already stored ok/no_data
+	paramsFile      string   // sweep from this manifest next to params.json (e.g. params_selected.json)
 }
 
 func cmdRun(args runArgs) int {
@@ -1143,6 +1144,33 @@ func cmdRun(args runArgs) int {
 	runProfs := profilers
 	if runProfs == nil {
 		runProfs = []string{""} // legacy: one event run, profiler column NULL
+	}
+
+	if args.paramsFile != "" {
+		kept, skipped, err := applyParamsFile(benchmarks, args.paramsFile)
+		if err != nil {
+			eprintf("--params-file: %v\n", err)
+			return ExitUsage
+		}
+		var excluded []string
+		missing := 0
+		for _, sk := range skipped {
+			if strings.HasSuffix(sk, " (excluded)") {
+				excluded = append(excluded, strings.TrimSuffix(sk, " (excluded)"))
+			} else {
+				missing++
+			}
+		}
+		eprintf("Params file: %s (%d benchmarks kept, %d excluded, %d without the file)\n",
+			args.paramsFile, len(kept), len(excluded), missing)
+		if len(excluded) > 0 {
+			eprintf("  excluded: %s\n", strings.Join(excluded, ", "))
+		}
+		benchmarks = kept
+		if len(benchmarks) == 0 {
+			eprint("No benchmarks left after --params-file.")
+			return ExitNoBench
+		}
 	}
 
 	// Count total runs

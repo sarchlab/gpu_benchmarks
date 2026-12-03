@@ -171,6 +171,7 @@ func main() {
 			expectClock, _ := cmd.Flags().GetInt("expect-clock")
 			ncuTimeout, _ := cmd.Flags().GetString("ncu-timeout")
 			resume, _ := cmd.Flags().GetBool("resume")
+			paramsFile, _ := cmd.Flags().GetString("params-file")
 
 			os.Exit(cmdRun(runArgs{
 				tier:            tier,
@@ -200,6 +201,7 @@ func main() {
 				expectClockMHz:  expectClock,
 				ncuTimeout:      ncuTimeout,
 				resume:          resume,
+				paramsFile:      paramsFile,
 			}))
 			return nil
 		},
@@ -229,6 +231,7 @@ func main() {
 	runCmd.Flags().Int("lock-clock", 0, "With --profilers: lock the GPU core clock (MHz) with sudo nvidia-smi -lgc, reset with -rgc at the end; 0 = no lock (default; the H100 PCIe locks at most at 1620 MHz)")
 	runCmd.Flags().Int("expect-clock", DefaultExpectClockMHz, "With --profilers: SM clock (MHz) ncu must measure; preflight fails beyond 5%, runs beyond 2% get a warning; 0 = no check")
 	runCmd.Flags().String("ncu-timeout", "", "Per-run timeout secs under ncu (default: max(10 x --timeout, 600))")
+	runCmd.Flags().String("params-file", "", "Sweep from this manifest next to each params.json instead (e.g. params_selected.json from simulation_run.py select); benchmarks without it or excluded are skipped")
 	runCmd.Flags().Bool("resume", false, "With --profilers: skip (config, rep, profiler) runs already stored ok or n/a in --db")
 	runCmd.Flags().String("tracer", TracerV1, "Trace pipeline: v1 (.trace.zst) or v2.0 (Accel-Sim 2.0 .tracez; needs --post-process)")
 

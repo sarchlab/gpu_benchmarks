@@ -202,6 +202,40 @@ func discoverBenchmarks(repoRoot string, tier *int, suite, benchmark, platform s
 	return results
 }
 
+// applyParamsFile replaces each benchmark's sweep with the manifest named
+// name in the same directory (e.g. params_selected.json, written by
+// scripts/simulation_run.py select). Benchmarks without that file, or whose
+// file has no scaling values (an excluded benchmark), are dropped and listed
+// in skipped.
+func applyParamsFile(benchmarks []*BenchmarkParams, name string) (kept []*BenchmarkParams, skipped []string, err error) {
+	for _, b := range benchmarks {
+		path := filepath.Join(b.Dir, name)
+		data, rerr := os.ReadFile(path)
+		if os.IsNotExist(rerr) {
+			skipped = append(skipped, b.Benchmark+" (no "+name+")")
+			continue
+		}
+		if rerr != nil {
+			return nil, nil, rerr
+		}
+		var p BenchmarkParams
+		if jerr := json.Unmarshal(data, &p); jerr != nil {
+			return nil, nil, fmt.Errorf("%s: %v", path, jerr)
+		}
+		if p.Benchmark != b.Benchmark {
+			return nil, nil, fmt.Errorf("%s: benchmark %q, expected %q", path, p.Benchmark, b.Benchmark)
+		}
+		if len(p.ScalingParam.Values) == 0 {
+			skipped = append(skipped, b.Benchmark+" (excluded)")
+			continue
+		}
+		p.Dir = b.Dir
+		p.ParamsPath = path
+		kept = append(kept, &p)
+	}
+	return kept, skipped, nil
+}
+
 // parseTier parses a tier string to int pointer.
 func parseTier(tierStr string) *int {
 	if tierStr == "" {

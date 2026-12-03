@@ -633,3 +633,5 @@ BENCH_PARAM_matrix_size=1024 BENCH_PARAM_block_size=16 ./benchmark
 ## License
 
 See [LICENSE](LICENSE) for details.
+
+The [MI300X writeback interference diagnostic](diagnostics/mi300x_writeback/) uses independent waves to time an unrelated read during a candidate dirty eviction. It is run separately from the standard benchmark sweeps.

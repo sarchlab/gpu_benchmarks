@@ -1285,6 +1285,7 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='print the plan only')
     ap.add_argument('--arch', default='sm_90', help='setup: tracer build arch (H100 = sm_90)')
     a = ap.parse_args()
+    t_start = time.time()
     a.repo = os.path.dirname(here)
     if a.timeout is None:
         a.timeout = 600
@@ -1306,6 +1307,7 @@ def main():
         finished = col.run(col.configs(), force=a.force)
         col.stats()
         col.say('log: %s' % col.log_path)
+        col.say('Wall time: %s (%s)' % (hms(time.time() - t_start), 'finished' if finished else 'interrupted'))
         sys.exit(0 if finished else 130)
     except KeyboardInterrupt:
         sys.exit('interrupted; rerun the same command to resume')

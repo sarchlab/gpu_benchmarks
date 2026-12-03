@@ -87,10 +87,16 @@ CREATE TABLE IF NOT EXISTS runs (
     repetition              INTEGER NOT NULL,               -- 1-based repetition number
     status                  TEXT    NOT NULL DEFAULT 'ok',  -- "ok", "error", "timeout", "skipped"
     error_message           TEXT,                           -- error details if status != "ok"
-    total_time_ms           REAL,                           -- from summary event
+    total_time_ms           REAL,                           -- from summary event; under nsys/ncu the profiler's sum
     exit_code               INTEGER,                       -- benchmark process exit code
     started_at              TEXT    NOT NULL DEFAULT (datetime('now')),
-    finished_at             TEXT
+    finished_at             TEXT,
+    -- gpubench run --profilers (NULL on legacy runs without a profiler):
+    profiler                TEXT,     -- "event", "nsys" or "ncu"; status "no_data" = nothing measurable
+    total_cycles            REAL,     -- ncu: sum of gpc__cycles_elapsed.max over the timed kernels
+    event_time_ms           REAL,     -- nsys/ncu runs: the benchmark's own event total, for comparison
+    clock_lock_mhz          INTEGER,  -- GPU core clock locked with nvidia-smi -lgc
+    measured_clock_mhz      REAL      -- ncu: total cycles / total kernel time
 );
 
 CREATE INDEX IF NOT EXISTS idx_run_session    ON runs(session_id);
@@ -138,6 +144,25 @@ CREATE TABLE IF NOT EXISTS metrics (
 
 CREATE INDEX IF NOT EXISTS idx_metric_run  ON metrics(run_id);
 CREATE INDEX IF NOT EXISTS idx_metric_name ON metrics(metric_name);
+
+-- -----------------------------------------------------------------------------
+-- profiler_kernels — One row per GPU activity a profiler measured (nsys / ncu)
+-- -----------------------------------------------------------------------------
+-- Only activities launched inside the benchmark's timed NVTX ranges
+-- ("gpubench_timed", common_cuda/bench_timing.h). nsys also lists memory
+-- copies/sets ("[memcpy]", "[memset]"); ncu lists kernels only.
+
+CREATE TABLE IF NOT EXISTS profiler_kernels (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id       INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    ordinal      INTEGER NOT NULL,          -- launch order within the run (0-based)
+    kernel_name  TEXT    NOT NULL,          -- demangled kernel name
+    duration_ns  REAL    NOT NULL,          -- GPU start-to-end time
+    cycles       REAL,                      -- ncu only: gpc__cycles_elapsed.max
+    clock_mhz    REAL                       -- ncu only: cycles / duration
+);
+
+CREATE INDEX IF NOT EXISTS idx_profiler_kernels_run ON profiler_kernels(run_id);
 
 -- =============================================================================
 -- Example Queries

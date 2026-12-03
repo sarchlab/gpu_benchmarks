@@ -29,6 +29,14 @@ func openDatabase(dbPath string) *sql.DB {
 		"ALTER TABLE kernel_results ADD COLUMN host_time_ms REAL",
 		"ALTER TABLE kernel_results ADD COLUMN iteration INTEGER",
 		"ALTER TABLE kernel_results ADD COLUMN params_json TEXT",
+		// --profilers: which profiler produced total_time_ms (NULL = legacy
+		// run without --profilers), ncu cycles, the benchmark's own event
+		// time, and the locked core clock.
+		"ALTER TABLE runs ADD COLUMN profiler TEXT",
+		"ALTER TABLE runs ADD COLUMN total_cycles REAL",
+		"ALTER TABLE runs ADD COLUMN event_time_ms REAL",
+		"ALTER TABLE runs ADD COLUMN clock_lock_mhz INTEGER",
+		"ALTER TABLE runs ADD COLUMN measured_clock_mhz REAL",
 	} {
 		if _, err := db.Exec(mig); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {

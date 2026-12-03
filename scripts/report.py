@@ -14,15 +14,20 @@ Defaults: ground_truth_h100_all/ground_truth_all.db,
 scripts/logs_simulation/<stamp>.db snapshot (not a demo one).
 Output: scripts/logs_report/report_<stamp>.html (printed at the end).
 
+Ground truth: the page holds one full report per hardware profiler (gpubench
+run --profilers): ncu, nsys and event, selected with the switch at the top.
+Only runs with a profiler are used; legacy runs (runs.profiler NULL, measured
+before the clock was locked) are ignored. ncu hardware cycles = median over
+repetitions of runs.total_cycles (gpc__cycles_elapsed.max summed over the
+timed kernels); nsys and event = median of runs.total_time_ms converted to
+cycles at the simulator's clock (sim_freq_mhz, 1755 MHz for H100).
+
 Matching: the unit is a configuration (benchmark + scaling value + other
-parameters), keyed by trace_id. Hardware time = median over repetitions of
-runs.total_time_ms (the benchmark's own timing of its kernels), converted to
-cycles at the simulator's clock (sim_freq_mhz, 1755 MHz for H100). Metrics:
-MRE (mean signed relative error, (sim - hw) / hw) and MARE (mean |relative
-error|) over a benchmark's configurations; LSP (Pearson of log sim vs log hw)
-and MALGE (mean |dlog sim - dlog hw| between neighbouring scaling values) per
-trajectory (same non-scaling parameters), averaged over a benchmark's
-trajectories. Suite = mean of its benchmarks; page = mean of all benchmarks.
+parameters), keyed by trace_id. Metrics: MRE (mean signed relative error,
+(sim - hw) / hw) and MARE (mean |relative error|) over a benchmark's
+configurations; PCC (Pearson correlation of sim vs hw cycles) and MALGE (mean
+|dlog sim - dlog hw| between neighbouring scaling values) per trajectory (same
+non-scaling parameters), averaged over a benchmark's trajectories.
 Kernel names: the simulated trace's kernels are compared
 with the timed ones (a trailing _<n> on a timed name is ignored when only the
 base name is in the trace, e.g. mm_kernel_1 -> mm_kernel).
@@ -39,6 +44,7 @@ import sqlite3
 import statistics
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -50,6 +56,13 @@ DEFAULT_INDEX = os.path.join(tc.DEFAULT_TRACE_ROOT, 'index.db')
 SIM_LOGS = os.path.join(REPO, 'scripts', 'logs_simulation')
 OUT_DIR = os.path.join(REPO, 'scripts', 'logs_report')
 e = html.escape
+GT_ORDER = ('ncu', 'nsys', 'event')     # switch order; the first one with data is shown first
+GT_LABEL = {'ncu': 'ncu', 'nsys': 'nsys', 'event': 'event'}
+GT_DESC = {
+    'ncu': 'Nsight Compute: gpc__cycles_elapsed.max of the timed kernels (cycles measured directly)',
+    'nsys': 'Nsight Systems: CUPTI start-to-end time of the timed kernels and copies',
+    'event': "the benchmark's own CUDA-event bracket around the timed launches",
+}
 
 
 def ro(path):
@@ -91,13 +104,21 @@ def secs(s):
 
 
 # ── load ─────────────────────────────────────────────────────────────────
-def load_gt(path):
-    """Per trace_id: config, suite, median time, reps, kernel names; plus run stats."""
+def load_gt(path, profiler=None):
+    """Per trace_id: config, suite, median time (and ncu cycles), reps, kernel names; plus run stats.
+
+    profiler: keep only the runs of that profiler (ncu, nsys, event); None keeps every run.
+    """
     con = ro(path)
+    cols = set(r[1] for r in con.execute('PRAGMA table_info(runs)'))
+    extra = ', profiler, total_cycles, clock_lock_mhz' if 'profiler' in cols else \
+        ', NULL AS profiler, NULL AS total_cycles, NULL AS clock_lock_mhz'
     runs = [dict(r) for r in con.execute(
         'SELECT id, session_id, tier, suite, benchmark, scaling_param_name, scaling_param_value,'
         ' non_scaling_params_json, repetition, status, error_message, total_time_ms, started_at,'
-        ' finished_at FROM runs')]
+        ' finished_at' + extra + ' FROM runs')]
+    if profiler is not None:
+        runs = [r for r in runs if r['profiler'] == profiler]
     kern = {}
     for rid, name in con.execute('SELECT DISTINCT run_id, kernel_name FROM kernel_results'):
         kern.setdefault(rid, set()).add(name)
@@ -110,7 +131,8 @@ def load_gt(path):
         g = cfgs.setdefault(c.trace_id, {
             'trace_id': c.trace_id, 'tier': c.tier, 'suite': r['suite'], 'benchmark': c.bench,
             'sp': c.sp_name, 'sv': tc.fmt_value(c.sp_value), 'ns_json': c.ns_json,
-            'times': [], 'errors': 0, 'kernels': set(), 'wall': 0.0, 'error_message': None})
+            'times': [], 'cycles': [], 'errors': 0, 'na': 0, 'kernels': set(), 'wall': 0.0,
+            'error_message': None})
         try:
             t0 = dt.datetime.strptime(r['started_at'], '%Y-%m-%d %H:%M:%S')
             t1 = dt.datetime.strptime(r['finished_at'], '%Y-%m-%d %H:%M:%S')
@@ -119,17 +141,23 @@ def load_gt(path):
             pass
         if r['status'] == 'ok' and r['total_time_ms'] is not None:
             g['times'].append(r['total_time_ms'])
+            if r['total_cycles'] is not None:
+                g['cycles'].append(r['total_cycles'])
             g['kernels'] |= kern.get(r['id'], set())
+        elif r['status'] == 'no_data':
+            g['na'] += 1
         else:
             g['errors'] += 1
             g['error_message'] = g['error_message'] or r['error_message']
     for g in cfgs.values():
         t = g['times']
         g['median_ms'] = statistics.median(t) if t else None
+        g['median_cycles'] = statistics.median(g['cycles']) if g['cycles'] and len(g['cycles']) == len(t) else None
         g['cv'] = (statistics.pstdev(t) / statistics.mean(t)) if len(t) > 1 and statistics.mean(t) else None
     span = (min((r['started_at'] for r in runs if r['started_at']), default=''),
             max((r['finished_at'] for r in runs if r['finished_at']), default=''))
-    return cfgs, runs, (dict(plat) if plat else {}), span
+    locks = sorted(set(r['clock_lock_mhz'] for r in runs if r['clock_lock_mhz']))
+    return cfgs, runs, dict(dict(plat) if plat else {}, clock_lock=locks), span
 
 
 def load_index(path):
@@ -206,10 +234,13 @@ def trace_tab(index_rows):
     return style, main, script, tot
 
 
-def profile_tab(gt, runs, plat, span):
-    cfgs = list(gt.values())
+def profile_tab(gt, runs, plat, span, prof):
+    cfgs = [c for c in gt.values() if c['times'] or c['errors']]   # n/a-only configs are not attempts
     ok = [c for c in cfgs if c['times']]
     failed = [c for c in cfgs if not c['times']]
+    n_na = sum(1 for c in gt.values() if c['na'] and not c['times'] and not c['errors'])
+    if not cfgs:
+        return '<p class="headline">No <b>%s</b> runs in this ground truth.</p>' % e(GT_LABEL[prof])
     benches = {}
     for c in cfgs:
         benches.setdefault((c['tier'], c['suite'], c['benchmark']), []).append(c)
@@ -239,9 +270,10 @@ def profile_tab(gt, runs, plat, span):
                 '–'.join(str(x) for x in (nk[:1] + nk[-1:] if len(nk) > 1 else nk)) or '-',
                 sum(c['wall'] for c in cs), secs(sum(c['wall'] for c in cs)),
                 e(tc.one_line(fail[0]['error_message'] or '', 120)) if fail else ''))
-    head = ('<p class="headline"><b>%s</b> configurations profiled on hardware '
-            '(%s attempted, %s failed every repetition)</p>'
-            % (num(len(ok)), num(len(cfgs)), num(len(failed))))
+    head = ('<p class="headline"><b>%s</b> configurations profiled on hardware with <b>%s</b> '
+            '(%s attempted, %s failed every repetition%s)</p>'
+            % (num(len(ok)), e(GT_LABEL[prof]), num(len(cfgs)), num(len(failed)),
+               (', %s n/a: no kernel %s can measure' % (num(n_na), e(GT_LABEL[prof]))) if n_na else ''))
     tiles = [
         ('Configurations profiled', num(len(ok)), 'of %s attempted' % num(len(cfgs))),
         ('Timing runs', num(sum(len(c['times']) for c in ok)),
@@ -253,9 +285,12 @@ def profile_tab(gt, runs, plat, span):
          'driver %s, %s' % (e(plat.get('driver_version') or '?'),
                            e((plat.get('compiler') or '').split(',')[-1].strip() or '?'))),
     ]
-    note = ('Hardware time of a configuration = median of runs.total_time_ms over its repetitions: '
-            "the benchmark's own CUDA-event timing of its kernels (sum over the kernels it times). "
+    lock = plat.get('clock_lock') or []
+    note = ('Hardware time of a configuration = median over its repetitions of the %s measurement: %s. '
+            'GPU core clock locked at %s during profiling. '
             'Host %s, %s, %s cores, %s GB RAM.' % (
+                e(GT_LABEL[prof]), e(GT_DESC[prof]),
+                ('%s MHz' % '/'.join(str(x) for x in lock)) if lock else 'unknown',
                 e(plat.get('hostname') or '?'), e(plat.get('cpu_model') or '?'),
                 e(str(plat.get('cpu_cores') or '?')), e(str(plat.get('ram_gb') or '?'))))
     table = table_html('p-t', [
@@ -345,8 +380,11 @@ def simulation_tab(sims, sim_runs, version, index_ok, gt):
         '<section><h2>Per benchmark</h2>%s%s</section>' % (tier_filter('s-t', len(benches)), table)
 
 
-def report_data(gt, sims, version):
-    """Matched configurations grouped suite -> benchmark -> non-scaling combination."""
+def report_data(gt, sims, version, prof='event'):
+    """Matched configurations grouped suite -> benchmark -> non-scaling combination.
+
+    Hardware cycles: ncu's measured cycles; otherwise the median time x the simulator clock.
+    """
     rows = [s for s in sims if s['sim_version'] == version and s['status'] == 'ok' and s['sim_cycles']]
     freq = next((s['sim_freq_mhz'] for s in rows if s['sim_freq_mhz']), 1755.0)
     benches = {}
@@ -356,7 +394,13 @@ def report_data(gt, sims, version):
         if not g or not g['median_ms']:
             unmatched += 1
             continue
-        hw = g['median_ms'] * 1e-3 * freq * 1e6
+        if prof == 'ncu':
+            if not g['median_cycles']:
+                unmatched += 1
+                continue
+            hw = g['median_cycles']
+        else:
+            hw = g['median_ms'] * 1e-3 * freq * 1e6
         prof, unprof = kernel_split(json.loads(s['kernels_json'] or '[]'), g['kernels'])
         sim, excl = compared_cycles(s, unprof)
         b = benches.setdefault(s['benchmark'], {
@@ -443,10 +487,11 @@ def report_data(gt, sims, version):
 METRICS = [('msym', 'MeanSE', 'Mean Symmetric Error', -1), ('medsym', 'MedSE', 'Median Symmetric Error', -1),
            ('maxsym', 'MaxSE', 'Maximum Symmetric Error', -1), ('le50', '≤50%', 'Within 50% Symmetric Error', 1),
            ('mean', 'MRE', 'Mean Relative Error', 0), ('mae', 'MARE', 'Mean Absolute Relative Error', -1),
-           ('lsp', 'LSP', 'Log-Space Pearson', 1), ('malge', 'MALGE', 'Mean Absolute Log-Growth Error', -1)]
-TRAJ_KEYS = ('lsp', 'malge')          # per trajectory; every other metric is per configuration
+           ('pcc', 'PCC', 'Pearson Correlation Coefficient', 1),
+           ('malge', 'MALGE', 'Mean Absolute Log-Growth Error', -1)]
+TRAJ_KEYS = ('pcc', 'malge')          # per trajectory; every other metric is per configuration
 MODES = ('raw', 'anc')  # raw simulation / first-point anchored (additive offset per trajectory)
-LSP_MIN_POINTS = 3      # Pearson of 2 points is always +-1
+PCC_MIN_POINTS = 3      # Pearson of 2 points is always +-1
 MALGE_MIN_POINTS = 2    # one growth step is enough
 SUITE_ROWS_SHOWN = 30
 SYM_EDGES = (0.05, 0.10, 0.20, 0.50, 1.0, 2.0, 5.0, 10.0)   # error-bucket boundaries (5% ... 1000%)
@@ -494,19 +539,19 @@ def traj_metrics(ps, anchored=False):
     valid = [(sv, p['hw']) for sv, p in zip(sims, ps) if sv > 0 and p['hw'] > 0]
     ls = [math.log(sv) for sv, _ in valid]
     lh = [math.log(h) for _, h in valid]
-    lsp = pearson(ls, lh) if len(ls) >= LSP_MIN_POINTS else None
+    pcc = pearson([sv for sv, _ in valid], [h for _, h in valid]) if len(valid) >= PCC_MIN_POINTS else None
     malge = None
     if len(ls) >= MALGE_MIN_POINTS:     # natural log; growth between neighbouring scaling values
         malge = statistics.mean(abs((ls[i + 1] - ls[i]) - (lh[i + 1] - lh[i])) for i in range(len(ls) - 1))
-    return {'pairs': [(sims[k], ps[k]['hw']) for k in use], 'idx': use, 'lsp': lsp, 'malge': malge,
-            'n_lsp': len(ls) if lsp is not None else 0, 'n_malge': len(ls) if malge is not None else 0,
+    return {'pairs': [(sims[k], ps[k]['hw']) for k in use], 'idx': use, 'pcc': pcc, 'malge': malge,
+            'n_pcc': len(valid) if pcc is not None else 0, 'n_malge': len(ls) if malge is not None else 0,
             'dropped': sum(1 for sv in sims if sv <= 0), 'off': off}
 
 
 def agg(trajs):
     """Metrics of a set of trajectories (one combination, a benchmark, a suite or the page).
 
-    Configuration metrics pool every configuration of the set; LSP / MALGE average the
+    Configuration metrics pool every configuration of the set; PCC / MALGE average the
     trajectories that have a value.
     """
     pairs = [q for t in trajs for q in t['pairs']]
@@ -557,10 +602,10 @@ def pooled_stats(pts):
         c = sum(1 for x in sym if (x > lo + 1e-12 or lo == 0) and x <= hi + 1e-12)
         buckets.append((lo, hi, c))
     tau, con, distinct = kendall([p['hw'] for p in pts], [p['sim'] for p in pts]) if n > 1 else (None, 0, 0)
-    lsp = pearson([math.log(p['sim']) for p in pts], [math.log(p['hw']) for p in pts]) if n >= 3 else None
+    pcc = pearson([p['sim'] for p in pts], [p['hw'] for p in pts]) if n >= 3 else None
     return {'n': n, 'buckets': buckets, 'pcts': [(q, nearest_rank(sym, q)) for q in PERCENTILES],
             'zero': sum(1 for x in sym if x == 0), 'tau': tau, 'con': con, 'distinct': distinct,
-            'lsp': lsp, 'over': sum(1 for p in pts if p['ratio'] > 1),
+            'pcc': pcc, 'over': sum(1 for p in pts if p['ratio'] > 1),
             'under': sum(1 for p in pts if p['ratio'] < 1)}
 
 
@@ -633,9 +678,16 @@ def anc_used_note(n_rel, n_total, dropped):
     return s + ')'
 
 
-def report_tab(data, version, n_sim_ok):
+def prefix_ids(body, pfx):
+    """Give every element id (and every reference to one) in a ground-truth view its own prefix,
+    so the three views can sit in one page."""
+    return re.sub(r'(?<![\w-])(id|data-target|data-table)="', lambda m: '%s="%s' % (m.group(1), pfx), body)
+
+
+def report_tab(data, version, n_sim_ok, prof='event'):
     if not data['benches']:
-        return '<p class="headline">No simulated configuration matches a hardware measurement yet.</p>', '[]', '{}'
+        return ('<p class="headline">No simulated configuration matches a <b>%s</b> hardware measurement.</p>'
+                % e(GT_LABEL[prof])), '[]', '{}'
     nb = len(data['benches'])
     head = ('<p class="headline"><b class="sname">%d</b> suites · <b class="bname">%d</b> benchmarks · '
             '<b>%s</b> configurations compared (simulation vs hardware)</p>'
@@ -644,7 +696,8 @@ def report_tab(data, version, n_sim_ok):
         ('Suites', '<span class="sname">%d</span>' % len(data['suites']), ''),
         ('Benchmarks', '<span class="bname">%d</span>' % nb, ''),
         ('Configurations', num(data['n']), 'of %s simulated' % num(n_sim_ok)),
-        ('Clock for cycles', '%.0f MHz' % data['freq'], 'simulated H100 core clock'),
+        (('Hardware cycles', 'ncu', 'measured directly (gpc__cycles_elapsed.max)') if prof == 'ncu' else
+         ('Clock for cycles', '%.0f MHz' % data['freq'], '%s time × simulated H100 core clock' % GT_LABEL[prof])),
     ]
     tiles2 = []
     for k, sh, full, _ in METRICS:
@@ -661,18 +714,28 @@ def report_tab(data, version, n_sim_ok):
         tiles2.append(('%s (%s)' % (full, sh), dual(*vals), dual(*subs)))
     notes = [
         'Each point is one configuration. <span class="key sim">Simulation</span> = MGPUSim simulated '
-        'cycles (<code>%s</code>); <span class="key hw">hardware</span> = median measured time × %.0f MHz. '
+        'cycles (<code>%s</code>); <span class="key hw">hardware</span> = %s. '
         'A trajectory is one line on a chart: the configurations of a benchmark that share the same '
         'non-scaling parameters, ordered by the scaling value (switch between them with the menu). '
         'The configuration is the unit of every error metric (MeanSE, MedSE, MaxSE, ≤50%%, MRE, MARE): a '
         'benchmark, a suite or the page pools all of its configurations, so a benchmark value is only shown '
-        'in its own place and is never averaged into a higher level. LSP and MALGE belong to a trajectory and '
+        'in its own place and is never averaged into a higher level. PCC and MALGE belong to a trajectory and '
         'are averaged over the trajectories of the benchmark, the suite or the page. '
         'Chart axes are logarithmic when the values span a factor of 8 or more. '
         '<span class="warn-inline">!</span> marks a benchmark whose trace contains kernels that the '
         'hardware timing does not include; hover it for details. It is grey when those launches are excluded from the simulated cycles in every '
-        'configuration, so the comparison is already exact.' % (e(version), data['freq']),
-        '<b>First-point anchored</b> (switch at the top): within each trajectory the simulation is shifted '
+        'configuration, so the comparison is already exact.' % (
+            e(version), ('median ncu-measured cycles over the repetitions (%s)' % e(GT_DESC['ncu'])) if prof == 'ncu'
+            else 'median %s time over the repetitions × %.0f MHz (%s)' % (
+                e(GT_LABEL[prof]), data['freq'], e(GT_DESC[prof]))),
+        '<b>Ground truth</b> (switch at the top left): the page holds one complete report per hardware '
+        'profiler. <b>ncu</b> (Nsight Compute) measures the cycles of each timed kernel directly; <b>nsys</b> '
+        '(Nsight Systems) and <b>event</b> (the benchmark\'s CUDA events) measure time, converted at the '
+        'simulated clock. All three are collected in the same session with the GPU core clock locked. ncu '
+        'does not profile memory copies, so memcpy-only benchmarks have no ncu value and are left out of that '
+        'report. Each report has its own set of configurations, so compare the counts before comparing the '
+        'metrics across ground truths.',
+        '<b>First-point anchored</b> (switch at the top right): within each trajectory the simulation is shifted '
         'by one constant number of cycles, hardware − simulation at the first (smallest) scaling value, so '
         'the first point matches hardware exactly and every later point moves by the same amount. This '
         'removes a fixed per-run overhead difference. Every metric and chart on this page then uses the '
@@ -690,10 +753,13 @@ def report_tab(data, version, n_sim_ok):
         'averaged over the configurations. It is signed, so over- and underestimates cancel.',
         '<b>MARE</b> (mean absolute relative error) = the average of |simulation − hardware| / hardware '
         'over the configurations. It does not cancel; lower is better. An underestimate counts at most 100%%.',
-        '<b>LSP</b> (log-space Pearson) = the Pearson correlation between log(simulated cycles) and '
-        'log(hardware cycles) along a trajectory: does the simulation rise and fall with the hardware? '
-        'Range −1 to 1, higher is better. Computed for trajectories with at least %d configurations and '
-        'left out where the simulated or the hardware cycles do not change.' % LSP_MIN_POINTS,
+        '<b>PCC</b> (Pearson correlation coefficient) = the Pearson correlation between simulated cycles '
+        'and hardware cycles along a trajectory (linear values, no log): does the simulation rise and fall '
+        'with the hardware? Range −1 to 1, higher is better. Large configurations weigh the most, since '
+        'the values are not log-scaled. Adding a constant does not change it, so raw and anchored differ '
+        'only in which configurations are drawable. Computed for trajectories with at least %d '
+        'configurations and left out where the simulated or the hardware cycles do not change.'
+        % PCC_MIN_POINTS,
         '<b>MALGE</b> (mean absolute log-growth error) = (1 / (N − 1)) Σ |Δln S<sub>i</sub> − '
         'Δln H<sub>i</sub>| along a trajectory of N configurations, where Δln S<sub>i</sub> and '
         'Δln H<sub>i</sub> are the changes of the natural log of simulated and hardware cycles from one '
@@ -709,8 +775,8 @@ def report_tab(data, version, n_sim_ok):
         '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. '
         "Kendall's τ-b is the rank correlation of the two; pairs ordered correctly = the share of "
         'configuration pairs with different hardware times whose simulated times are ordered the same way; '
-        'pooled LSP = the Pearson correlation of log cycles over all these configurations together (unlike '
-        'LSP above, which is per trajectory).',
+        'pooled PCC = the Pearson correlation of the cycles (linear) over all these configurations together '
+        '(unlike PCC above, which is per trajectory); the largest configurations dominate it.',
         '<b>Axis scale</b>: the Log / Linear switch at the top right of every benchmark chart redraws that chart with '
         'logarithmic or linear axes (log is the default; on a log axis, values at or below zero cannot be '
         'drawn). It changes only the drawing: the data and every metric stay the same.',
@@ -798,9 +864,9 @@ def report_tab(data, version, n_sim_ok):
             % (''.join(rows_b), ' · '.join('P%d %s' % (round(q * 100), pct(v, False) if v is not None else '–')
                                             for q, v in st['pcts']), share(st['zero'])))
         gcaps.setdefault('scatter', []).append(
-            "Kendall's τ-b = %s · pairs ordered correctly: %s (%s / %s) · pooled LSP = %s" % (
-                fmt_metric('lsp', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–',
-                num(st['con']), num(st['distinct']), fmt_metric('lsp', st['lsp'])))
+            "Kendall's τ-b = %s · pairs ordered correctly: %s (%s / %s) · pooled PCC = %s" % (
+                fmt_metric('pcc', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–',
+                num(st['con']), num(st['distinct']), fmt_metric('pcc', st['pcc'])))
     fig = ('<figure class="gchart"><figcaption>%s</figcaption><div class="gplot" id="g-%s"></div>'
            '<div class="gcap">%s</div></figure>')
     overview = ('<section><h2>All configurations</h2><div class="gcharts">%s%s%s</div></section>' % (
@@ -812,7 +878,7 @@ def report_tab(data, version, n_sim_ok):
                      separators=(',', ':'))
     body = (head + tiles_html(tiles1) + tiles_html(tiles2, 'metric-tiles') + overview + stable +
             ''.join(panels) + '<section><h2>How to read this page</h2>%s</section>' % note)
-    return body, js, gjs
+    return prefix_ids(body, prof + '-'), js, gjs
 
 
 # ── html helpers ─────────────────────────────────────────────────────────
@@ -961,8 +1027,19 @@ body.anchored #panel-report .gchart { border-color: var(--anchor); }
 body:not(.anchored) .ma, body.anchored .mr { display: none !important; }
 .metrics > .mr, .metrics > .ma { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .metrics .used { font-size: 12px; }
-.report-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 28px; flex-wrap: wrap; }
+.report-head { display: grid; gap: 14px; }
 .report-head h1 { margin-bottom: 4px; }
+.switchrow { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 28px; flex-wrap: wrap; }
+.gtbox { display: grid; gap: 6px; justify-items: start; max-width: 380px; }
+.gtsw { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.gtsw button { font: inherit; font-size: 13px; font-weight: 500; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.gtsw button + button { border-left: 1px solid var(--line); }
+.gtsw button[aria-pressed="true"] { background: var(--muted); color: var(--surface); }
+.gtsw button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.gt-desc { margin: 0; font-size: 12.5px; color: var(--muted); }
+/* one view per ground truth; the switch picks which is shown */
+body[data-gt="ncu"] .gtv:not([data-gt="ncu"]), body[data-gt="nsys"] .gtv:not([data-gt="nsys"]),
+body[data-gt="event"] .gtv:not([data-gt="event"]) { display: none !important; }
 .modebox { display: grid; gap: 6px; justify-items: end; max-width: 380px; }
 .modesw { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
 .modesw button { font: inherit; font-size: 13px; font-weight: 500; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
@@ -1006,7 +1083,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 .legend2 i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
 </style>
 </head>
-<body class="anchored">
+<body class="anchored" data-gt="{{gt_default}}">
 <div class="tabs"><nav aria-label="Report sections">
   <a href="#report" data-tab="report">Report</a>
   <a href="#trace" data-tab="trace">Trace</a>
@@ -1017,6 +1094,11 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
   <header class="report-head">
     <div><h1>MGPUSim NVIDIA vs H100 hardware</h1>
     <p class="muted">Generated {{generated}} from {{sources}}</p></div>
+    <div class="switchrow">
+    <div class="gtbox">
+      <div class="gtsw" role="group" aria-label="Hardware ground truth">{{gt_buttons}}</div>
+      <p class="gt-desc">{{gt_desc}}</p>
+    </div>
     <div class="modebox">
       <div class="modesw" role="group" aria-label="Simulation values">
         <button type="button" id="mode-raw" data-mode="raw" aria-pressed="false">Raw</button>
@@ -1026,6 +1108,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       trajectory's simulation is shifted by one constant so its first configuration matches hardware; the
       error metrics and overview charts leave that first point out.</span></p>
     </div>
+    </div>
   </header>
   {{report}}
 </main>
@@ -1034,7 +1117,8 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 {{trace_main}}
 </main>
 <main class="panel" id="panel-profile" hidden>
-<header><h1>Hardware ground truth</h1></header>
+<header><h1>Hardware ground truth</h1><p class="muted">Ground truth selected on the Report tab:
+<span class="gt-desc">{{gt_desc}}</span></p></header>
 {{profile}}
 </main>
 <main class="panel" id="panel-simulation" hidden>
@@ -1046,6 +1130,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 </script>
 <script>
 (function () {
+  var GTS = {{gt_list}};
   // tabs on the URL hash
   var tabs = ['report', 'trace', 'profile', 'simulation'];
   function show(name) {
@@ -1099,13 +1184,15 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       });
     });
   });
-  var ex = document.getElementById('suite-expand');
-  if (ex) ex.addEventListener('click', function () {
-    var open = ex.getAttribute('aria-expanded') !== 'true';
-    ex.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.querySelectorAll('#suite-table tr[data-extra]').forEach(function (r) { r.hidden = !open; });
-    ex.querySelector('.label').textContent = open ? 'Show first ' + ex.dataset.shown + ' rows'
-                                                  : 'Show all ' + ex.dataset.total + ' rows';
+  GTS.forEach(function (g) {
+    var ex = document.getElementById(g + '-suite-expand');
+    if (ex) ex.addEventListener('click', function () {
+      var open = ex.getAttribute('aria-expanded') !== 'true';
+      ex.setAttribute('aria-expanded', open ? 'true' : 'false');
+      document.querySelectorAll('#' + g + '-suite-table tr[data-extra]').forEach(function (r) { r.hidden = !open; });
+      ex.querySelector('.label').textContent = open ? 'Show first ' + ex.dataset.shown + ' rows'
+                                                    : 'Show all ' + ex.dataset.total + ' rows';
+    });
   });
   document.querySelectorAll('button.jump, button.link').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -1113,8 +1200,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     });
   });
 
-  // charts
-  var B = {{data}};
+  // charts: one data set per ground truth; GT is the one shown, element ids carry it as a prefix
+  var DATA = {{data}}, GT = GTS[0], B = DATA[GT] || [];
+  function $id(s) { return document.getElementById(GT + '-' + s); }
   var NS = 'http://www.w3.org/2000/svg';
   function el(n, a, txt) {
     var x = document.createElementNS(NS, n);
@@ -1168,13 +1256,13 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
   function fmtS(v) { return v < 0 ? '−' + fmtC(-v) : fmtC(v); }
   var MODE = 'anc';
   function draw(i) {
-    var b = B[i], sel = document.getElementById('combo-' + i);
+    var b = B[i], sel = $id('combo-' + i);
     var c = b.combos[sel ? +sel.value : 0], P = c.p, anc = MODE === 'anc', M = c[MODE];
     var off = anc ? P[0][3] - P[0][2] : 0;
     var S = P.map(function (p) { return p[2] + off; });       // simulation shown (anchored or raw)
     var W = 560, H = 250, L = 56, R = 14, T = 12, Bm = 40;
     var xs = P.map(function (p) { return p[0]; });
-    var lin = isLin('chart-' + i);
+    var lin = isLin(GT + '-chart-' + i);
     var ys = []; P.forEach(function (p, k) { ys.push(p[3]); if (S[k] > 0 || lin) ys.push(S[k]); if (anc) ys.push(p[2]); });
     var ylo = Math.min.apply(null, ys), yhi = Math.max.apply(null, ys);
     var lgy = !lin && ylo > 0, yt = null;
@@ -1253,7 +1341,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
         svg.appendChild(g);
       });
     });
-    var box = document.getElementById('chart-' + i);
+    var box = $id('chart-' + i);
     box.innerHTML = '';
     var lg = document.createElement('div');
     lg.className = 'legend2';
@@ -1262,22 +1350,22 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       (anc ? '<span><i class="dash"></i>raw simulation</span>' : '');
     var top = document.createElement('div');
     top.className = 'chart-top';
-    top.appendChild(lg); top.appendChild(scaleSwitch('chart-' + i, function () { draw(i); }));
+    top.appendChild(lg); top.appendChild(scaleSwitch(GT + '-chart-' + i, function () { draw(i); }));
     box.appendChild(top); box.appendChild(svg);
     var fr = function (v) { return v === null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(4); };
     var fp = function (v, sg) { return v === null ? '–' : (sg ? fmtP(v) : fmtP(v).slice(1)); };
-    document.getElementById('cerr-' + i).textContent = 'This combination: MeanSE ' + fp(M.msym, 0) +
+    $id('cerr-' + i).textContent = 'This combination: MeanSE ' + fp(M.msym, 0) +
       ', MedSE ' + fp(M.medsym, 0) + ', MaxSE ' + fp(M.maxsym, 0) + ', ≤50% ' + fp(M.le50, 0) +
       ' (' + M.n_le50 + ' of ' + M.n_rel + '), MRE ' + fp(M.mean, 1) + ', MARE ' + fp(M.mae, 0) +
-      ', LSP ' + fr(M.lsp) + ', MALGE ' + fr(M.malge) + ', ' + P.length +
+      ', PCC ' + fr(M.pcc) + ', MALGE ' + fr(M.malge) + ', ' + P.length +
       ' configuration' + (P.length > 1 ? 's' : '') +
       (anc ? ' (error metrics on ' + M.n_rel + (M.dropped ? '; ' + M.dropped + ' dropped' : '') + ')' : '');
-    var warn = document.getElementById('warn-' + i);
+    var warn = $id('warn-' + i);
     if (c.note) {
       var allExcl = c.note.excl === c.note.n;
       warn.hidden = false;
       warn.classList.toggle('ok', allExcl);
-      document.getElementById('tip-' + i).textContent = 'This benchmark trace contains ' + c.note.kp +
+      $id('tip-' + i).textContent = 'This benchmark trace contains ' + c.note.kp +
         ' (profiled) + ' + c.note.ku + ' (unprofiled) kernels, while the truth contains only ' + c.note.kp +
         ' profiled kernels' + (c.note.names.length ? ' (unprofiled: ' + c.note.names.join(', ') + ')' : '') +
         (c.note.n < c.note.of ? '; ' + c.note.n + ' of ' + c.note.of + ' configurations' : '') + '. ' +
@@ -1290,12 +1378,12 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     } else { warn.hidden = true; }
   }
   // overview charts over all configurations
-  var G = {{gdata}};
+  var GDATA = {{gdata}}, G = GDATA[GT] || {};
   var SYM_EDGES = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10];
   function fmtPc(e) { var v = e * 100; return (v < 10 ? +v.toFixed(1) : Math.round(v)).toLocaleString('en-US') + '%'; }
   function fmtR(r) { return (r >= 1 ? +r.toPrecision(3) + '× slower' : +(1 / r).toPrecision(3) + '× faster'); }
   function cls(r) { return r > 1 ? 'over' : (r < 1 ? 'under' : 'same'); }
-  function put(id, svg) { var box = document.getElementById(id); if (box) { box.innerHTML = ''; box.appendChild(svg); } }
+  function put(id, svg) { var box = $id(id); if (box) { box.innerHTML = ''; box.appendChild(svg); } }
   function svgBox(W, H, label) { return el('svg', {viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': label}); }
   function labels(svg, items, minGap, horiz) {   // items: [pos, text, attrs]; drops labels that would collide
     var kept = [];
@@ -1415,10 +1503,28 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
   document.querySelectorAll('.modesw button').forEach(function (b) {
     b.addEventListener('click', function () { setMode(b.dataset.mode); });
   });
-  B.forEach(function (b, i) {
-    var s = document.getElementById('combo-' + i);
-    if (s) s.addEventListener('change', function () { draw(i); });
+  function setGT(g) {
+    if (GTS.indexOf(g) < 0) return;
+    GT = g; B = DATA[GT] || []; G = GDATA[GT] || {};
+    document.body.dataset.gt = GT;
+    document.querySelectorAll('.gtsw button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.gt === GT ? 'true' : 'false');
+    });
+    document.querySelectorAll('.gt-desc').forEach(function (p) { p.textContent = GT_DESC[GT]; });
+    drawOverview();
+    B.forEach(function (b, i) { draw(i); });
+  }
+  var GT_DESC = {{gt_descs}};
+  document.querySelectorAll('.gtsw button').forEach(function (b) {
+    b.addEventListener('click', function () { setGT(b.dataset.gt); });
   });
+  GTS.forEach(function (g) {
+    (DATA[g] || []).forEach(function (b, i) {
+      var s = document.getElementById(g + '-combo-' + i);
+      if (s) s.addEventListener('change', function () { if (GT === g) draw(i); });
+    });
+  });
+  GT = document.body.dataset.gt; B = DATA[GT] || []; G = GDATA[GT] || {};
   setMode('anc');
 })();
 </script>
@@ -1439,11 +1545,15 @@ def main():
                     help='which sim_version in the db (default: the one with most ok rows)')
     ap.add_argument('--out', default=None, help='output file (default: scripts/logs_report/report_<stamp>.html)')
     a = ap.parse_args()
+    t_start = time.time()
     a.sim_db = a.sim_db or newest_snapshot()
     for name, p in (('ground truth', a.gt_db), ('trace index', a.trace_db), ('simulation', a.sim_db)):
         if not p or not os.path.isfile(p):
             sys.exit('%s database not found: %s' % (name, p))
-    gt, gt_runs, plat, span = load_gt(a.gt_db)
+    gts = {g: load_gt(a.gt_db, g) for g in GT_ORDER}
+    if not any(gts[g][0] for g in GT_ORDER):
+        sys.exit('%s has no profiler runs (gpubench run --profilers ncu,nsys,event); legacy runs without a '
+                 'profiler are not used' % a.gt_db)
     index_rows = load_index(a.trace_db)
     sims, sim_runs, versions = load_sim(a.sim_db)
     if not versions:
@@ -1452,15 +1562,30 @@ def main():
         1 for s in sims if s['sim_version'] == v and s['status'] == 'ok'))
     index_ok = {r['trace_id']: r['benchmark'] for r in index_rows if r['status'] == 'ok'}
     t_style, t_main, t_script, t_tot = trace_tab(index_rows)
-    data = report_data(gt, sims, version)
     n_sim_ok = sum(1 for s in sims if s['sim_version'] == version and s['status'] == 'ok')
-    rep_html, rep_js, rep_gjs = report_tab(data, version, n_sim_ok)
+    datas, rep_parts, js_parts, gjs_parts, prof_parts = {}, [], [], [], []
+    for g in GT_ORDER:
+        gt, gt_runs, plat, span = gts[g]
+        datas[g] = report_data(gt, sims, version, g)
+        body, js, gjs = report_tab(datas[g], version, n_sim_ok, g)
+        rep_parts.append('<div class="gtv" data-gt="%s">%s</div>' % (g, body))
+        js_parts.append('%s:%s' % (json.dumps(g), js))
+        gjs_parts.append('%s:%s' % (json.dumps(g), gjs))
+        prof_parts.append('<div class="gtv" data-gt="%s">%s</div>' % (
+            g, prefix_ids(profile_tab(gt, gt_runs, plat, span, g), g + '-')))
+    default = next((g for g in GT_ORDER if datas[g]['benches']), GT_ORDER[0])
+    buttons = ''.join('<button type="button" data-gt="%s" aria-pressed="%s"%s>%s</button>' % (
+        g, 'true' if g == default else 'false',
+        '' if datas[g]['benches'] else ' title="no matched configurations"', e(GT_LABEL[g])) for g in GT_ORDER)
     stamp = dt.datetime.now().strftime('%Y%m%d_%H%M%S')
     vals = {
         'trace_style': t_style, 'trace_main': t_main, 'trace_script': t_script,
-        'n_traced': num(t_tot['ok']), 'report': rep_html, 'data': rep_js, 'gdata': rep_gjs,
-        'profile': profile_tab(gt, gt_runs, plat, span),
-        'simulation': simulation_tab(sims, sim_runs, version, index_ok, gt),
+        'n_traced': num(t_tot['ok']), 'report': ''.join(rep_parts),
+        'data': '{%s}' % ','.join(js_parts), 'gdata': '{%s}' % ','.join(gjs_parts),
+        'gt_buttons': buttons, 'gt_default': default, 'gt_desc': e(GT_DESC[default]),
+        'gt_list': json.dumps(list(GT_ORDER)), 'gt_descs': json.dumps(GT_DESC),
+        'profile': ''.join(prof_parts),
+        'simulation': simulation_tab(sims, sim_runs, version, index_ok, gts[default][0]),
         'generated': dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
         'sources': ', '.join('<code>%s</code>' % e(os.path.basename(p))
                              for p in (a.gt_db, a.trace_db, a.sim_db)),
@@ -1473,14 +1598,21 @@ def main():
     with open(out, 'w') as f:
         f.write(page)
     print('report: %s' % out)
-    for mode, label in (('raw', 'raw'), ('anc', 'anchored')):
-        o = data['overall'][mode]
-        print('  %-8s %s' % (label, ', '.join('%s %s' % (m[1], re.sub('<[^>]+>', '', fmt_metric(m[0], o[m[0]])))
-                                               for m in METRICS)))
-    print('  %d suites, %d benchmarks, %d configurations compared; sim_version %s (%s)' % (
-        len(data['suites']), len(data['benches']), data['n'], version, os.path.basename(a.sim_db)))
-    if data['unmatched']:
-        print('  note: %d simulated configurations have no hardware measurement' % data['unmatched'])
+    print('  sim_version %s (%s); default view: %s' % (version, os.path.basename(a.sim_db), default))
+    for g in GT_ORDER:
+        data = datas[g]
+        print('  [%s] %d suites, %d benchmarks, %d configurations compared%s' % (
+            g, len(data['suites']), len(data['benches']), data['n'],
+            ('; %d simulated configurations have no %s measurement' % (data['unmatched'], g))
+            if data['unmatched'] else ''))
+        if not data['benches']:
+            continue
+        for mode, label in (('raw', 'raw'), ('anc', 'anchored')):
+            o = data['overall'][mode]
+            print('    %-8s %s' % (label, ', '.join('%s %s' % (m[1], re.sub('<[^>]+>', '', fmt_metric(m[0], o[m[0]])))
+                                                   for m in METRICS)))
+    print('Wall time: %s, finished %s' % (tc.hms(time.time() - t_start),
+                                          dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
     return 0
 
 

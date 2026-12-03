@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -947,9 +948,14 @@ type runArgs struct {
 	cleanIncomplete bool
 	tracer          string   // trace pipeline: TracerV1 (default) or TracerV2
 	params          []string // --param name=value pins for non-scaling params
+	profilers       string   // --profilers event,nsys,ncu ("" = legacy event-only run)
+	lockClockMHz    int      // core clock locked during --profilers sessions (0 = no lock)
+	ncuTimeout      string   // per-run timeout under ncu
+	resume          bool     // skip (config, rep, profiler) runs already stored ok/no_data
 }
 
 func cmdRun(args runArgs) int {
+	wallStart := time.Now()
 	repoRoot := findRepoRoot()
 	tier := parseTier(args.tier)
 	// Reject invalid --reps rather than silently falling back to the default
@@ -1044,6 +1050,29 @@ func cmdRun(args runArgs) int {
 		return ExitUsage
 	}
 
+	profilers, err := parseProfilers(args.profilers)
+	if err != nil {
+		eprintf("%v\n", err)
+		return ExitUsage
+	}
+	if profilers != nil && args.collectTrace != "" {
+		eprintf("--profilers cannot be combined with --collect-trace\n")
+		return ExitUsage
+	}
+	if args.resume && profilers == nil {
+		eprintf("--resume requires --profilers\n")
+		return ExitUsage
+	}
+	ncuTimeout := 0
+	if args.ncuTimeout != "" {
+		t, err := strconv.Atoi(args.ncuTimeout)
+		if err != nil || t < 1 {
+			eprintf("Invalid --ncu-timeout %q (want a positive integer of seconds)\n", args.ncuTimeout)
+			return ExitUsage
+		}
+		ncuTimeout = t
+	}
+
 	if args.tracer == "" {
 		args.tracer = TracerV1
 	}
@@ -1093,11 +1122,30 @@ func cmdRun(args runArgs) int {
 		}
 	}
 
+	if profilers != nil && plat != "cuda" {
+		eprintf("--profilers is only supported on the cuda platform (got %s)\n", plat)
+		return ExitUsage
+	}
+	if ncuTimeout == 0 {
+		ncuTimeout = timeoutSecs * 10
+		if ncuTimeout < 600 {
+			ncuTimeout = 600
+		}
+	}
+	lockMHz := 0
+	if profilers != nil {
+		lockMHz = args.lockClockMHz
+	}
+	runProfs := profilers
+	if runProfs == nil {
+		runProfs = []string{""} // legacy: one event run, profiler column NULL
+	}
+
 	// Count total runs
 	totalRuns := 0
 	for _, b := range benchmarks {
 		configs := generateConfigs(b, args.sweepNonScaling, scalingOverride, measurementOverrides)
-		totalRuns += len(configs) * reps
+		totalRuns += len(configs) * reps * len(runProfs)
 	}
 
 	info := collectPlatformInfo(plat)
@@ -1106,6 +1154,20 @@ func cmdRun(args runArgs) int {
 	eprintf("Platform: %s (%s)\n", strings.ToUpper(plat), info.GPUModel)
 	eprintf("Database: %s\n", dbPath)
 	eprintf("Repetitions: %d\n", reps)
+	if profilers != nil {
+		eprintf("Profilers: %s (each configuration and repetition runs once per profiler, in this order)\n",
+			strings.Join(profilers, ", "))
+		if lockMHz > 0 {
+			eprintf("Clock lock: %d MHz (nvidia-smi -lgc, reset with -rgc at the end)\n", lockMHz)
+		} else {
+			eprint("Clock lock: off (--lock-clock 0)")
+		}
+		for _, p := range profilers {
+			if p == ProfNcu {
+				eprintf("ncu timeout: %ds per run\n", ncuTimeout)
+			}
+		}
+	}
 	eprintf("Benchmarks: %d\n", len(benchmarks))
 	eprintf("Total runs: %d\n\n", totalRuns)
 
@@ -1117,8 +1179,8 @@ func cmdRun(args runArgs) int {
 			cmd := getBenchCommand(b)
 			eprintf("[%3d/%d] tier%d/%s (%s)\n",
 				idx+1, len(benchmarks), b.Tier, b.Benchmark, getLanguage(b))
-			eprintf("  Scaling: %s (%d configs × %d reps = %d runs)\n",
-				spName, len(configs), reps, len(configs)*reps)
+			eprintf("  Scaling: %s (%d configs × %d reps × %d profilers = %d runs)\n",
+				spName, len(configs), reps, len(runProfs), len(configs)*reps*len(runProfs))
 			eprintf("  Command: %s\n", strings.Join(cmd, " "))
 
 			// Collect unique scaling values
@@ -1458,14 +1520,62 @@ func cmdRun(args runArgs) int {
 	// Open DB, create session
 	db := openDatabase(dbPath)
 	defer db.Close()
+
+	// Profiler sessions: check every profiler end to end and lock the clock
+	// before the first measured run. Any failure stops here, so a session
+	// never runs with only some of the requested profilers.
+	var done map[string]bool
+	if profilers != nil {
+		if args.resume {
+			if done, err = loadDoneRuns(db); err != nil {
+				eprintf("Database error: %v\n", err)
+				return ExitDB
+			}
+			eprintf("Resume: %d runs already stored will be skipped\n", len(done))
+		}
+		var clk *clockLock
+		if lockMHz > 0 {
+			dev, err := lockDevice()
+			if err != nil {
+				eprintf("Clock lock: %v\n", err)
+				return ExitUsage
+			}
+			if clk, err = lockClock(dev, lockMHz); err != nil {
+				eprintf("Clock lock failed: %v\n", err)
+				return ExitUsage
+			}
+			defer clk.release()
+		}
+		eprint("Preflight: checking profilers on tier1/empty_kernel ...")
+		var probe *BenchmarkParams
+		probeTier := 1
+		if pb := discoverBenchmarks(repoRoot, &probeTier, "", "empty_kernel", plat); len(pb) > 0 {
+			probe = pb[0]
+		}
+		if err := profilerPreflight(profilers, probe, lockMHz); err != nil {
+			eprintf("Preflight failed: %v\nNothing was run.\n", err)
+			clk.release()
+			return ExitUsage
+		}
+		eprint()
+	}
+
 	platformID := getOrCreatePlatform(db, info)
+	notes := ""
+	if profilers != nil {
+		notes = fmt.Sprintf("profilers=%s; clock_lock_mhz=%d", strings.Join(profilers, ","), lockMHz)
+	}
 	sessionID := createSession(db, platformID, getCmdLine(), reps,
 		args.tier, args.suite, args.benchmark)
+	if notes != "" {
+		_, _ = db.Exec("UPDATE sessions SET notes=? WHERE id=?", notes, sessionID)
+	}
 
 	setupInterruptHandler()
 
-	totalPassed, totalFailed := 0, 0
+	totalPassed, totalFailed, totalNA, resumeSkipped := 0, 0, 0, 0
 	startTime := time.Now()
+	sessionTimes := profTimes{}
 
 	defer func() {
 		ss := "completed"
@@ -1479,8 +1589,22 @@ func cmdRun(args runArgs) int {
 		eprintf("  Total:   %d runs\n", totalPassed+totalFailed)
 		eprintf("  Passed:  %d\n", totalPassed)
 		eprintf("  Failed:  %d\n", totalFailed)
+		if totalNA > 0 {
+			eprintf("  n/a:     %d (no kernel in the timed ranges for that profiler)\n", totalNA)
+		}
+		if resumeSkipped > 0 {
+			eprintf("  Resumed: %d runs skipped (already stored)\n", resumeSkipped)
+		}
 		eprintf("  Time:    %s\n", formatDuration(time.Since(startTime).Seconds()))
 		eprintf("  Database: %s\n", dbPath)
+		wall := time.Since(wallStart)
+		if profilers != nil {
+			other := wall - sessionTimes.sum()
+			eprintf("Wall time: %s (%s, other %s), finished %s\n", formatDuration(wall.Seconds()),
+				sessionTimes.breakdown(profilers), formatDuration(other.Seconds()), nowStamp())
+		} else {
+			eprintf("Wall time: %s, finished %s\n", formatDuration(wall.Seconds()), nowStamp())
+		}
 	}()
 
 	for idx, b := range benchmarks {
@@ -1490,10 +1614,12 @@ func cmdRun(args runArgs) int {
 		spName := b.ScalingParam.Name
 		configs := generateConfigs(b, args.sweepNonScaling, scalingOverride, measurementOverrides)
 		eprintf("[%3d/%d] tier%d/%s\n", idx+1, len(benchmarks), b.Tier, b.Benchmark)
-		eprintf("  Scaling: %s (%d configs x %d reps = %d runs)\n",
-			spName, len(configs), reps, len(configs)*reps)
+		eprintf("  Scaling: %s (%d configs x %d reps x %d profilers = %d runs)\n",
+			spName, len(configs), reps, len(runProfs), len(configs)*reps*len(runProfs))
 
-		bp, bf := 0, 0
+		bp, bf, bna := 0, 0, 0
+		benchStart := time.Now()
+		benchTimes := profTimes{}
 		cmd := getBenchCommand(b)
 
 		for _, cfg := range configs {
@@ -1501,180 +1627,262 @@ func cmdRun(args runArgs) int {
 				break
 			}
 			for rep := 1; rep <= reps; rep++ {
-				if interrupted.Load() {
-					break
-				}
-				env := buildEnv(spName, cfg.ScalingValue, cfg.NSDict)
-				eprintf("    %s=%-12s rep %d/%d  ",
-					spName, formatValue(cfg.ScalingValue), rep, reps)
-
-				startedAt := time.Now().UTC().Format("2006-01-02 15:04:05")
-				ec, stdoutStr, stderrStr, timedOut := runBenchmarkProc(
-					cmd, env, timeoutSecs, args.verbose, b.Dir)
-
-				parsed := parseOutput(stdoutStr)
-				kernels, summary, protoErrors := parsed.Kernels, parsed.Summary, parsed.Errors
-
-				// Non-fatal warning events would be lost on a successful run;
-				// surface them and keep them for the run's error_message.
-				var protoWarnings []string
-				for _, pe := range protoErrors {
-					if pe.IsWarning() && pe.Message != "" {
-						protoWarnings = append(protoWarnings, pe.Message)
-						eprintf("      [warning] %s\n", pe.Message)
+				for _, prof := range runProfs {
+					if interrupted.Load() {
+						break
 					}
-				}
-
-				var status, errMsg string
-				switch {
-				case timedOut:
-					status = "timeout"
-					errMsg = fmt.Sprintf("Timed out after %ds", timeoutSecs)
-				case ec != 0:
-					status = "error"
-					errMsg = firstFatalMessage(protoErrors)
-					if errMsg == "" {
-						errMsg = fmt.Sprintf("Exit code %d", ec)
+					if prof != "" && done[runKey(b.Benchmark, spName, formatValue(cfg.ScalingValue),
+						toJSONString(cfg.NSDict), rep, prof)] {
+						resumeSkipped++
+						continue
 					}
-				default:
-					// Exit 0 alone is not success: enforce the full output
-					// protocol (exactly one summary matching the kernel-time
-					// sum, declared kernel names, echoed params equal to the
-					// requested config, no fatal events, no malformed lines)
-					// so invalid measurements never enter the DB as ok.
-					expected := expectedRunParams(spName, cfg.ScalingValue, cfg.NSDict)
-					if violations := validateRun(parsed, b.Kernels, expected); len(violations) > 0 {
+					env := buildEnv(spName, cfg.ScalingValue, cfg.NSDict)
+					profLabel := ""
+					if prof != "" {
+						profLabel = fmt.Sprintf("%-5s ", prof)
+					}
+					eprintf("    %s=%-12s rep %d/%d  %s",
+						spName, formatValue(cfg.ScalingValue), rep, reps, profLabel)
+
+					startedAt := time.Now().UTC().Format("2006-01-02 15:04:05")
+					runStart := time.Now()
+					runProf := prof
+					if runProf == "" {
+						runProf = ProfEvent
+					}
+					ec, stdoutStr, stderrStr, timedOut, pres, perr := runProfiled(
+						runProf, cmd, env, profilerTimeout(runProf, timeoutSecs, ncuTimeout),
+						args.verbose, b.Dir)
+					runDur := time.Since(runStart)
+					benchTimes[runProf] += runDur
+					sessionTimes[runProf] += runDur
+
+					parsed := parseOutput(stdoutStr)
+					kernels, summary, protoErrors := parsed.Kernels, parsed.Summary, parsed.Errors
+
+					// Non-fatal warning events would be lost on a successful run;
+					// surface them and keep them for the run's error_message.
+					var protoWarnings []string
+					for _, pe := range protoErrors {
+						if pe.IsWarning() && pe.Message != "" {
+							protoWarnings = append(protoWarnings, pe.Message)
+							eprintf("      [warning] %s\n", pe.Message)
+						}
+					}
+
+					var status, errMsg string
+					switch {
+					case perr != nil:
 						status = "error"
-						errMsg = "output protocol violation: " + joinLimited(violations, 8)
-					} else {
-						status = "ok"
-						if len(protoWarnings) > 0 {
-							errMsg = "warnings: " + strings.Join(protoWarnings, "; ")
+						errMsg = fmt.Sprintf("%s: %v", runProf, perr)
+					case timedOut:
+						status = "timeout"
+						errMsg = fmt.Sprintf("Timed out after %ds", profilerTimeout(runProf, timeoutSecs, ncuTimeout))
+					case ec != 0:
+						status = "error"
+						errMsg = firstFatalMessage(protoErrors)
+						if errMsg == "" {
+							errMsg = fmt.Sprintf("Exit code %d", ec)
 						}
-					}
-				}
-
-				if (status != "ok" || args.verbose) && stderrStr != "" {
-					for _, sl := range strings.Split(stderrStr, "\n") {
-						if sl != "" {
-							eprintf("      [stderr] %s\n", sl)
-						}
-					}
-				}
-
-				if status != "ok" {
-					hint := diagnoseBenchError(stderrStr, b.Benchmark)
-					if hint != "" {
-						eprintf("    hint: %s\n", hint)
-					}
-				}
-
-				if status != "ok" && stderrStr != "" {
-					truncatedStderr := stderrStr
-					if len(truncatedStderr) > 1000 {
-						truncatedStderr = truncatedStderr[:1000] + "... (truncated)"
-					}
-					if errMsg != "" {
-						errMsg = errMsg + "\n--- stderr ---\n" + truncatedStderr
-					} else {
-						errMsg = truncatedStderr
-					}
-				}
-
-				var totalTime sql.NullFloat64
-				if summary != nil && summary.TotalTimeMS != nil {
-					totalTime = sql.NullFloat64{Float64: *summary.TotalTimeMS, Valid: true}
-				}
-
-				storeErr := func() error {
-					// One transaction per run: per-iteration timing writes
-					// 7-28 kernel rows per run, and per-row autocommit would
-					// fsync the WAL for each.
-					tx, err := db.Begin()
-					if err != nil {
-						return fmt.Errorf("begin: %w", err)
-					}
-					defer func() { _ = tx.Rollback() }()
-					res, err := tx.Exec(
-						"INSERT INTO runs (session_id,tier,suite,benchmark,"+
-							"scaling_param_name,scaling_param_value,"+
-							"non_scaling_params_json,repetition,status,"+
-							"error_message,total_time_ms,exit_code,started_at,finished_at) "+
-							"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))",
-						sessionID, b.Tier, b.Suite, b.Benchmark,
-						spName, formatValue(cfg.ScalingValue),
-						toJSONString(cfg.NSDict), rep,
-						status, nullString(errMsg),
-						totalTime, ec, startedAt,
-					)
-					if err != nil {
-						return fmt.Errorf("insert run: %w", err)
-					}
-					runID, err := res.LastInsertId()
-					if err != nil {
-						return fmt.Errorf("last insert id: %w", err)
-					}
-					for _, kr := range kernels {
-						var hostTime sql.NullFloat64
-						if kr.HostTimeMS != nil {
-							hostTime = sql.NullFloat64{Float64: *kr.HostTimeMS, Valid: true}
-						}
-						var iteration sql.NullInt64
-						if kr.Iteration != nil {
-							iteration = sql.NullInt64{Int64: int64(*kr.Iteration), Valid: true}
-						}
-						if _, err := tx.Exec(
-							"INSERT INTO kernel_results (run_id,kernel_name,time_ms,ordinal,"+
-								"host_time_ms,iteration,params_json) VALUES (?,?,?,?,?,?,?)",
-							runID, kr.Name, kr.TimeMS, kr.Ordinal, hostTime, iteration,
-							nullString(kr.Params),
-						); err != nil {
-							return fmt.Errorf("insert kernel_results: %w", err)
-						}
-					}
-					if summary != nil {
-						for _, m := range summary.Metrics {
-							if _, err := tx.Exec(
-								"INSERT INTO metrics (run_id,metric_name,metric_value) "+
-									"VALUES (?,?,?)",
-								runID, m.Name, m.Value,
-							); err != nil {
-								return fmt.Errorf("insert metrics: %w", err)
+					default:
+						// Exit 0 alone is not success: enforce the full output
+						// protocol (exactly one summary matching the kernel-time
+						// sum, declared kernel names, echoed params equal to the
+						// requested config, no fatal events, no malformed lines)
+						// so invalid measurements never enter the DB as ok.
+						expected := expectedRunParams(spName, cfg.ScalingValue, cfg.NSDict)
+						if violations := validateRun(parsed, b.Kernels, expected); len(violations) > 0 {
+							status = "error"
+							errMsg = "output protocol violation: " + joinLimited(violations, 8)
+						} else {
+							status = "ok"
+							if len(protoWarnings) > 0 {
+								errMsg = "warnings: " + strings.Join(protoWarnings, "; ")
 							}
 						}
 					}
-					if err := tx.Commit(); err != nil {
-						return fmt.Errorf("commit: %w", err)
-					}
-					return nil
-				}()
 
-				// A run that executed fine but could not be stored is data loss,
-				// not a pass: count it as a failure so the summary and exit code
-				// (ExitSomeFailed) reflect it rather than reporting "all passed".
-				if storeErr != nil {
-					eprintf("FAIL (db: %v — result not stored)\n", storeErr)
-					bf++
-				} else if status == "ok" {
-					if totalTime.Valid {
-						eprintf("%.3fms  ok\n", totalTime.Float64)
-					} else {
-						eprint("ok")
+					var totalTime, eventTime, totalCycles, measuredClock sql.NullFloat64
+					if summary != nil && summary.TotalTimeMS != nil {
+						totalTime = sql.NullFloat64{Float64: *summary.TotalTimeMS, Valid: true}
 					}
-					bp++
-				} else if status == "timeout" {
-					eprint("TIMEOUT")
-					bf++
-				} else {
-					if errMsg != "" {
-						eprintf("FAIL (%s)\n", errMsg)
-					} else {
-						eprint("FAIL (error)")
+					if runProf != ProfEvent {
+						// The profiler's sum replaces the event time; the event
+						// time is kept for comparison.
+						eventTime, totalTime = totalTime, sql.NullFloat64{}
+						if status == "ok" {
+							if pres == nil || len(pres.Kernels) == 0 {
+								status = "no_data"
+								errMsg = fmt.Sprintf("%s: no kernel inside the timed NVTX ranges", runProf)
+							} else {
+								totalTime = sql.NullFloat64{Float64: pres.totalMs(), Valid: true}
+								if c, ok := pres.totalCycles(); ok {
+									totalCycles = sql.NullFloat64{Float64: c, Valid: true}
+									f := pres.clockMHz()
+									measuredClock = sql.NullFloat64{Float64: f, Valid: true}
+									if lockMHz > 0 && math.Abs(f-float64(lockMHz)) > clockWarnFrac*float64(lockMHz) {
+										w := fmt.Sprintf("measured SM clock %.0f MHz differs from the locked %d MHz", f, lockMHz)
+										eprintf("[warning] %s\n      ", w)
+										if errMsg != "" {
+											errMsg += "; "
+										} else {
+											errMsg = "warnings: "
+										}
+										errMsg += w
+									}
+								}
+							}
+						}
 					}
-					bf++
+
+					if (status != "ok" && status != "no_data" || args.verbose) && stderrStr != "" {
+						for _, sl := range strings.Split(stderrStr, "\n") {
+							if sl != "" {
+								eprintf("      [stderr] %s\n", sl)
+							}
+						}
+					}
+
+					if status != "ok" && status != "no_data" {
+						hint := diagnoseBenchError(stderrStr, b.Benchmark)
+						if hint != "" {
+							eprintf("    hint: %s\n", hint)
+						}
+					}
+
+					if status != "ok" && status != "no_data" && stderrStr != "" {
+						truncatedStderr := stderrStr
+						if len(truncatedStderr) > 1000 {
+							truncatedStderr = truncatedStderr[:1000] + "... (truncated)"
+						}
+						if errMsg != "" {
+							errMsg = errMsg + "\n--- stderr ---\n" + truncatedStderr
+						} else {
+							errMsg = truncatedStderr
+						}
+					}
+
+					var profCol sql.NullString
+					var lockCol sql.NullInt64
+					if prof != "" {
+						profCol = sql.NullString{String: prof, Valid: true}
+						if lockMHz > 0 {
+							lockCol = sql.NullInt64{Int64: int64(lockMHz), Valid: true}
+						}
+					}
+
+					storeErr := func() error {
+						// One transaction per run: per-iteration timing writes
+						// 7-28 kernel rows per run, and per-row autocommit would
+						// fsync the WAL for each.
+						tx, err := db.Begin()
+						if err != nil {
+							return fmt.Errorf("begin: %w", err)
+						}
+						defer func() { _ = tx.Rollback() }()
+						res, err := tx.Exec(
+							"INSERT INTO runs (session_id,tier,suite,benchmark,"+
+								"scaling_param_name,scaling_param_value,"+
+								"non_scaling_params_json,repetition,status,"+
+								"error_message,total_time_ms,exit_code,started_at,finished_at,"+
+								"profiler,total_cycles,event_time_ms,clock_lock_mhz,measured_clock_mhz) "+
+								"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),?,?,?,?,?)",
+							sessionID, b.Tier, b.Suite, b.Benchmark,
+							spName, formatValue(cfg.ScalingValue),
+							toJSONString(cfg.NSDict), rep,
+							status, nullString(errMsg),
+							totalTime, ec, startedAt,
+							profCol, totalCycles, eventTime, lockCol, measuredClock,
+						)
+						if err != nil {
+							return fmt.Errorf("insert run: %w", err)
+						}
+						runID, err := res.LastInsertId()
+						if err != nil {
+							return fmt.Errorf("last insert id: %w", err)
+						}
+						for _, kr := range kernels {
+							var hostTime sql.NullFloat64
+							if kr.HostTimeMS != nil {
+								hostTime = sql.NullFloat64{Float64: *kr.HostTimeMS, Valid: true}
+							}
+							var iteration sql.NullInt64
+							if kr.Iteration != nil {
+								iteration = sql.NullInt64{Int64: int64(*kr.Iteration), Valid: true}
+							}
+							if _, err := tx.Exec(
+								"INSERT INTO kernel_results (run_id,kernel_name,time_ms,ordinal,"+
+									"host_time_ms,iteration,params_json) VALUES (?,?,?,?,?,?,?)",
+								runID, kr.Name, kr.TimeMS, kr.Ordinal, hostTime, iteration,
+								nullString(kr.Params),
+							); err != nil {
+								return fmt.Errorf("insert kernel_results: %w", err)
+							}
+						}
+						if pres != nil {
+							for i, k := range pres.Kernels {
+								if _, err := tx.Exec(
+									"INSERT INTO profiler_kernels (run_id,ordinal,kernel_name,"+
+										"duration_ns,cycles,clock_mhz) VALUES (?,?,?,?,?,?)",
+									runID, i, k.Name, k.DurNs, nanToNull(k.Cycles), nanToNull(k.FreqMHz),
+								); err != nil {
+									return fmt.Errorf("insert profiler_kernels: %w", err)
+								}
+							}
+						}
+						if summary != nil {
+							for _, m := range summary.Metrics {
+								if _, err := tx.Exec(
+									"INSERT INTO metrics (run_id,metric_name,metric_value) "+
+										"VALUES (?,?,?)",
+									runID, m.Name, m.Value,
+								); err != nil {
+									return fmt.Errorf("insert metrics: %w", err)
+								}
+							}
+						}
+						if err := tx.Commit(); err != nil {
+							return fmt.Errorf("commit: %w", err)
+						}
+						return nil
+					}()
+
+					// A run that executed fine but could not be stored is data loss,
+					// not a pass: count it as a failure so the summary and exit code
+					// (ExitSomeFailed) reflect it rather than reporting "all passed".
+					if storeErr != nil {
+						eprintf("FAIL (db: %v — result not stored)\n", storeErr)
+						bf++
+					} else if status == "ok" {
+						switch {
+						case totalCycles.Valid:
+							eprintf("%.3fms  %.0f cycles  ok\n", totalTime.Float64, totalCycles.Float64)
+						case totalTime.Valid:
+							eprintf("%.3fms  ok\n", totalTime.Float64)
+						default:
+							eprint("ok")
+						}
+						bp++
+					} else if status == "no_data" {
+						eprintf("n/a (%s)\n", errMsg)
+						bna++
+					} else if status == "timeout" {
+						eprint("TIMEOUT")
+						bf++
+					} else {
+						if errMsg != "" {
+							eprintf("FAIL (%s)\n", errMsg)
+						} else {
+							eprint("FAIL (error)")
+						}
+						bf++
+					}
+
+					if !args.continueOnError && bf > 0 && (status != "ok" && status != "no_data" || storeErr != nil) {
+						break
+					}
 				}
-
-				if !args.continueOnError && bf > 0 && (status != "ok" || storeErr != nil) {
+				if !args.continueOnError && bf > 0 {
 					break
 				}
 			}
@@ -1685,11 +1893,22 @@ func cmdRun(args runArgs) int {
 
 		totalPassed += bp
 		totalFailed += bf
+		totalNA += bna
 		sym := "ok"
 		if bf > 0 {
 			sym = "FAIL"
 		}
-		eprintf("  [%s] %d/%d passed (%d failed)\n\n", sym, bp, bp+bf, bf)
+		na := ""
+		if bna > 0 {
+			na = fmt.Sprintf(", %d n/a", bna)
+		}
+		took := formatDuration(time.Since(benchStart).Seconds())
+		if profilers != nil {
+			took += " (" + benchTimes.breakdown(profilers) + ")"
+		}
+		eprintf("  [%s] %d/%d passed (%d failed%s) — %s took %s; elapsed %s; %s\n\n",
+			sym, bp, bp+bf, bf, na, b.Benchmark, took,
+			formatDuration(time.Since(wallStart).Seconds()), nowStamp())
 	}
 
 	if interrupted.Load() {
@@ -1766,6 +1985,13 @@ func traceConfigDir(
 		}
 	}
 	return strings.Join(parts, "__")
+}
+
+func nanToNull(f float64) sql.NullFloat64 {
+	if math.IsNaN(f) {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: f, Valid: true}
 }
 
 func nullString(s string) sql.NullString {

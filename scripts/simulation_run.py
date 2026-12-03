@@ -1205,6 +1205,7 @@ def demo_pick(jobs):
 
 
 def main():
+    t_start = time.time()
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
@@ -1294,6 +1295,7 @@ def main():
                     % (r[0], r[1] or 0))
     sim.snapshot(jobs)
     sim.say('log: %s' % sim.log_path)
+    sim.say('Wall time: %s (%s)' % (tc.hms(time.time() - t_start), 'finished' if finished else 'interrupted'))
     return 0 if finished else 130
 
 

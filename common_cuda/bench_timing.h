@@ -30,6 +30,12 @@
  * One measurement-control parameter (uniform across all benchmarks):
  *   BENCH_PARAM_vector_add_warmup  (cold-cache clock warmer on/off, default on)
  *
+ * Profiler support: every timed bracket is also an NVTX push/pop range named
+ * BENCH_NVTX_RANGE ("gpubench_timed"). `gpubench run --profilers nsys,ncu`
+ * keeps only the kernels launched inside these ranges, so the warmer and any
+ * untimed setup kernels are left out. Without a profiler attached an NVTX
+ * call costs a few nanoseconds (nvtx3 is header-only; no extra library).
+ *
  * See the Methodology section of README.md for what this measures and why.
  */
 
@@ -41,7 +47,11 @@
 #include <cstdlib>
 
 #include <cuda_runtime.h>
+#include <nvtx3/nvToolsExt.h>
 #include "bench_warmup.h"
+
+/* Name of the NVTX range around every timed bracket (see gpubench profiler.go). */
+#define BENCH_NVTX_RANGE "gpubench_timed"
 
 /* One run's measurement. */
 typedef struct {
@@ -86,6 +96,7 @@ static inline void bench_timer_destroy(bench_timer_t *t)
  * records; the host time additionally covers the event synchronize. */
 static inline void bench_lap_begin(bench_timer_t *t, cudaStream_t stream)
 {
+    nvtxRangePushA(BENCH_NVTX_RANGE);
     t->t0 = std::chrono::high_resolution_clock::now();
     BENCH_TIMING_CHECK(cudaEventRecord(t->ev_start, stream));
 }
@@ -98,6 +109,7 @@ static inline bench_lap_t bench_lap_end(bench_timer_t *t, cudaStream_t stream)
     BENCH_TIMING_CHECK(cudaGetLastError());
     BENCH_TIMING_CHECK(cudaEventRecord(t->ev_stop, stream));
     BENCH_TIMING_CHECK(cudaEventSynchronize(t->ev_stop));
+    nvtxRangePop();
     bench_lap_t lap;
     lap.host_ms = std::chrono::duration_cast<std::chrono::nanoseconds>(
                       std::chrono::high_resolution_clock::now() - t->t0)

@@ -525,6 +525,11 @@ go build -o gpubench ./cmd/gpubench
 
 # Repeat each benchmark process N times (fresh process each rep)
 ./gpubench run --reps 5
+
+# Ground truth from CUDA events, Nsight Systems and Nsight Compute in one
+# session, GPU clock locked at 1755 MHz (asks for sudo; ncu needs profiling
+# enabled for non-root users)
+./gpubench run --reps 5 --profilers event,nsys,ncu --db gt.db --resume
 ```
 
 ### Makefile Shortcuts

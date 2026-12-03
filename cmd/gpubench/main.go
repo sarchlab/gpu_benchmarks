@@ -40,7 +40,7 @@ var interrupted atomic.Bool
 
 func setupInterruptHandler() {
 	c := make(chan os.Signal, 1)
-	signal.Notify(c, syscall.SIGINT)
+	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		// Single goroutine drains c, so the Load-then-Store below is race-free
 		// here; the atomic exists for the readers in the run loops.
@@ -50,6 +50,7 @@ func setupInterruptHandler() {
 				// the current run may be long (up to the trace timeout) — force
 				// an immediate exit instead of swallowing the signal.
 				eprint("\n⚠  Force quit (second interrupt) — exiting now; current run not saved.")
+				releaseActiveClockLock()
 				os.Exit(ExitInt)
 			}
 			interrupted.Store(true)
@@ -141,6 +142,10 @@ func main() {
 			traceSizes, _ := cmd.Flags().GetInt("trace-sizes")
 			tracer, _ := cmd.Flags().GetString("tracer")
 			params, _ := cmd.Flags().GetStringArray("param")
+			profilers, _ := cmd.Flags().GetString("profilers")
+			lockClock, _ := cmd.Flags().GetInt("lock-clock")
+			ncuTimeout, _ := cmd.Flags().GetString("ncu-timeout")
+			resume, _ := cmd.Flags().GetBool("resume")
 
 			os.Exit(cmdRun(runArgs{
 				tier:            tier,
@@ -165,6 +170,10 @@ func main() {
 				traceSizes:      traceSizes,
 				tracer:          tracer,
 				params:          params,
+				profilers:       profilers,
+				lockClockMHz:    lockClock,
+				ncuTimeout:      ncuTimeout,
+				resume:          resume,
 			}))
 			return nil
 		},
@@ -190,6 +199,10 @@ func main() {
 	runCmd.Flags().Bool("trace-clean-incomplete", false, "When resuming traces, delete incomplete config trace directories before retrying")
 	runCmd.Flags().String("trace-sample", "", "PTRACE_SAMPLE spec for the live-sampling tracer (e.g. 'corner'); empty = full tracing")
 	runCmd.Flags().Int("trace-sizes", 0, "Trace only the N smallest scaling values per benchmark (0 = all configs)")
+	runCmd.Flags().String("profilers", "", "Hardware ground truth: comma list of event, nsys, ncu; each config and rep runs once per profiler (locks the GPU clock; empty = legacy event-only run)")
+	runCmd.Flags().Int("lock-clock", DefaultLockClockMHz, "GPU core clock (MHz) locked with nvidia-smi -lgc during --profilers sessions; 0 = no lock")
+	runCmd.Flags().String("ncu-timeout", "", "Per-run timeout secs under ncu (default: max(10 x --timeout, 600))")
+	runCmd.Flags().Bool("resume", false, "With --profilers: skip (config, rep, profiler) runs already stored ok or n/a in --db")
 	runCmd.Flags().String("tracer", TracerV1, "Trace pipeline: v1 (.trace.zst) or v2.0 (Accel-Sim 2.0 .tracez; needs --post-process)")
 
 	// --- info command ---

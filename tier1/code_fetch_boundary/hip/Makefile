@@ -17,6 +17,9 @@ COMMON := ../../../common_hip
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
+# The host executable embeds this intermediate, so a missing standalone copy
+# does not invalidate an otherwise up-to-date executable. check-isa requests it.
+.SECONDARY: kernels.hsaco
 kernels.hsaco: kernels.S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o kernels.o
 	$(ROCM_LLVM)/ld.lld -shared kernels.o -o $@

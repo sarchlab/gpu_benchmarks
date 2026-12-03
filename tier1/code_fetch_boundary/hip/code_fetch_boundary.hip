@@ -1,4 +1,5 @@
 #include "../../../common_hip/bench_timing.h"
+#include "instruction_counts.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -8,16 +9,33 @@ extern "C" const unsigned char _binary_kernels_hsaco_start[];
 
 int main(int argc, char **argv)
 {
+    const char *count = std::getenv("BENCH_PARAM_instruction_count");
+    if (!count) count = argc == 2 ? argv[1] : "50";
     const char *offset = std::getenv("BENCH_PARAM_entry_offset_bytes");
-    if (!offset) offset = argc == 2 ? argv[1] : "1024";
-    const char *symbol = nullptr;
-    if (std::strcmp(offset, "1024") == 0) symbol = "ifetch_400";
-    if (std::strcmp(offset, "3072") == 0) symbol = "ifetch_c00";
-    if (std::strcmp(offset, "3584") == 0) symbol = "ifetch_e00";
-    if (!symbol || argc > 2) {
-        std::fprintf(stderr, "Usage: code_fetch_boundary [1024|3072|3584]\n");
+    if (!offset) offset = "3584";
+
+#define COUNT_STRING(N) #N,
+    const char *const counts[] = { IFETCH_COUNTS(COUNT_STRING) };
+    bool valid_count = false;
+    for (const char *value : counts)
+        if (std::strcmp(value, count) == 0) valid_count = true;
+
+    const char *layout = nullptr;
+    if (std::strcmp(offset, "3584") == 0) layout = "e00";
+    if (std::strcmp(offset, "3072") == 0) layout = "c00";
+    if (std::strcmp(offset, "2560") == 0) layout = "a00";
+    if (!valid_count || !layout || argc > 2) {
+        std::fprintf(stderr, "Unsupported argument: expected a declared instruction count "
+                             "and entry_offset_bytes of 3584, 3072 or 2560\n");
         return EXIT_FAILURE;
     }
+    const char *warmup = std::getenv("BENCH_PARAM_vector_add_warmup");
+    if (warmup && std::strcmp(warmup, "false") != 0) {
+        std::fprintf(stderr, "code_fetch_boundary requires vector_add_warmup=false\n");
+        return EXIT_FAILURE;
+    }
+    char symbol[32];
+    std::snprintf(symbol, sizeof(symbol), "ifetch_%s_n%s", layout, count);
 
     int device;
     hipDeviceProp_t prop;
@@ -34,13 +52,17 @@ int main(int argc, char **argv)
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, symbol));
 
     char params[128];
-    std::snprintf(params, sizeof(params), "\"entry_offset_bytes\":%s,\"vector_add_warmup\":%s",
-                  offset, bench_vector_add_warmup() ? "true" : "false");
-    double pair_ms = bench_run_once(symbol, params, [kernel]() {
+    std::snprintf(params, sizeof(params), "\"instruction_count\":%s,\"entry_offset_bytes\":%s,\"vector_add_warmup\":false",
+                  count, offset);
+    bench_timer_t timer;
+    bench_timer_create(&timer);
+    bench_lap_t pair = bench_time_op(&timer, [kernel]() {
         for (int launch = 0; launch < 2; ++launch)
             BENCH_TIMING_CHECK(hipModuleLaunchKernel(kernel, 1, 1, 1, 64, 1, 1,
                                                      0, nullptr, nullptr, nullptr));
     });
-    bench_emit_summary(pair_ms);
+    bench_timer_destroy(&timer);
+    bench_emit_iter(symbol, 0, &pair, params);
+    bench_emit_summary(pair.gpu_ms);
     BENCH_TIMING_CHECK(hipModuleUnload(module));
 }

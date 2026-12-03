@@ -1,0 +1,22 @@
+name: Check gfx942 instruction fetch boundary
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/code_fetch_boundary/hip/**'
+      - 'tests/code_fetch_boundary_isa.py'
+      - 'tier1/code_fetch_loop/hip/**'
+      - 'tests/code_fetch_loop_isa.py'
+      - 'common_hip/**'
+      - '.github/workflows/code-fetch-boundary.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+
+jobs:
+  verify-layout:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C tier1/code_fetch_boundary/hip PLATFORM=rocm all check-isa
+      - run: make -C tier1/code_fetch_loop/hip PLATFORM=rocm all check-isa

@@ -129,6 +129,8 @@ gpu_benchmarks/
 │   ├── int32_throughput/
 │   ├── cache_latency/
 │   ├── cache_latency_vector/       # gfx942 dependent VMEM pointer chase
+│   ├── code_fetch_loop/            # gfx942 repeated instruction body at three offsets
+│   ├── code_fetch_boundary/        # gfx942 instruction fetch across a 4 KiB boundary
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -282,6 +284,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
 | `cache_latency` | ns | L1/L2/global cache latency via pointer-chasing |
 | `cache_latency_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/cache_latency_vector/hip/README.md) |
+| `code_fetch_loop` | ms/dispatch pair | [Repeated variable-length gfx942 add loops at three 4 KiB offsets](tier1/code_fetch_loop/hip/README.md) |
+| `code_fetch_boundary` | ms/dispatch pair | [Matched gfx942 instruction streams at three offsets from a 4 KiB boundary](tier1/code_fetch_boundary/hip/README.md) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |

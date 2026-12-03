@@ -1,0 +1,18 @@
+name: MI300X writeback diagnostic
+on:
+  pull_request:
+    paths:
+      - 'diagnostics/mi300x_writeback/**'
+      - '.github/workflows/mi300x-writeback.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    defaults:
+      run:
+        working-directory: diagnostics/mi300x_writeback
+    steps:
+      - uses: actions/checkout@v4
+      - run: /opt/rocm/bin/hipcc -O2 -std=c++17 --offload-arch=gfx942 probe.hip -o /tmp/writeback-probe
+      - run: python3 -m unittest discover

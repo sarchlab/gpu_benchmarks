@@ -711,6 +711,9 @@ def report_tab(data, version, n_sim_ok):
         'configuration pairs with different hardware times whose simulated times are ordered the same way; '
         'pooled LSP = the Pearson correlation of log cycles over all these configurations together (unlike '
         'LSP above, which is per trajectory).',
+        '<b>Axis scale</b>: the Log / Linear switch at the top right of every benchmark chart redraws that chart with '
+        'logarithmic or linear axes (log is the default; on a log axis, values at or below zero cannot be '
+        'drawn). It changes only the drawing: the data and every metric stay the same.',
     ]
     note = '<div class="notes">%s</div>' % ''.join('<p>%s</p>' % n for n in notes)
     rows = []
@@ -992,6 +995,14 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 .key.sim { color: var(--sim); }
 .key.hw { color: var(--hw); }
 .legend2 { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.chart-top { display: flex; align-items: center; gap: 10px; }
+.chart-top .legend2 { flex: 1; flex-wrap: wrap; }
+.scalesw { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.scalesw .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.scalesw button { font: inherit; font-size: 11.5px; padding: 2px 9px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
+.scalesw button + button { border-left: 1px solid var(--line); }
+.scalesw button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.scalesw button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .legend2 i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
 </style>
 </head>
@@ -1121,6 +1132,40 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     var v = x * 100, a = Math.abs(v);
     return (v >= 0 ? '+' : '−') + a.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%';
   }
+  // per-chart axis scale ('log' or 'lin'); display only, the metrics never change
+  var SCALE = {};
+  function isLin(id) { return SCALE[id] === 'lin'; }
+  function scaleSwitch(id, redraw) {
+    var w = document.createElement('span');
+    w.className = 'scalesw';
+    w.innerHTML = '<span>Axis scale</span><span class="seg" role="group" aria-label="Axis scale">' +
+      '<button type="button" data-s="log" title="Logarithmic axes">Log</button>' +
+      '<button type="button" data-s="lin" title="Linear axes">Linear</button></span>';
+    w.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', (b.dataset.s === 'lin') === isLin(id) ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if ((b.dataset.s === 'lin') === isLin(id)) return;
+        SCALE[id] = b.dataset.s;
+        w.querySelectorAll('button').forEach(function (o) {
+          o.setAttribute('aria-pressed', o === b ? 'true' : 'false');
+        });
+        redraw();
+        var f = document.querySelector('[data-scale-for="' + id + '"] button[data-s="' + b.dataset.s + '"]');
+        if (f) f.focus();
+      });
+    });
+    w.setAttribute('data-scale-for', id);
+    return w;
+  }
+  function linTicks(lo, hi, n) {      // round tick values covering [lo, hi]
+    if (!(hi > lo)) hi = lo + 1;
+    var raw = (hi - lo) / (n || 5), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var step = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; }).filter(function (v) { return v >= raw; })[0];
+    var out = [];
+    for (var v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+    return {ticks: out, lo: Math.min(lo, out[0]), hi: Math.max(hi, out[out.length - 1])};
+  }
+  function fmtS(v) { return v < 0 ? '−' + fmtC(-v) : fmtC(v); }
   var MODE = 'anc';
   function draw(i) {
     var b = B[i], sel = document.getElementById('combo-' + i);
@@ -1129,16 +1174,18 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     var S = P.map(function (p) { return p[2] + off; });       // simulation shown (anchored or raw)
     var W = 560, H = 250, L = 56, R = 14, T = 12, Bm = 40;
     var xs = P.map(function (p) { return p[0]; });
-    var ys = []; P.forEach(function (p, k) { ys.push(p[3]); if (S[k] > 0) ys.push(S[k]); if (anc) ys.push(p[2]); });
+    var lin = isLin('chart-' + i);
+    var ys = []; P.forEach(function (p, k) { ys.push(p[3]); if (S[k] > 0 || lin) ys.push(S[k]); if (anc) ys.push(p[2]); });
     var ylo = Math.min.apply(null, ys), yhi = Math.max.apply(null, ys);
-    var lgy = ylo > 0;
+    var lgy = !lin && ylo > 0, yt = null;
+    if (!lgy) { yt = linTicks(Math.min(0, ylo), yhi, 5); ylo = yt.lo; yhi = yt.hi; }
     var y0 = lgy ? Math.floor(Math.log10(ylo)) : 0, y1 = lgy ? Math.ceil(Math.log10(yhi)) : yhi;
     if (lgy && y1 === y0) y1 = y0 + 1;
     var fy = function (v) {
-      var t = lgy ? (Math.log10(v) - y0) / (y1 - y0) : v / (y1 || 1);
+      var t = lgy ? (Math.log10(v) - y0) / (y1 - y0) : (v - ylo) / (yhi - ylo);
       return T + (H - T - Bm) * (1 - t);
     };
-    var xlo = Math.min.apply(null, xs), xhi = Math.max.apply(null, xs), lgx = b.logx;
+    var xlo = Math.min.apply(null, xs), xhi = Math.max.apply(null, xs), lgx = b.logx && !lin;
     var fx = function (v) {
       if (xhi === xlo) return (L + W - R) / 2;
       var t = lgx ? (Math.log(v) - Math.log(xlo)) / (Math.log(xhi) - Math.log(xlo)) : (v - xlo) / (xhi - xlo);
@@ -1158,6 +1205,12 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
           svg.appendChild(el('text', {x: L - 6, y: yy + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtC(v)));
         });
       }
+    } else {
+      yt.ticks.forEach(function (v) {
+        var yy = fy(v);
+        svg.appendChild(el('line', {x1: L, x2: W - R, y1: yy, y2: yy, 'class': 'grid'}));
+        svg.appendChild(el('text', {x: L - 6, y: yy + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtS(v)));
+      });
     }
     // x labels at data points, dropping any that would collide (the last always stays)
     var keep = [], lastX = -1e9;
@@ -1176,10 +1229,11 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 6, 'class': 'ax', 'text-anchor': 'middle'}, b.sp));
     svg.appendChild(el('text', {x: 12, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
                                 transform: 'rotate(-90 12 ' + (T + H - Bm) / 2 + ')'}, 'cycles'));
-    function line(vals, cls) {          // breaks where a value cannot be drawn (<= 0)
+    var drawable = function (v) { return lgy ? v > 0 : isFinite(v); };
+    function line(vals, cls) {          // breaks where a value cannot be drawn (<= 0 on a log axis)
       var d = '', pen = false;
       vals.forEach(function (v, k) {
-        if (!(v > 0)) { pen = false; return; }
+        if (!drawable(v)) { pen = false; return; }
         d += (pen ? 'L' : 'M') + fx(P[k][0]).toFixed(1) + ' ' + fy(v).toFixed(1) + ' ';
         pen = true;
       });
@@ -1188,12 +1242,12 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     if (anc) line(P.map(function (p) { return p[2]; }), 'lraw');
     line(P.map(function (p) { return p[3]; }), 'lhw'); line(S, 'lsim');
     P.forEach(function (p, k) {
-      var tip = b.sp + '=' + p[1] + '\\nsimulation ' + (S[k] > 0 ? fmtC(S[k]) : '≤ 0') + ' cycles' +
+      var tip = b.sp + '=' + p[1] + '\\nsimulation ' + (S[k] > 0 ? fmtC(S[k]) : (lin ? fmtS(S[k]) : '≤ 0')) + ' cycles' +
         (anc ? ' (raw ' + fmtC(p[2]) + ', shift ' + (off >= 0 ? '+' : '−') + fmtC(Math.abs(off)) + ')' : '') +
         '\\nhardware ' + fmtC(p[3]) + ' cycles (' + p[5].toPrecision(4) + ' ms, median of ' + p[6] + ')' +
         (S[k] > 0 ? '\\nerror ' + fmtP((S[k] - p[3]) / p[3]) : '') + (anc && k === 0 ? ' (anchor)' : '');
       [[p[3], 'phw'], [S[k], 'psim']].forEach(function (q) {
-        if (!(q[0] > 0)) return;
+        if (!drawable(q[0])) return;
         var g = el('circle', {cx: fx(p[0]), cy: fy(q[0]), r: 3.5, 'class': q[1]});
         g.appendChild(el('title', {}, tip));
         svg.appendChild(g);
@@ -1206,7 +1260,10 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     lg.innerHTML = '<span><i style="background:var(--sim)"></i>' + (anc ? 'simulation (anchored)' : 'simulation') +
       '</span><span><i style="background:var(--hw)"></i>hardware</span>' +
       (anc ? '<span><i class="dash"></i>raw simulation</span>' : '');
-    box.appendChild(lg); box.appendChild(svg);
+    var top = document.createElement('div');
+    top.className = 'chart-top';
+    top.appendChild(lg); top.appendChild(scaleSwitch('chart-' + i, function () { draw(i); }));
+    box.appendChild(top); box.appendChild(svg);
     var fr = function (v) { return v === null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(4); };
     var fp = function (v, sg) { return v === null ? '–' : (sg ? fmtP(v) : fmtP(v).slice(1)); };
     document.getElementById('cerr-' + i).textContent = 'This combination: MeanSE ' + fp(M.msym, 0) +

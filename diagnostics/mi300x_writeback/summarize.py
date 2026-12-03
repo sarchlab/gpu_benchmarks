@@ -11,7 +11,9 @@ def summarize(stream, mode, output):
     calibrate = mode == "eviction"
     columns += ("dirty",) if calibrate else ("lag_ticks",)
     pairs = defaultdict(dict)
-    for row in csv.DictReader(stream):
+    for line, row in enumerate(csv.DictReader(stream), start=2):
+        if None in row or None in row.values():
+            raise ValueError(f"wrong number of fields on line {line}")
         r = {k: int(v) for k, v in row.items()}
         c = r["calibration"]
         if c not in (0, 1, 2):
@@ -36,13 +38,16 @@ def summarize(stream, mode, output):
         elif not calibrate and set(arms) == {(0, 0), (0, 1), (1, 0), (1, 1)}:
             baseline, clean_a, dirty_control, dirty_a = [arms[k][0] for k in sorted(arms)]
             interaction = (dirty_a - dirty_control) - (clean_a - baseline)
-            samples[key[:-1]].append((interaction, arms[1, 1][1]))
+            samples[key[:-1]].append((baseline, clean_a, dirty_control, dirty_a,
+                                      interaction, arms[1, 1][1]))
         else:
             raise ValueError(f"incomplete or invalid arms at {key}")
     if not samples:
         raise ValueError(f"no {mode} observations")
     writer = csv.writer(output)
     metrics = ("before_A_ticks", "after_A_ticks", "paired_difference_ticks") if calibrate else (
+        "clean_control_B_ticks", "clean_reread_B_ticks",
+        "dirty_control_B_ticks", "dirty_reread_B_ticks",
         "median_interaction_ticks", "dirty_reread_overlap_fraction")
     writer.writerow((*columns, "paired_reps", *metrics))
     for case, rows in sorted(samples.items()):

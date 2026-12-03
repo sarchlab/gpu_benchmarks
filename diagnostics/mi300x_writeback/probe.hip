@@ -32,9 +32,9 @@ __device__ __forceinline__ tick stamp() {
   asm volatile("s_memrealtime %0\n s_waitcnt lgkmcnt(0)" : "=s"(t)::"memory");
   return t;
 }
-__device__ __forceinline__ unsigned load(const unsigned *p) {
+__device__ __forceinline__ unsigned loadAndWait(const unsigned *p) {
   unsigned v;
-  asm volatile("global_load_dword %0, %1, off sc0"
+  asm volatile("global_load_dword %0, %1, off sc0\n s_waitcnt vmcnt(0)"
                : "=v"(v)
                : "v"(p)
                : "memory");
@@ -44,8 +44,7 @@ __device__ __forceinline__ void waitLoads() {
   asm volatile("s_waitcnt vmcnt(0)" ::: "memory");
 }
 __device__ __forceinline__ void prime(const unsigned *p) {
-  (void)load(p);
-  waitLoads();
+  (void)loadAndWait(p);
 }
 
 __global__ void probe(unsigned *a, unsigned stride, unsigned n, unsigned boff,
@@ -91,18 +90,28 @@ __global__ void probe(unsigned *a, unsigned stride, unsigned n, unsigned boff,
     while (stamp() < target) {
     }
     if (tid == 0) {
+      const unsigned *probeAddr = reread ? a : control;
       ev = stamp();
-      trigger = load(last);
-      if (calibration)
-        waitLoads();
-      ta = stamp();
-      av = load(reread ? a : control);
-      waitLoads();
+      if (calibration) {
+        trigger = loadAndWait(last);
+        ta = stamp();
+        av = loadAndWait(probeAddr);
+      } else {
+        // Keep both outstanding destinations private to this asm until the
+        // wait. Early-clobber prevents the first load from overwriting the
+        // probe address.
+        asm volatile("global_load_dword %[trigger], %[last], off sc0\n"
+                     "s_memrealtime %[ta]\n s_waitcnt lgkmcnt(0)\n"
+                     "global_load_dword %[av], %[probe], off sc0\n"
+                     "s_waitcnt vmcnt(0)"
+                     : [trigger] "=&v"(trigger), [ta] "=s"(ta), [av] "=&v"(av)
+                     : [last] "v"(last), [probe] "v"(probeAddr)
+                     : "memory");
+      }
       ea = stamp(); // completion bound for BOTH producer loads
     } else if (!calibration) {
       tb = stamp();
-      bv = load(b);
-      waitLoads();
+      bv = loadAndWait(b);
       eb = stamp();
     }
   }

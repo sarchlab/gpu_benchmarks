@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 
@@ -67,7 +68,30 @@ func eprintf(format string, a ...interface{}) {
 	fmt.Fprintf(os.Stderr, format, a...)
 }
 
+// warnIfStale warns when the gpubench binary is older than its Go sources
+// (./gpubench is built by `make gpubench`; `git pull` and `gpubench compile`
+// do not rebuild it, so new flags would be missing).
+func warnIfStale() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return
+	}
+	srcs, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), "cmd", "gpubench", "*.go"))
+	for _, src := range srcs {
+		if s, err := os.Stat(src); err == nil && s.ModTime().After(st.ModTime()) {
+			eprintf("WARNING: %s is older than %s; rebuild it with `make gpubench`.\n",
+				exe, filepath.Base(src))
+			return
+		}
+	}
+}
+
 func main() {
+	warnIfStale()
 	rootCmd := &cobra.Command{
 		Use:   "gpubench",
 		Short: "GPU Benchmark Suite CLI — compile, run, and analyze GPU benchmarks",

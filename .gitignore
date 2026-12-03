@@ -121,6 +121,7 @@ scripts/.build/
 
 ground_truth_h100/
 ground_truth_h100_all/
+ground_truth_h100_all_old/
 gt_smoke/
 run_ground_truth*.py
 

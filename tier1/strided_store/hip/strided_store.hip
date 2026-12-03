@@ -85,18 +85,7 @@ int main()
     BENCH_TIMING_CHECK(hipMalloc(&d_data, bytes));
     if (reinterpret_cast<uintptr_t>(d_data) % line_bytes != 0) fail("Data base must be 128-byte aligned");
 
-    // Shared waves store to the addresses of wave zero.
-    const uint32_t regions = private_waves ? waves : 1;
-    if (layout.checks_every_word()) {
-        BENCH_TIMING_CHECK(hipMemset(d_data, 0xff, bytes));
-    } else {
-        for (uint32_t wave = 0; wave < regions; ++wave) {
-            for (uint32_t lane = 0; lane < wave_size; ++lane) {
-                BENCH_TIMING_CHECK(hipMemcpy(d_data + layout.offset(wave, lane), &fill_word,
-                                             store_bytes, hipMemcpyHostToDevice));
-            }
-        }
-    }
+    BENCH_TIMING_CHECK(hipMemset(d_data, 0xff, bytes));
 
     void *args[] = {&d_data, &stride, &pitch, &count};
     bench_timer_t timer;
@@ -108,27 +97,13 @@ int main()
     });
     bench_timer_destroy(&timer);
 
-    if (layout.checks_every_word()) {
-        std::vector<uint32_t> words(bytes / store_bytes);
-        BENCH_TIMING_CHECK(hipMemcpy(words.data(), d_data, bytes, hipMemcpyDeviceToHost));
-        const ptrdiff_t wrong = first_wrong_word(layout, count, words.data());
-        if (wrong >= 0) {
-            fprintf(stderr, "Byte offset %td holds 0x%08x\n", wrong * ptrdiff_t(store_bytes),
-                    words[wrong]);
-            fail("Memory contents differ from the CPU reference");
-        }
-    } else {
-        for (uint32_t wave = 0; wave < regions; ++wave) {
-            for (uint32_t lane = 0; lane < wave_size; ++lane) {
-                uint32_t value;
-                BENCH_TIMING_CHECK(hipMemcpy(&value, d_data + layout.offset(wave, lane),
-                                             store_bytes, hipMemcpyDeviceToHost));
-                if (!final_value_ok(layout, lane, count, value)) {
-                    fprintf(stderr, "Wave %u lane %u holds 0x%08x\n", wave, lane, value);
-                    fail("Memory contents differ from the CPU reference");
-                }
-            }
-        }
+    // Every dword of the allocation: the stored ones and the fill around them.
+    std::vector<uint32_t> words(bytes / store_bytes);
+    BENCH_TIMING_CHECK(hipMemcpy(words.data(), d_data, bytes, hipMemcpyDeviceToHost));
+    const ptrdiff_t wrong = first_wrong_word(layout, count, words.data());
+    if (wrong >= 0) {
+        fprintf(stderr, "Byte offset %td holds 0x%08x\n", wrong * ptrdiff_t(store_bytes), words[wrong]);
+        fail("Memory contents differ from the CPU reference");
     }
 
     BENCH_TIMING_CHECK(hipFree(d_data));
@@ -139,9 +114,9 @@ int main()
              "\"wave_layout\":\"%s\",\"cache_policy\":\"%s\",\"wave_pitch_bytes\":%u,"
              "\"store_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
-             "\"verification\":\"%s\"",
+             "\"verification\":\"full_cpu_v1\"",
              waves, stride, count, private_waves ? "private" : "shared", nt ? "NT" : "T", pitch,
-             threads, layout.checks_every_word() ? "full_cpu_v1" : "stored_dwords_cpu_v1");
+             threads);
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

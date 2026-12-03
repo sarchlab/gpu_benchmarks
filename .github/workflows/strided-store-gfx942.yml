@@ -21,7 +21,7 @@ jobs:
         run: |
           /opt/rocm/bin/hipcc --version
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
-      - name: Build the gfx942 executable and inspect both code objects
+      - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_store/hip PLATFORM=rocm all check-isa
       - name: Reject unsupported parameters before device setup
         run: |

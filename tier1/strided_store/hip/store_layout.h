@@ -10,11 +10,10 @@ constexpr uint32_t wave_size = 64;
 constexpr uint32_t store_bytes = sizeof(uint32_t);
 constexpr uint32_t line_bytes = 128;  // gfx942 vector-memory cache line
 constexpr uint32_t fill_word = 0xffffffffu;
-constexpr uint32_t max_small_stride = 256;
 
 inline bool supported_stride(uint64_t stride)
 {
-    return (stride <= max_small_stride && stride % store_bytes == 0) ||
+    return (stride <= 256 && stride % store_bytes == 0) ||
            stride == 1024 || stride == 2048 || stride == 4096 ||
            stride == 16384 || stride == 524288;
 }
@@ -38,10 +37,6 @@ struct StoreLayout {
     uint32_t offset(uint32_t wave, uint32_t lane) const { return wave * pitch() + lane * stride; }
 
     size_t bytes() const { return size_t(waves - 1) * pitch() + span(); }
-
-    // Small-stride allocations are filled and checked in full. At the larger
-    // strides the host touches only the stored dwords, as strided_access does.
-    bool checks_every_word() const { return stride <= max_small_stride; }
 };
 
 // Round r (from zero) stores this value in every wave.
@@ -62,16 +57,24 @@ inline bool final_value_ok(const StoreLayout &layout, uint32_t lane, uint32_t wr
 // the index of the first wrong dword, or -1.
 inline ptrdiff_t first_wrong_word(const StoreLayout &layout, uint32_t writes, const uint32_t *words)
 {
+    // Shared waves store to the addresses of wave zero; a broadcast to one.
+    const uint32_t regions = layout.private_waves ? layout.waves : 1;
+    const uint32_t lanes = layout.stride ? wave_size : 1;
     const size_t count = layout.bytes() / store_bytes;
+    // The next stored dword. Stored dwords ascend with (wave, lane).
+    uint32_t wave = 0, lane = 0;
+    size_t stored = 0;
     for (size_t i = 0; i < count; ++i) {
-        // Position within the owning wave's region. Shared waves have one region.
-        const size_t byte = i * store_bytes;
-        const size_t in_region = layout.private_waves ? byte % layout.pitch() : byte;
-        const bool stored = in_region < layout.span() &&
-                            (layout.stride == 0 || in_region % layout.stride == 0);
-        const uint32_t lane = layout.stride ? uint32_t(in_region / layout.stride) : 0;
-        if (stored ? !final_value_ok(layout, lane, writes, words[i]) : words[i] != fill_word)
-            return ptrdiff_t(i);
+        if (i != stored) {
+            if (words[i] != fill_word) return ptrdiff_t(i);
+            continue;
+        }
+        if (!final_value_ok(layout, lane, writes, words[i])) return ptrdiff_t(i);
+        if (++lane == lanes) {
+            lane = 0;
+            ++wave;
+        }
+        stored = wave < regions ? layout.offset(wave, lane) / store_bytes : count;
     }
     return -1;
 }

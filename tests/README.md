@@ -545,14 +545,17 @@ separate toolchains and hardware qualification.
 [`store_layout.h`](../tier1/strided_store/hip/store_layout.h), the header the
 `strided_store` host uses for addresses and verification. For every declared
 stride, wave count and wave layout it checks the offsets, the 128-byte
-separation of private wave regions and the admissible final values. For the
-strides whose allocation the host checks in full, it applies the kernel's
-stores on the CPU and requires the oracle to accept the result and to reject a
-store that never landed, one left from an earlier round, and one outside the
-lane addresses. CI builds it with fatal ASan/UBSan:
+separation of private wave regions and the admissible final values. It then
+applies the kernel's stores on the CPU to a filled allocation and requires the
+whole-image oracle to accept the result and to reject a store that never
+landed, one left from an earlier round, one between two lanes and one between
+two private waves. The images at the five large strides, up to 504 MiB for 16
+private waves at 524288 bytes, are replayed for one loop count; the test fails
+if that largest image or the stride-1024 gap cases did not run. CI builds it
+with fatal ASan/UBSan; it needs about 650 MiB and a few seconds:
 
 ```sh
-g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/strided_store_layout.cpp -o /tmp/strided-store-layout && /tmp/strided-store-layout
 ```
 
@@ -560,7 +563,9 @@ g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-
 and requires the timed loop to be one `global_store_dword` (with `nt` only in
 the non-temporal object), the counter update, `s_waitcnt vmcnt(0)`, the value
 update and the branch back to the store, in one aligned 64-byte line, with no
-vector load anywhere in the kernel. `make -C tier1/strided_store/hip
+vector load anywhere in the kernel. It also lists the device targets of the
+executable's `.hip_fatbin` bundle, which holds the entry warmer compiled by
+`hipcc`, and requires exactly one, for gfx942. `make -C tier1/strided_store/hip
 PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
 image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.

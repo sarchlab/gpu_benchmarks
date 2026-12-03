@@ -36,10 +36,10 @@ $(HSACOS): $(TARGET).S
 
 # hipcc treats every input file as HIP source, so the blobs go to the linker.
 $(TARGET): $(TARGET).hip store_layout.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	$(HIPCC) -O3 -std=c++14 $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
+	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
 
-check-isa: $(HSACOS)
-	python3 ../../../tests/strided_store_isa.py $(ROCM_LLVM) $(HSACOS)
+check-isa: $(HSACOS) $(TARGET)
+	python3 ../../../tests/strided_store_isa.py $(ROCM_LLVM) $(HSACOS) $(TARGET)
 else
 all $(TARGET) check-isa:
 	@echo "$(TARGET): gfx942 assembly, ROCm only; nothing to build for PLATFORM=$(PLATFORM)"

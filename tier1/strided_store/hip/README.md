@@ -55,13 +55,19 @@ one dword.
   mapping of lanes to lines as wave zero.
 
 Both layouts execute the same instructions; the host passes `pitch` as a kernel
-argument. The difference between the two layouts at the same stride and wave
-count is therefore the cost of several waves storing to the same lines. All
-waves belong to one workgroup, so this benchmark does not exercise stores to one
-line from different compute units.
+argument. At the same stride and wave count a pair therefore holds the
+instructions and each wave's mapping of lanes to lines fixed. What changes with
+the layout is which lines the waves store to: private waves store to disjoint
+lines, so there are more distinct lines, over a larger address range. At stride
+4 with 16 waves, shared waves store to 2 lines and private waves to 32. The
+difference within a pair is the observed effect of moving the waves to disjoint
+lines. It does not isolate the cost of several waves storing to one line from
+that of the larger footprint. All waves belong to one workgroup, so this
+benchmark does not exercise stores to one line from different compute units.
 
-The largest allocation, 16 private waves at 524288 bytes, is about 504 MiB.
-All offsets fit in 31 bits.
+The largest allocation, 16 private waves at 524288 bytes, is about 504 MiB, and
+the host reads back a copy of the same size to verify it. All offsets fit in 31
+bits.
 
 ## Values and verification
 
@@ -72,22 +78,21 @@ dispatch every stored dword must hold its lane's value of the last round. At
 stride zero the lanes of one store race, and the dword may hold the last-round
 value of any lane.
 
-The host fills memory with `0xffffffff` before the dispatch, a value no lane
-stores. For strides up to 256 bytes it fills and reads back the whole
-allocation, and every byte that no lane stores to must still hold the fill. For
-the larger strides it fills and reads back only the stored dwords, as
-`strided_access` initializes only the loaded ones, so that it does not touch
-every page of a large span. The emitted `verification` field is `full_cpu_v1`
-or `stored_dwords_cpu_v1` accordingly. Private layouts check every wave's
-region.
+The host fills the whole allocation with `0xffffffff` before the dispatch, a
+value no lane stores, and reads all of it back afterwards, at every stride.
+Every byte that no lane stores to must still hold the fill, including the bytes
+between lanes and between private wave regions. The emitted `verification`
+field is `full_cpu_v1`.
 
 ## Entry state
 
-The kernel does not prime its own memory, and the host's fill precedes the
-entry warmer. With `vector_add_warmup` on, the suite's vector-add warmer runs
-between the fill and the timed dispatch, as for the other Tier 1 benchmarks.
-The `strided_access` host of #206 runs no warmer; pass
-`--vector-add-warmup false` to enter the dispatch as it does.
+The kernel does not prime its own memory. Before the timed dispatch the host
+fills the allocation, writing every byte of it at every stride. Then, with
+`vector_add_warmup` on, the suite's vector-add warmer runs, as for the other
+Tier 1 benchmarks. The `strided_access` host of #206 differs in two ways: it
+runs no warmer, and at its strides above 256 bytes it initializes only the
+loaded dwords. `--vector-add-warmup false` removes the first difference; the
+second remains.
 
 Every process emits one measured dispatch with its full configuration and the
 `wave_pitch_bytes` it passed. Fit time against `writes_per_lane` to estimate the
@@ -97,7 +102,7 @@ the same stride and wave count.
 ## Build and inspect
 
 ```sh
-make PLATFORM=rocm check-isa
+make PLATFORM=rocm all check-isa
 BENCH_PARAM_lane_stride_bytes=8 BENCH_PARAM_num_waves=16 \
   BENCH_PARAM_wave_layout=private ./strided_store
 llvm-objdump -d strided_store_nt.hsaco
@@ -105,8 +110,9 @@ llvm-objdump -d strided_store_nt.hsaco
 
 `make` assembles `strided_store.hsaco` (T) and `strided_store_nt.hsaco` (NT)
 and links both into the host program, which loads one with `hipModuleLoadData`.
-`check-isa` disassembles the two objects and checks the loop above; see the
-[test notes](../../../tests/README.md#gfx942-strided-stores). `make
+`check-isa` disassembles the two objects and checks the loop above, and checks
+that the host program's own device code (the entry warmer) is built for gfx942;
+see the [test notes](../../../tests/README.md#gfx942-strided-stores). `make
 PLATFORM=cuda` builds nothing.
 
 Both objects export the kernel symbol `strided_store`. Its arguments are the

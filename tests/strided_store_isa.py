@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Check the timed loop of the strided_store gfx942 code objects.
+"""Check the timed loop of the strided_store gfx942 code objects, and that the
+device code hipcc compiled into the executable (the entry warmer) is gfx942's.
 
-Usage: strided_store_isa.py LLVM_BIN_DIR TEMPORAL.hsaco NON_TEMPORAL.hsaco
+Usage: strided_store_isa.py LLVM_BIN_DIR TEMPORAL.hsaco NON_TEMPORAL.hsaco EXECUTABLE
 """
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 LOOP = (r"global_store_dword (v\d+), (v\d+), s\[\d+:\d+\]{policy}\n"
         r"s_sub_u32 (s\d+), \3, 1\n"
@@ -46,10 +48,26 @@ def check(listing, non_temporal):
     print(loop)
 
 
+def check_offload_targets(llvm, executable):
+    with tempfile.TemporaryDirectory() as work:
+        bundle = Path(work) / "hip.fat"
+        # The second path keeps llvm-objcopy from rewriting the executable.
+        subprocess.run([llvm / "llvm-objcopy", f"--dump-section=.hip_fatbin={bundle}",
+                        executable, Path(work) / "copy"], check=True)
+        targets = subprocess.check_output([llvm / "clang-offload-bundler", "--list", "--type=o",
+                                           f"--input={bundle}"], text=True).split()
+    device = [target for target in targets if not target.startswith("host-")]
+    if len(device) != 1 or not re.fullmatch(r"hip\w*-amdgcn-amd-amdhsa--gfx942", device[0]):
+        raise ValueError(f"expected one gfx942 device target, found {targets}")
+    print(device[0])
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         sys.exit(__doc__)
     llvm = Path(sys.argv[1])
-    for path, non_temporal in zip(sys.argv[2:], (False, True)):
+    for path, non_temporal in zip(sys.argv[2:4], (False, True)):
         print(f"{path}:")
         check(subprocess.check_output([llvm / "llvm-objdump", "-d", path], text=True), non_temporal)
+    print(f"{sys.argv[4]}:")
+    check_offload_targets(llvm, sys.argv[4])

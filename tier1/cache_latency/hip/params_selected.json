@@ -114,7 +114,6 @@
     ],
     "declared_scaling_values": 27,
     "non_scaling_combination": "defaults",
-    "rule": "all declared scaling values",
-    "sim_version": "84aa6995707e"
+    "rule": "all declared scaling values"
   }
 }

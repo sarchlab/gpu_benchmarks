@@ -16,8 +16,8 @@ Output: scripts/logs_report/report_<stamp>.html (printed at the end).
 
 Ground truth: the page holds one full report per hardware profiler (gpubench
 run --profilers): ncu, nsys and event, selected with the switch at the top.
-Only runs with a profiler are used; legacy runs (runs.profiler NULL, measured
-before the clock was locked) are ignored. ncu hardware cycles = median over
+Only runs with a profiler are used; legacy runs (runs.profiler NULL, collected
+without --profilers) are ignored. ncu hardware cycles = median over
 repetitions of runs.total_cycles (gpc__cycles_elapsed.max summed over the
 timed kernels); nsys and event = median of runs.total_time_ms converted to
 cycles at the simulator's clock (sim_freq_mhz, 1755 MHz for H100).
@@ -287,10 +287,10 @@ def profile_tab(gt, runs, plat, span, prof):
     ]
     lock = plat.get('clock_lock') or []
     note = ('Hardware time of a configuration = median over its repetitions of the %s measurement: %s. '
-            'GPU core clock locked at %s during profiling. '
+            'GPU core clock lock: %s. '
             'Host %s, %s, %s cores, %s GB RAM.' % (
                 e(GT_LABEL[prof]), e(GT_DESC[prof]),
-                ('%s MHz' % '/'.join(str(x) for x in lock)) if lock else 'unknown',
+                ('%s MHz' % '/'.join(str(x) for x in lock)) if lock else 'none (boost clock)',
                 e(plat.get('hostname') or '?'), e(plat.get('cpu_model') or '?'),
                 e(str(plat.get('cpu_cores') or '?')), e(str(plat.get('ram_gb') or '?'))))
     table = table_html('p-t', [
@@ -731,7 +731,8 @@ def report_tab(data, version, n_sim_ok, prof='event'):
         '<b>Ground truth</b> (switch at the top left): the page holds one complete report per hardware '
         'profiler. <b>ncu</b> (Nsight Compute) measures the cycles of each timed kernel directly; <b>nsys</b> '
         '(Nsight Systems) and <b>event</b> (the benchmark\'s CUDA events) measure time, converted at the '
-        'simulated clock. All three are collected in the same session with the GPU core clock locked. ncu '
+        'simulated clock. All three are collected in the same session, and each ncu run\'s measured clock is '
+        'checked against the simulated clock. ncu '
         'does not profile memory copies, so memcpy-only benchmarks have no ncu value and are left out of that '
         'report. Each report has its own set of configurations, so compare the counts before comparing the '
         'metrics across ground truths.',

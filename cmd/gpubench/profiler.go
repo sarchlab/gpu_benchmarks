@@ -11,9 +11,12 @@ package main
 //
 // Every timed bracket in common_cuda/bench_timing.h is an NVTX push/pop range
 // named nvtxTimedRange; kernels outside it (the clock warmer, primers, setup)
-// are ignored. The GPU core clock is locked for the whole session with
-// nvidia-smi -lgc, so all three profilers measure at the same clock and ncu's
-// cycle counts match time x clock.
+// are ignored. The GPU clock is not locked by default: the H100 PCIe locks
+// at most at 1620 MHz with nvidia-smi -lgc, while under load it boosts to
+// ~1755 MHz, the clock the simulator models. Instead ncu's measured clock
+// (cycles / time) is checked against --expect-clock: the preflight fails
+// beyond clockProbeFrac and every ncu run beyond clockWarnFrac gets a
+// warning, and each run's measured clock is stored.
 
 import (
 	"bytes"
@@ -38,7 +41,7 @@ const (
 
 	nvtxTimedRange = "gpubench_timed" // BENCH_NVTX_RANGE in common_cuda/bench_timing.h
 
-	DefaultLockClockMHz = 1755
+	DefaultExpectClockMHz = 1755 // simulated H100 core clock
 	// clockWarnFrac: ncu runs whose measured SM clock is further than this
 	// from the locked clock get a warning in the run's error_message. Only
 	// runs of at least clockWarnMinMs are checked: gpu__time_duration has a
@@ -486,7 +489,7 @@ func releaseActiveClockLock() {
 // profilerPreflight checks, before any measured run, that every requested
 // profiler works end to end on the empty_kernel benchmark. Any failure
 // aborts the session: a session never silently loses one profiler.
-func profilerPreflight(profilers []string, probe *BenchmarkParams, lockMHz int) error {
+func profilerPreflight(profilers []string, probe *BenchmarkParams, expectMHz int) error {
 	need := map[string]bool{}
 	for _, p := range profilers {
 		need[p] = true
@@ -546,9 +549,9 @@ func profilerPreflight(profilers []string, probe *BenchmarkParams, lockMHz int) 
 				return fmt.Errorf("ncu probe returned no cycle count")
 			}
 			msg += fmt.Sprintf(", SM clock %.0f MHz", f)
-			if lockMHz > 0 && math.Abs(f-float64(lockMHz)) > clockProbeFrac*float64(lockMHz) {
-				return fmt.Errorf("ncu probe measured SM clock %.0f MHz over a %.3f ms kernel, but the clock is locked at %d MHz",
-					f, res.totalMs(), lockMHz)
+			if expectMHz > 0 && math.Abs(f-float64(expectMHz)) > clockProbeFrac*float64(expectMHz) {
+				return fmt.Errorf("ncu probe measured SM clock %.0f MHz over a %.3f ms kernel, expected %d MHz (--expect-clock)",
+					f, res.totalMs(), expectMHz)
 			}
 		}
 		eprintf("%s  (%s)\n", msg, formatDuration(time.Since(t0).Seconds()))

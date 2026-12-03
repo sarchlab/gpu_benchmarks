@@ -527,8 +527,8 @@ go build -o gpubench ./cmd/gpubench
 ./gpubench run --reps 5
 
 # Ground truth from CUDA events, Nsight Systems and Nsight Compute in one
-# session, GPU clock locked at 1755 MHz (asks for sudo; ncu needs profiling
-# enabled for non-root users)
+# session; ncu's measured SM clock is checked against 1755 MHz (ncu needs
+# profiling enabled for non-root users)
 ./gpubench run --reps 5 --profilers event,nsys,ncu --db gt.db --resume
 ```
 

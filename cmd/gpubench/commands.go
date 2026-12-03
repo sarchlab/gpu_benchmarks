@@ -950,6 +950,7 @@ type runArgs struct {
 	params          []string // --param name=value pins for non-scaling params
 	profilers       string   // --profilers event,nsys,ncu ("" = legacy event-only run)
 	lockClockMHz    int      // core clock locked during --profilers sessions (0 = no lock)
+	expectClockMHz  int      // SM clock ncu must measure (0 = no check)
 	ncuTimeout      string   // per-run timeout under ncu
 	resume          bool     // skip (config, rep, profiler) runs already stored ok/no_data
 }
@@ -1132,9 +1133,12 @@ func cmdRun(args runArgs) int {
 			ncuTimeout = 600
 		}
 	}
-	lockMHz := 0
+	lockMHz, expectMHz := 0, 0
 	if profilers != nil {
-		lockMHz = args.lockClockMHz
+		lockMHz, expectMHz = args.lockClockMHz, args.expectClockMHz
+		if lockMHz > 0 && expectMHz == 0 {
+			expectMHz = lockMHz
+		}
 	}
 	runProfs := profilers
 	if runProfs == nil {
@@ -1160,7 +1164,10 @@ func cmdRun(args runArgs) int {
 		if lockMHz > 0 {
 			eprintf("Clock lock: %d MHz (nvidia-smi -lgc, reset with -rgc at the end)\n", lockMHz)
 		} else {
-			eprint("Clock lock: off (--lock-clock 0)")
+			eprint("Clock lock: off (GPU boost clock)")
+		}
+		if expectMHz > 0 {
+			eprintf("Expected SM clock: %d MHz (ncu-measured clock checked in the preflight and on every ncu run)\n", expectMHz)
 		}
 		for _, p := range profilers {
 			if p == ProfNcu {
@@ -1552,7 +1559,7 @@ func cmdRun(args runArgs) int {
 		if pb := discoverBenchmarks(repoRoot, &probeTier, "", "empty_kernel", plat); len(pb) > 0 {
 			probe = pb[0]
 		}
-		if err := profilerPreflight(profilers, probe, lockMHz); err != nil {
+		if err := profilerPreflight(profilers, probe, expectMHz); err != nil {
 			eprintf("Preflight failed: %v\nNothing was run.\n", err)
 			clk.release()
 			return ExitUsage
@@ -1563,7 +1570,8 @@ func cmdRun(args runArgs) int {
 	platformID := getOrCreatePlatform(db, info)
 	notes := ""
 	if profilers != nil {
-		notes = fmt.Sprintf("profilers=%s; clock_lock_mhz=%d", strings.Join(profilers, ","), lockMHz)
+		notes = fmt.Sprintf("profilers=%s; clock_lock_mhz=%d; expect_clock_mhz=%d",
+			strings.Join(profilers, ","), lockMHz, expectMHz)
 	}
 	sessionID := createSession(db, platformID, getCmdLine(), reps,
 		args.tier, args.suite, args.benchmark)
@@ -1720,9 +1728,9 @@ func cmdRun(args runArgs) int {
 									totalCycles = sql.NullFloat64{Float64: c, Valid: true}
 									f := pres.clockMHz()
 									measuredClock = sql.NullFloat64{Float64: f, Valid: true}
-									if lockMHz > 0 && pres.totalMs() >= clockWarnMinMs &&
-										math.Abs(f-float64(lockMHz)) > clockWarnFrac*float64(lockMHz) {
-										w := fmt.Sprintf("measured SM clock %.0f MHz differs from the locked %d MHz", f, lockMHz)
+									if expectMHz > 0 && pres.totalMs() >= clockWarnMinMs &&
+										math.Abs(f-float64(expectMHz)) > clockWarnFrac*float64(expectMHz) {
+										w := fmt.Sprintf("measured SM clock %.0f MHz differs from the expected %d MHz", f, expectMHz)
 										eprintf("[warning] %s\n      ", w)
 										if errMsg != "" {
 											errMsg += "; "

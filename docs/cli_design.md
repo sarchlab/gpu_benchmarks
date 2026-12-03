@@ -88,7 +88,7 @@ Usage: gpubench run [--tier T] [--suite S] [--benchmark B]
                     [--sweep-non-scaling] [--timeout SECS]
                     [--scaling-values V1,V2,...] [--dry-run]
                     [--continue-on-error] [--verbose]
-                    [--profilers event,nsys,ncu] [--lock-clock MHZ]
+                    [--profilers event,nsys,ncu] [--expect-clock MHZ] [--lock-clock MHZ]
                     [--ncu-timeout SECS] [--resume]
 
 Options:
@@ -113,11 +113,15 @@ Options:
                         first run gpubench checks every profiler on empty_kernel
                         (ncu also needs RmProfilingAdminOnly=0) and stops if any
                         check fails. Empty = legacy event-only run.
-  --lock-clock MHZ      GPU core clock locked with sudo nvidia-smi -lgc during a
-                        --profilers session and reset with -rgc at the end
-                        (default: 1755; 0 = no lock). Asks for the sudo password
-                        once and keeps it fresh. Locks the single GPU named by
-                        CUDA_VISIBLE_DEVICES (default 0).
+  --expect-clock MHZ    SM clock ncu must measure (cycles / time): the preflight
+                        fails beyond 5%, ncu runs beyond 2% get a warning, and
+                        every run's measured clock is stored (default: 1755,
+                        the simulated H100 clock; 0 = no check)
+  --lock-clock MHZ      Optionally lock the GPU core clock with sudo nvidia-smi
+                        -lgc during a --profilers session, reset with -rgc at
+                        the end (default: 0 = no lock; the H100 PCIe locks at
+                        most at 1620 MHz but boosts to ~1755 under load). Locks
+                        the single GPU named by CUDA_VISIBLE_DEVICES (default 0).
   --ncu-timeout SECS    Per-run timeout under ncu (default: max(10 x timeout, 600))
   --resume              With --profilers: skip runs already stored as ok or n/a
 

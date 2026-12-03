@@ -462,3 +462,29 @@ func TestMarkTraceTimedOut(t *testing.T) {
 		t.Fatalf("timeout marker missing status: %s", marker)
 	}
 }
+
+func TestStridedAccessSweep(t *testing.T) {
+	data, err := os.ReadFile("../../tier1/strided_access/hip/params.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest BenchmarkParams
+	if err = json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	modes := make(map[[3]string]int)
+	for _, cfg := range generateConfigs(&manifest, true, nil, nil) {
+		ns := cfg.NSDict
+		key := [3]string{ns["load_mode"].(string), ns["cache_swizzle"].(string), ns["address_swizzle"].(string)}
+		modes[key]++
+	}
+	expected := [][3]string{{"global", "off", "off"}, {"buffer", "off", "off"}, {"buffer", "off", "on"}, {"buffer", "on", "off"}, {"buffer", "on", "on"}}
+	if len(modes) != len(expected) {
+		t.Fatalf("unexpected modes: %v", modes)
+	}
+	for _, key := range expected {
+		if modes[key] != 2800 {
+			t.Errorf("%v: got %d points, want 2800", key, modes[key])
+		}
+	}
+}

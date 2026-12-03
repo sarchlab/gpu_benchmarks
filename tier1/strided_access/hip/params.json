@@ -1,0 +1,166 @@
+{
+  "benchmark": "strided_access",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measures repeated gfx942 vector 4-byte loads without a primer. One wave load is outstanding per wave, and all waves reuse the same lane addresses.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "reads_per_lane",
+    "description": "Number of loads per lane in the timed loop.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      64,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "num_waves",
+      "description": "Number of full wave64 wavefronts in the single workgroup.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Logical byte spacing between lanes before address swizzling. Zero broadcasts one dword.",
+      "type": "int",
+      "default": 4,
+      "values": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36,
+        40,
+        44,
+        48,
+        52,
+        56,
+        60,
+        64,
+        68,
+        72,
+        76,
+        80,
+        84,
+        88,
+        92,
+        96,
+        100,
+        104,
+        108,
+        112,
+        116,
+        120,
+        124,
+        128,
+        132,
+        136,
+        140,
+        144,
+        148,
+        152,
+        156,
+        160,
+        164,
+        168,
+        172,
+        176,
+        180,
+        184,
+        188,
+        192,
+        196,
+        200,
+        204,
+        208,
+        212,
+        216,
+        220,
+        224,
+        228,
+        232,
+        236,
+        240,
+        244,
+        248,
+        252,
+        256,
+        1024,
+        2048,
+        4096,
+        16384,
+        524288
+      ]
+    },
+    {
+      "name": "cache_policy",
+      "description": "T uses the default load policy; NT sets the gfx942 non-temporal bit.",
+      "type": "enum",
+      "default": "T",
+      "values": [
+        "T",
+        "NT"
+      ]
+    },
+    {
+      "name": "load_mode",
+      "description": "gfx942 vector load addressing mode.",
+      "type": "enum",
+      "default": "global",
+      "values": [
+        "global",
+        "buffer"
+      ]
+    },
+    {
+      "name": "cache_swizzle",
+      "description": "Buffer resource descriptor bit 62.",
+      "type": "enum",
+      "default": "off",
+      "values": [
+        "off",
+        "on"
+      ]
+    },
+    {
+      "name": "address_swizzle",
+      "description": "Buffer resource descriptor bit 63.",
+      "type": "enum",
+      "default": "off",
+      "values": [
+        "off",
+        "on"
+      ]
+    }
+  ],
+  "kernels": [
+    "strided_access"
+  ],
+  "exclude_non_scaling": [
+    {
+      "load_mode": "global",
+      "cache_swizzle": "on"
+    },
+    {
+      "load_mode": "global",
+      "address_swizzle": "on"
+    }
+  ]
+}

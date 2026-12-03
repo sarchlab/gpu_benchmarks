@@ -531,9 +531,12 @@ ordinary timing-run verification remain separate qualification steps.
 all Tier 1/2 benchmark targets and their `bench_output_test` targets under
 both `PLATFORM=cuda` and `PLATFORM=rocm`. In temporary source copies, timestamp
 fixtures must stay current with unchanged inputs and become stale when each
-shared timing, warmer, or compatibility header changes. Where a Makefile lists
-separately built code objects in `HSACOS`, deleting one must also make the
-executable stale. It executes `make -q` without running compiler recipes. Run
+shared timing, warmer, or compatibility header changes. A Makefile that builds
+code objects as targets of their own (`strided_access`, `strided_store`) lists
+them in `HSACOS` and the host objects that embed them in `BLOBS`. The test asks
+Make for both lists, so their spelling is free, and deleting any code object
+must also make the executable stale. It executes `make -q` without running
+compiler recipes. Run
 `python3 tests/common_header_dependencies.py`; `--report PATH` preserves every
 decision and `--repo PATH` selects a checkout.
 CI runs this host-only regression. Target compilation and GPU execution require

@@ -21,11 +21,12 @@ gfx942 has no separate store counter (its LLVM feature set lacks `vscnt`), so
 store instruction outstanding. The loop starts on a 64-byte boundary and
 occupies 28 bytes.
 
-This is the store counterpart of the `strided_access` load benchmark
-([#206](https://github.com/sarchlab/gpu_benchmarks/pull/206)): the same wave
-counts, lane strides, loop counts and cache policies, and the same loop with a
-store in place of the load and its accumulation. There is no buffer-addressing
-mode here.
+This is the store counterpart of the
+[`strided_access`](../../strided_access/hip/README.md) load benchmark in its
+global mode: the same wave counts, lane strides, loop counts and cache
+policies, and the same loop with a store in place of the load and a value
+increment in place of the accumulation. There is no buffer-addressing mode
+here.
 
 | Environment parameter (prefix `BENCH_PARAM_`) | Values |
 |---|---|
@@ -89,10 +90,11 @@ field is `full_cpu_v1`.
 The kernel does not prime its own memory. Before the timed dispatch the host
 fills the allocation, writing every byte of it at every stride. Then, with
 `vector_add_warmup` on, the suite's vector-add warmer runs, as for the other
-Tier 1 benchmarks. The `strided_access` host of #206 differs in two ways: it
-runs no warmer, and at its strides above 256 bytes it initializes only the
-loaded dwords. `--vector-add-warmup false` removes the first difference; the
-second remains.
+Tier 1 benchmarks. The `strided_access` host differs in two ways: it runs no
+warmer, and where the loaded dwords span more than they do at a 256-byte
+stride (in global mode, at every larger stride) it initializes only those
+dwords. `--vector-add-warmup false` removes the first difference; the second
+remains.
 
 Every process emits one measured dispatch with its full configuration and the
 `wave_pitch_bytes` it passed. Fit time against `writes_per_lane` to estimate the

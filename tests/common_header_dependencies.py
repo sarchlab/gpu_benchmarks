@@ -48,26 +48,40 @@ def check(repo):
             artifact.write_text('Timestamp fixture, not a compiled executable.\n')
             os.utime(artifact, (1600000010, 1600000010))
 
-        # A Makefile that lists code objects in HSACOS builds them, and the
-        # blobs that embed them, as prerequisites of its executable.
+        # Some executables embed code objects that Make builds as targets of
+        # their own. By convention such a Makefile lists them in HSACOS and the
+        # host objects that embed them in BLOBS. Make expands both, so how the
+        # Makefile spells them does not matter. A Makefile that named them
+        # otherwise would fail the 'unchanged' query below for want of fixtures.
+        listing = tree / 'code_objects.mk'
+        listing.write_text('code-objects:\n\t@echo HSACOS $(HSACOS)\n\t@echo BLOBS $(BLOBS)\n')
         code_objects = []
         for directory, target, supported in targets:
-            listed = re.search(r'^HSACOS\s*:=\s*(.+)$',
-                               (tree / directory / 'Makefile').read_text(), re.M)
-            if not listed or target == 'bench_output_test':
+            if target == 'bench_output_test':
                 continue
-            for name in listed[1].split():
-                code_object = tree / directory / name
-                blob = code_object.with_name(code_object.stem + '_blob.o')
-                for fixture, mtime in ((code_object, 1600000005), (blob, 1600000007)):
+            command = ['make', '-s', '-C', str(tree / directory), '-f', 'Makefile',
+                       '-f', str(listing), 'PLATFORM=rocm', 'code-objects']
+            proc = subprocess.run(command, capture_output=True, text=True)
+            listed = dict(re.findall(r'^(HSACOS|BLOBS)\b(.*)$', proc.stdout, re.M))
+            if proc.returncode or len(listed) != 2:
+                raise RuntimeError('Make listing failed: ' + ' '.join(command) +
+                                   '\n' + proc.stdout + proc.stderr)
+            for names, mtime in ((listed['HSACOS'], 1600000005), (listed['BLOBS'], 1600000007)):
+                for name in names.split():
+                    fixture = tree / directory / name
                     fixture.touch()
                     os.utime(fixture, (mtime, mtime))
-                code_objects.append((code_object, (directory, target, supported)))
+            code_objects += [(tree / directory / name, (directory, target, supported))
+                             for name in listed['HSACOS'].split()]
 
         def query(phase, changed, expected, selected=targets):
             for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
+                    if (target == 'strided_access' and
+                            changed == Path('common_hip/bench_warmup.h') and
+                            'bench_warmup.h' not in (tree / directory / 'Makefile').read_text()):
+                        wanted = 0
                     command = ['make', '-q', '-C', str(tree / directory),
                                'PLATFORM=' + platform, target]
                     proc = subprocess.run(command, capture_output=True, text=True)

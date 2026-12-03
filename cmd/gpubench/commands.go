@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,6 +297,34 @@ func checkDuplicateValues(vals []interface{}, prefix string) []string {
 	return out
 }
 
+// Exclusion terms refer to declared non-scaling values, using the same JSON types.
+func validateExclusions(raw interface{}, params []interface{}) []string {
+	rules, ok := raw.([]interface{})
+	if !ok {
+		return []string{"exclude_non_scaling must be an array"}
+	}
+	allowed := make(map[string][]interface{})
+	for _, item := range params {
+		param, _ := item.(map[string]interface{})
+		name, _ := param["name"].(string)
+		allowed[name], _ = param["values"].([]interface{})
+	}
+	var errs []string
+	for i, item := range rules {
+		rule, ok := item.(map[string]interface{})
+		if !ok || len(rule) == 0 {
+			errs = append(errs, fmt.Sprintf("exclude_non_scaling[%d] must be a non-empty object", i))
+			continue
+		}
+		for name, value := range rule {
+			if !slices.ContainsFunc(allowed[name], func(v interface{}) bool { return reflect.DeepEqual(v, value) }) {
+				errs = append(errs, fmt.Sprintf("exclude_non_scaling[%d]: unknown parameter or value for %q", i, name))
+			}
+		}
+	}
+	return errs
+}
+
 func validateParams(params map[string]interface{}, paramsPath string) (errs, warns []string) {
 	bdir := manifestBenchDir(paramsPath)
 	dirName := filepath.Base(bdir)
@@ -470,6 +500,10 @@ func validateParams(params map[string]interface{}, paramsPath string) (errs, war
 				}
 			}
 		}
+	}
+
+	if raw, present := params["exclude_non_scaling"]; present {
+		errs = append(errs, validateExclusions(raw, nspList)...)
 	}
 
 	// Duplicate name check

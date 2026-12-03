@@ -40,8 +40,15 @@ const (
 
 	DefaultLockClockMHz = 1755
 	// clockWarnFrac: ncu runs whose measured SM clock is further than this
-	// from the locked clock get a warning in the run's error_message.
-	clockWarnFrac = 0.02
+	// from the locked clock get a warning in the run's error_message. Only
+	// runs of at least clockWarnMinMs are checked: gpu__time_duration has a
+	// fixed ~0.1-0.2 us part with no SM cycles, which makes cycles / time of
+	// a microsecond kernel read ~10% low.
+	clockWarnFrac  = 0.02
+	clockWarnMinMs = 0.05
+	// probeBlocks: the preflight runs empty_kernel with this many blocks
+	// (about 1 ms on an H100), long enough for an exact clock reading.
+	probeBlocks = 2097152
 	// clockProbeFrac: the preflight probe fails beyond this deviation.
 	clockProbeFrac = 0.05
 )
@@ -443,7 +450,10 @@ func lockClock(device string, mhz int) (*clockLock, error) {
 			}
 		}
 	}()
-	eprintf("GPU %s core clock locked at %d MHz.\n", device, mhz)
+	smi, _ := exec.Command("nvidia-smi", "-i", device, "--query-gpu=clocks.sm,clocks.max.sm",
+		"--format=csv,noheader").Output()
+	eprintf("GPU %s core clock locked at %d MHz (nvidia-smi now: SM clock, max SM clock = %s).\n",
+		device, mhz, strings.TrimSpace(string(smi)))
 	return cl, nil
 }
 
@@ -511,7 +521,7 @@ func profilerPreflight(profilers []string, probe *BenchmarkParams, lockMHz int) 
 	if _, err := os.Stat(cmd[0]); err != nil {
 		return fmt.Errorf("probe binary %s missing; run `gpubench compile --benchmark empty_kernel`", cmd[0])
 	}
-	env := os.Environ()
+	env := append(os.Environ(), fmt.Sprintf("BENCH_PARAM_num_blocks=%d", probeBlocks))
 	for _, p := range []string{ProfNsys, ProfNcu} {
 		if !need[p] {
 			continue
@@ -537,7 +547,8 @@ func profilerPreflight(profilers []string, probe *BenchmarkParams, lockMHz int) 
 			}
 			msg += fmt.Sprintf(", SM clock %.0f MHz", f)
 			if lockMHz > 0 && math.Abs(f-float64(lockMHz)) > clockProbeFrac*float64(lockMHz) {
-				return fmt.Errorf("ncu probe measured SM clock %.0f MHz, but the clock is locked at %d MHz", f, lockMHz)
+				return fmt.Errorf("ncu probe measured SM clock %.0f MHz over a %.3f ms kernel, but the clock is locked at %d MHz",
+					f, res.totalMs(), lockMHz)
 			}
 		}
 		eprintf("%s  (%s)\n", msg, formatDuration(time.Since(t0).Seconds()))

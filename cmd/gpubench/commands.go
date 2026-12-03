@@ -1720,7 +1720,8 @@ func cmdRun(args runArgs) int {
 									totalCycles = sql.NullFloat64{Float64: c, Valid: true}
 									f := pres.clockMHz()
 									measuredClock = sql.NullFloat64{Float64: f, Valid: true}
-									if lockMHz > 0 && math.Abs(f-float64(lockMHz)) > clockWarnFrac*float64(lockMHz) {
+									if lockMHz > 0 && pres.totalMs() >= clockWarnMinMs &&
+										math.Abs(f-float64(lockMHz)) > clockWarnFrac*float64(lockMHz) {
 										w := fmt.Sprintf("measured SM clock %.0f MHz differs from the locked %d MHz", f, lockMHz)
 										eprintf("[warning] %s\n      ", w)
 										if errMsg != "" {

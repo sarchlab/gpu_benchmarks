@@ -32,7 +32,9 @@ def check(repo):
             targets.append((directory, 'bench_output_test', supported))
     results = []
     with tempfile.TemporaryDirectory(prefix='gpubench-header-deps-') as tmp:
-        tree = Path(tmp)
+        # Resolved (macOS temporary directories are symlinks), so that the
+        # paths Make lists below can be confined to it.
+        tree = Path(tmp).resolve()
         # Copy only inputs needed to evaluate the real Makefiles. Artifacts
         # below are timestamp fixtures; no recipe or compiler is executed.
         for directory in ('tier1', 'tier2', 'tests', 'common_hip'):
@@ -66,13 +68,19 @@ def check(repo):
             if proc.returncode or len(listed) != 2:
                 raise RuntimeError('Make listing failed: ' + ' '.join(command) +
                                    '\n' + proc.stdout + proc.stderr)
-            for names, mtime in ((listed['HSACOS'], 1600000005), (listed['BLOBS'], 1600000007)):
-                for name in names.split():
-                    fixture = tree / directory / name
+            # Make also imports HSACOS and BLOBS from the environment, so an
+            # entry may name any path. Fixtures stay in the copied directory.
+            home = tree / directory
+            for variable, mtime in (('HSACOS', 1600000005), ('BLOBS', 1600000007)):
+                for name in listed[variable].split():
+                    fixture = (home / name).resolve()
+                    if home not in fixture.parents:
+                        raise RuntimeError('{} of {} lists {!r}, which is outside that directory'
+                                           .format(variable, directory / 'Makefile', name))
                     fixture.touch()
                     os.utime(fixture, (mtime, mtime))
-            code_objects += [(tree / directory / name, (directory, target, supported))
-                             for name in listed['HSACOS'].split()]
+                    if variable == 'HSACOS':
+                        code_objects.append((fixture, (directory, target, supported)))
 
         def query(phase, changed, expected, selected=targets):
             for directory, target, supported in selected:

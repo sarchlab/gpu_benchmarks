@@ -35,7 +35,8 @@ def check(listing, non_temporal, name="strided_store"):
     if name == "strided_store_arbitration":
         clocks = [i for i, op in enumerate(ops) if op.startswith("s_memrealtime ")]
         if (len(clocks) != 2 or len(stores) != 3 or len(branches) != 1 or
-                not clocks[0] < stores[0] <= branches[0] < clocks[1] < stores[1] < stores[2]):
+                stores[0] != clocks[0] + 2 or ops[clocks[0] + 1] != "s_waitcnt lgkmcnt(0)" or
+                clocks[1] != branches[0] + 1 or not clocks[1] < stores[1] < stores[2]):
             raise ValueError(f"expected two clocks bracketing only the store loop\n{body}")
         for hwreg in ("HW_REG_HW_ID", "HW_REG_XCC_ID"):
             if not any(hwreg in op for op in ops[:clocks[0]]):

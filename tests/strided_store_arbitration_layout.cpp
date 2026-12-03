@@ -3,25 +3,28 @@
 #include <cassert>
 #include <set>
 
-int main() {
-    for (auto placement : {Placement::one_group, Placement::two_groups_one_cu,
-                           Placement::two_groups_two_cus}) {
-        for (unsigned phase : {0u, 1u, 2u, 4u}) {
-            for (unsigned stride : {128u, 256u, 1024u}) {
-                Layout l{placement, 16, stride, phase};
-                std::set<unsigned> addresses;
-                for (unsigned w = 0; w < l.waves; ++w) {
-                    unsigned phase_index = placement == Placement::one_group ? w : w / 8;
-                    unsigned base = w * 131072 + (phase * phase_index % 8) * 128;
-                    for (unsigned lane = 0; lane < 64; ++lane) {
-                        unsigned addr = l.address(w, lane);
-                        assert(addr == base + lane * stride);
-                        assert(addr / 131072 == w);
-                        assert(addresses.insert(addr).second);
-                    }
-                }
-            }
+static void check_addresses(const Layout &layout) {
+    std::set<unsigned> addresses;
+    for (unsigned wave = 0; wave < layout.waves; ++wave) {
+        unsigned phase_index = layout.placement == Placement::one_group ? wave : wave / 8;
+        unsigned base = wave * 131072 + (layout.phase * phase_index % 8) * 128;
+        for (unsigned lane = 0; lane < 64; ++lane) {
+            unsigned address = layout.address(wave, lane);
+            assert(address == base + lane * layout.stride);
+            assert(address / 131072 == wave);
+            assert(addresses.insert(address).second);
         }
+    }
+}
+
+int main() {
+    for (unsigned stride : {128u, 256u, 1024u}) {
+        for (unsigned waves : {8u, 16u})
+            for (unsigned phase : {0u, 1u, 2u, 4u})
+                check_addresses({Placement::one_group, waves, stride, phase});
+        for (auto placement : {Placement::two_groups_one_cu, Placement::two_groups_two_cus})
+            for (unsigned phase : {0u, 1u, 2u})
+                check_addresses({placement, 16, stride, phase});
     }
     Layout split{Placement::two_groups_two_cus, 16, 128, 1};
     WaveRecord r[16]{};

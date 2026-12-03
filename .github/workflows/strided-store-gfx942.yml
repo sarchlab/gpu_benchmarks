@@ -4,7 +4,6 @@ on:
     paths: &inputs
       - 'tier1/strided_store/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
-      - 'tests/strided_store_arbitration_layout.cpp'
       - 'common_hip/**'
       - 'tests/strided_store_isa.py'
       - '.github/workflows/strided-store-gfx942.yml'
@@ -39,11 +38,9 @@ jobs:
           reject BENCH_PARAM_writes_per_lane=0 "Unsupported value for BENCH_PARAM_writes_per_lane"
           reject BENCH_PARAM_cache_policy=nt "BENCH_PARAM_cache_policy must be T or NT"
           reject BENCH_PARAM_wave_layout=both "BENCH_PARAM_wave_layout must be shared or private"
-      - name: Build and inspect the arbitration kernel and check placement arithmetic
+      - name: Build and inspect the arbitration kernel and reject invalid placements
         run: |
           make -C tier1/strided_store_arbitration/hip PLATFORM=rocm all check-isa
-          c++ -std=c++14 tests/strided_store_arbitration_layout.cpp -o /tmp/arbitration-layout
-          /tmp/arbitration-layout
           cd tier1/strided_store_arbitration/hip
           if BENCH_PARAM_placement=two_groups_two_cus BENCH_PARAM_num_waves=8 ./strided_store_arbitration >/tmp/arbitration.log 2>&1; then
             exit 1

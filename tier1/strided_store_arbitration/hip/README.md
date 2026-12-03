@@ -39,8 +39,12 @@ reads and trace writes within the benchmark dispatch.
 The two-group arms probe individual bits of the current HIP CU mask to find
 two distinct CUs on the same XCD. Both arms select the first such pair; the
 one-CU arm uses its first member. On a restricted device with only one usable
-CU, that arm can still run. The measured dispatch checks where each group
-actually ran. Missing placement support or a placement mismatch fails the run.
+CU, that arm can still run. The single-workgroup probes identify candidate
+mask bits. Only the wave records from the measured two-workgroup dispatch
+establish where its groups actually ran. A missing candidate pair or a completed
+dispatch with mismatched placement fails the sample. Scheduling and achievable
+overlap for these masks still require qualification on the target MI300X. Use
+the harness's per-process `--timeout` when collecting on a new device.
 
 The kernel record's `params.wave_records` array is indexed by global wave
 number (group-major order). Each element contains raw `hw_id`, `xcc_id`,

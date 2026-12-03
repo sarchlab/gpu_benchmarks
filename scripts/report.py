@@ -670,7 +670,8 @@ def report_tab(data, version, n_sim_ok):
         'are averaged over the trajectories of the benchmark, the suite or the page. '
         'Chart axes are logarithmic when the values span a factor of 8 or more. '
         '<span class="warn-inline">!</span> marks a benchmark whose trace contains kernels that the '
-        'hardware timing does not include; hover it for details.' % (e(version), data['freq']),
+        'hardware timing does not include; hover it for details. It is grey when those launches are excluded from the simulated cycles in every '
+        'configuration, so the comparison is already exact.' % (e(version), data['freq']),
         '<b>First-point anchored</b> (switch at the top): within each trajectory the simulation is shifted '
         'by one constant number of cycles, hardware − simulation at the first (smallest) scaling value, so '
         'the first point matches hardware exactly and every later point moves by the same amount. This '
@@ -908,6 +909,9 @@ td.err { color: var(--muted); font-size: 12px; max-width: 280px; }
   background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn); box-shadow: 0 4px 14px rgba(0,0,0,.12); }
 .warn:hover .tip, .warn:focus .tip { display: block; }
 .warn-inline { vertical-align: -3px; margin: 0 2px; }
+.warn.ok { color: var(--muted); }
+.warn.ok:focus-visible { outline-color: var(--muted); }
+.warn.ok .tip { background: var(--surface); color: var(--ink); border-color: var(--line); }
 #suite-table tr.srow td { font-weight: 500; border-top: 1px solid var(--line); }
 #suite-table tr.srow td:first-child { white-space: nowrap; }
 #suite-table tr.brow td { font-size: 13px; padding-top: 5px; padding-bottom: 5px; color: var(--muted); }
@@ -1213,12 +1217,16 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       (anc ? ' (error metrics on ' + M.n_rel + (M.dropped ? '; ' + M.dropped + ' dropped' : '') + ')' : '');
     var warn = document.getElementById('warn-' + i);
     if (c.note) {
+      var allExcl = c.note.excl === c.note.n;
       warn.hidden = false;
+      warn.classList.toggle('ok', allExcl);
       document.getElementById('tip-' + i).textContent = 'This benchmark trace contains ' + c.note.kp +
         ' (profiled) + ' + c.note.ku + ' (unprofiled) kernels, while the truth contains only ' + c.note.kp +
         ' profiled kernels' + (c.note.names.length ? ' (unprofiled: ' + c.note.names.join(', ') + ')' : '') +
         (c.note.n < c.note.of ? '; ' + c.note.n + ' of ' + c.note.of + ' configurations' : '') + '. ' +
-        (c.note.excl === c.note.n ? 'Their launches are excluded from the simulated cycles.'
+        (allExcl ? 'Their launches are excluded from the simulated cycles in every configuration, ' +
+            'so the comparison covers exactly the profiled kernels and nothing is missing or double-counted.'
+          : c.note.excl === c.note.n ? 'Their launches are excluded from the simulated cycles.'
           : c.note.excl ? 'Their launches are excluded from the simulated cycles in ' + c.note.excl + ' of ' +
             c.note.n + ' configurations; the rest have no per-launch times and still include them.'
           : 'The simulated cycles still include them (no per-launch times from the simulator).');

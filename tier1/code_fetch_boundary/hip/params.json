@@ -1,0 +1,23 @@
+{
+  "benchmark": "code_fetch_boundary",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Issue timing of two consecutive one-wave dispatches of the same 2 KiB gfx942 assembly kernel at a selected entry address offset. GPU events measure the pair; thread trace resolves instruction timing for each dispatch.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "entry_offset_bytes",
+    "type": "int",
+    "description": "Kernel entry PC modulo 4096 bytes",
+    "values": [1024, 3072, 3584]
+  },
+  "non_scaling_params": [
+    {
+      "name": "vector_add_warmup",
+      "type": "enum",
+      "description": "Run the untimed vector-add warmer before the dispatch pair.",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["ifetch_400", "ifetch_c00", "ifetch_e00"]
+}

@@ -48,8 +48,24 @@ def check(repo):
             artifact.write_text('Timestamp fixture, not a compiled executable.\n')
             os.utime(artifact, (1600000010, 1600000010))
 
-        def query(phase, changed, expected):
-            for directory, target, supported in targets:
+        # A Makefile that lists code objects in HSACOS builds them, and the
+        # blobs that embed them, as prerequisites of its executable.
+        code_objects = []
+        for directory, target, supported in targets:
+            listed = re.search(r'^HSACOS\s*:=\s*(.+)$',
+                               (tree / directory / 'Makefile').read_text(), re.M)
+            if not listed or target == 'bench_output_test':
+                continue
+            for name in listed[1].split():
+                code_object = tree / directory / name
+                blob = code_object.with_name(code_object.stem + '_blob.o')
+                for fixture, mtime in ((code_object, 1600000005), (blob, 1600000007)):
+                    fixture.touch()
+                    os.utime(fixture, (mtime, mtime))
+                code_objects.append((code_object, (directory, target, supported)))
+
+        def query(phase, changed, expected, selected=targets):
+            for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
                     command = ['make', '-q', '-C', str(tree / directory),
@@ -70,6 +86,11 @@ def check(repo):
             query('header changed', header, 1)
             os.utime(tree / header, (1600000000, 1600000000))
         query('restored', None, 0)
+        for code_object, target in code_objects:
+            code_object.unlink()
+            query('code object missing', code_object.relative_to(tree), 1, [target])
+            code_object.touch()
+            os.utime(code_object, (1600000005, 1600000005))
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)
 
 

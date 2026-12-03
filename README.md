@@ -18,7 +18,7 @@ The suite is designed to cover the widest possible diversity of GPU compute and 
 
 ## Overview
 
-This suite contains **123 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
+This suite contains **128 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
 
 ---
 
@@ -120,7 +120,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (16)
+├── tier1/                          # Microbenchmarks (18)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
@@ -138,7 +138,8 @@ gpu_benchmarks/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
-│   └── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
+│   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
+│   └── strided_store/              # ROCm only: wave64 dword stores at controlled lane strides
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -292,6 +293,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
+| `strided_store` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_store/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 
 ---
 

@@ -27,7 +27,7 @@ kernels.hsaco: kernels.S instruction_counts.h
 check-isa: kernels.hsaco
 	python3 ../../../tests/code_fetch_boundary_isa.py $< $(ROCM_LLVM)
 
-$(TARGET): $(TARGET).hip instruction_counts.h kernels.hsaco $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(TARGET).hip instruction_counts.h kernels.hsaco $(COMMON)/gfx942_fetch_host.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	ld -r -b binary -z noexecstack kernels.hsaco -o kernels_blob.o
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,kernels_blob.o -o $@
 else

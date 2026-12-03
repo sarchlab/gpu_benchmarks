@@ -10,7 +10,7 @@ BENCHMARKS := memory_bandwidth fp32_throughput fp64_throughput fp16_throughput i
 
 # ROCm-only benchmarks. Their hip/ Makefile builds nothing for PLATFORM=cuda.
 BENCHMARKS += cache_latency_vector
-BENCHMARKS += instruction_cost loop_wait code_fetch_boundary
+BENCHMARKS += instruction_cost loop_wait code_fetch_boundary code_fetch_loop
 
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)

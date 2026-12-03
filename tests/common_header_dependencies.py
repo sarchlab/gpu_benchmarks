@@ -55,8 +55,14 @@ def check(repo):
         # host objects that embed them in BLOBS. Make expands both, so how the
         # Makefile spells them does not matter. A Makefile that named them
         # otherwise would fail the 'unchanged' query below for want of fixtures.
+        # Make prints the lists while it reads the listing, so no shell sees
+        # them, and it expands only a list the Makefile itself defines (origin
+        # "file"): a value from the environment or the command line is Make
+        # text from elsewhere and is never expanded here.
         listing = tree / 'code_objects.mk'
-        listing.write_text('code-objects:\n\t@echo HSACOS $(HSACOS)\n\t@echo BLOBS $(BLOBS)\n')
+        listing.write_text(''.join(
+            '$(info {0} $(if $(filter file,$(origin {0})),$({0})))\n'.format(variable)
+            for variable in ('HSACOS', 'BLOBS')) + 'code-objects: ;\n')
         code_objects = []
         for directory, target, supported in targets:
             if target == 'bench_output_test':
@@ -68,8 +74,7 @@ def check(repo):
             if proc.returncode or len(listed) != 2:
                 raise RuntimeError('Make listing failed: ' + ' '.join(command) +
                                    '\n' + proc.stdout + proc.stderr)
-            # Make also imports HSACOS and BLOBS from the environment, so an
-            # entry may name any path. Fixtures stay in the copied directory.
+            # A Makefile may list any path. Fixtures stay in its copied directory.
             home = tree / directory
             for variable, mtime in (('HSACOS', 1600000005), ('BLOBS', 1600000007)):
                 for name in listed[variable].split():

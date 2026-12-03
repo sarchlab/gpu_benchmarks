@@ -531,11 +531,47 @@ ordinary timing-run verification remain separate qualification steps.
 all Tier 1/2 benchmark targets and their `bench_output_test` targets under
 both `PLATFORM=cuda` and `PLATFORM=rocm`. In temporary source copies, timestamp
 fixtures must stay current with unchanged inputs and become stale when each
-shared timing, warmer, or compatibility header changes. It executes `make -q`
-without running compiler recipes. Run `python3 tests/common_header_dependencies.py`;
-`--report PATH` preserves every decision and `--repo PATH` selects a checkout.
+shared timing, warmer, or compatibility header changes. A Makefile that builds
+code objects as targets of their own (`strided_access`, `strided_store`) lists
+them in `HSACOS` and the host objects that embed them in `BLOBS`. The test asks
+Make for both lists, so their spelling is free, and deleting any code object
+must also make the executable stale. It executes `make -q` without running
+compiler recipes. Run
+`python3 tests/common_header_dependencies.py`; `--report PATH` preserves every
+decision and `--repo PATH` selects a checkout.
 CI runs this host-only regression. Target compilation and GPU execution require
 separate toolchains and hardware qualification.
+
+### gfx942 strided stores
+
+`strided_store_layout.cpp` is a host-only check of
+[`store_layout.h`](../tier1/strided_store/hip/store_layout.h), the header the
+`strided_store` host uses for addresses and verification. For every declared
+stride, wave count and wave layout it checks the offsets, the 128-byte
+separation of private wave regions and the admissible final values. It then
+applies the kernel's stores on the CPU to a filled allocation and requires the
+whole-image oracle to accept the result and to reject a store that never
+landed, one left from an earlier round, one between two lanes and one between
+two private waves. The images at the five large strides, up to 504 MiB for 16
+private waves at 524288 bytes, are replayed for one loop count; the test fails
+if that largest image or the stride-1024 gap cases did not run. CI builds it
+with fatal ASan/UBSan; it needs about 650 MiB and a few seconds:
+
+```sh
+g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/strided_store_layout.cpp -o /tmp/strided-store-layout && /tmp/strided-store-layout
+```
+
+`strided_store_isa.py` disassembles the temporal and non-temporal code objects
+and requires the timed loop to be one `global_store_dword` (with `nt` only in
+the non-temporal object), the counter update, `s_waitcnt vmcnt(0)`, the value
+update and the branch back to the store, in one aligned 64-byte line, with no
+vector load anywhere in the kernel. It also lists the device targets of the
+executable's `.hip_fatbin` bundle, which holds the entry warmer compiled by
+`hipcc`, and requires exactly one, for gfx942. `make -C tier1/strided_store/hip
+PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
+image and checks that the executable rejects unsupported parameters before
+device setup. Neither check executes the kernel; that requires a gfx942 device.
 
 ### Fixed 3D convolution output
 

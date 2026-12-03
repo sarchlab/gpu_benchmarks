@@ -398,6 +398,11 @@ jobs:
           g++ -std=c++14 -Wall -Wextra -Werror tests/strided_access_layout.cpp -o /tmp/strided-access-layout
           /tmp/strided-access-layout
 
+      - name: Check gfx942 strided store layout and final-content oracle (no GPU required)
+        run: |
+          g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/strided_store_layout.cpp -o /tmp/strided-store-layout
+          /tmp/strided-store-layout
+
       - name: Check cache-latency input ranges (no GPU required)
         run: python3 tests/cache_latency_input_ranges.py --compiler g++
 

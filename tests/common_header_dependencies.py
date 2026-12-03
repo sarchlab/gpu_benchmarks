@@ -32,7 +32,9 @@ def check(repo):
             targets.append((directory, 'bench_output_test', supported))
     results = []
     with tempfile.TemporaryDirectory(prefix='gpubench-header-deps-') as tmp:
-        tree = Path(tmp)
+        # Resolved (macOS temporary directories are symlinks), so that the
+        # paths Make lists below can be confined to it.
+        tree = Path(tmp).resolve()
         # Copy only inputs needed to evaluate the real Makefiles. Artifacts
         # below are timestamp fixtures; no recipe or compiler is executed.
         for directory in ('tier1', 'tier2', 'tests', 'common_hip'):
@@ -48,25 +50,42 @@ def check(repo):
             artifact.write_text('Timestamp fixture, not a compiled executable.\n')
             os.utime(artifact, (1600000010, 1600000010))
 
-        # The strided-access executable embeds a separately built simulator code object.
-        strided_target = next((t for t in targets if t[1] == 'strided_access'), None)
+        # Some executables embed code objects that Make builds as targets of
+        # their own. By convention such a Makefile lists them in HSACOS and the
+        # host objects that embed them in BLOBS. Make expands both, so how the
+        # Makefile spells them does not matter. A Makefile that named them
+        # otherwise would fail the 'unchanged' query below for want of fixtures.
+        # Make prints the lists while it reads the listing, so no shell sees
+        # them, and it expands only a list the Makefile itself defines (origin
+        # "file"): a value from the environment or the command line is Make
+        # text from elsewhere and is never expanded here.
+        listing = tree / 'code_objects.mk'
+        listing.write_text(''.join(
+            '$(info {0} $(if $(filter file,$(origin {0})),$({0})))\n'.format(variable)
+            for variable in ('HSACOS', 'BLOBS')) + 'code-objects: ;\n')
         code_objects = []
-        if strided_target:
-            directory, target, _ = strided_target
-            suffixes = ('', '_nt', '_buffer', '_buffer_nt')
-            makefile = (tree / directory / 'Makefile').read_text()
-            if 'HSACOS' not in makefile:
-                suffixes = ('',)
-            for suffix in suffixes:
-                stem = tree / directory / (target + suffix)
-                code_object = stem.with_suffix('.hsaco')
-                code_object.touch()
-                os.utime(code_object, (1600000005, 1600000005))
-                code_objects.append(code_object)
-                if 'HSACOS' in makefile:
-                    blob = stem.with_name(stem.name + '_blob.o')
-                    blob.touch()
-                    os.utime(blob, (1600000007, 1600000007))
+        for directory, target, supported in targets:
+            if target == 'bench_output_test':
+                continue
+            command = ['make', '-s', '-C', str(tree / directory), '-f', 'Makefile',
+                       '-f', str(listing), 'PLATFORM=rocm', 'code-objects']
+            proc = subprocess.run(command, capture_output=True, text=True)
+            listed = dict(re.findall(r'^(HSACOS|BLOBS)\b(.*)$', proc.stdout, re.M))
+            if proc.returncode or len(listed) != 2:
+                raise RuntimeError('Make listing failed: ' + ' '.join(command) +
+                                   '\n' + proc.stdout + proc.stderr)
+            # A Makefile may list any path. Fixtures stay in its copied directory.
+            home = tree / directory
+            for variable, mtime in (('HSACOS', 1600000005), ('BLOBS', 1600000007)):
+                for name in listed[variable].split():
+                    fixture = (home / name).resolve()
+                    if home not in fixture.parents:
+                        raise RuntimeError('{} of {} lists {!r}, which is outside that directory'
+                                           .format(variable, directory / 'Makefile', name))
+                    fixture.touch()
+                    os.utime(fixture, (mtime, mtime))
+                    if variable == 'HSACOS':
+                        code_objects.append((fixture, (directory, target, supported)))
 
         def query(phase, changed, expected, selected=targets):
             for directory, target, supported in selected:
@@ -94,9 +113,9 @@ def check(repo):
             query('header changed', header, 1)
             os.utime(tree / header, (1600000000, 1600000000))
         query('restored', None, 0)
-        for code_object in code_objects:
+        for code_object, target in code_objects:
             code_object.unlink()
-            query('code object missing', code_object.relative_to(tree), 1, [strided_target])
+            query('code object missing', code_object.relative_to(tree), 1, [target])
             code_object.touch()
             os.utime(code_object, (1600000005, 1600000005))
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)

@@ -1,0 +1,39 @@
+name: Check gfx942 strided store
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/strided_store/hip/**'
+      - 'common_hip/**'
+      - 'tests/strided_store_isa.py'
+      - '.github/workflows/strided-store-gfx942.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+jobs:
+  verify-isa:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain
+        run: |
+          /opt/rocm/bin/hipcc --version
+          /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Build the gfx942 executable; inspect both code objects and the host's device target
+        run: make -C tier1/strided_store/hip PLATFORM=rocm all check-isa
+      - name: Reject unsupported parameters before device setup
+        run: |
+          cd tier1/strided_store/hip
+          reject() {
+            if env "$1" ./strided_store > /tmp/rejected.log 2>&1; then
+              exit 1
+            fi
+            grep -Fx "$2" /tmp/rejected.log
+          }
+          reject BENCH_PARAM_lane_stride_bytes=6 "Unsupported value for BENCH_PARAM_lane_stride_bytes"
+          reject BENCH_PARAM_num_waves=3 "Unsupported value for BENCH_PARAM_num_waves"
+          reject BENCH_PARAM_writes_per_lane=0 "Unsupported value for BENCH_PARAM_writes_per_lane"
+          reject BENCH_PARAM_cache_policy=nt "BENCH_PARAM_cache_policy must be T or NT"
+          reject BENCH_PARAM_wave_layout=both "BENCH_PARAM_wave_layout must be shared or private"

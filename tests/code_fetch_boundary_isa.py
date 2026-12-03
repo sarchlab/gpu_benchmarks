@@ -20,7 +20,7 @@ scaling = manifest["scaling_param"]
 non_scaling = {p["name"]: p for p in manifest["non_scaling_params"]}
 if (scaling["name"] != "instruction_count" or scaling["values"] != counts or
         non_scaling["entry_offset_bytes"]["values"] != offsets or
-        non_scaling["vector_add_warmup"]["values"] != ["false"] or
+        non_scaling["vector_add_warmup"]["values"] != ["false", "true"] or
         non_scaling["vector_add_warmup"]["default"] != "false" or len(non_scaling) != 2):
     sys.exit("Manifest must sweep the instruction counts for the three entry offsets")
 names = {f"ifetch_{offset:x}_n{n}" for n in counts for offset in offsets}

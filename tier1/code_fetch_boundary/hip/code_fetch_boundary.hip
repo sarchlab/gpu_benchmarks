@@ -30,8 +30,9 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const char *warmup = std::getenv("BENCH_PARAM_vector_add_warmup");
-    if (warmup && std::strcmp(warmup, "false") != 0) {
-        std::fprintf(stderr, "code_fetch_boundary requires vector_add_warmup=false\n");
+    if (!warmup) warmup = "false";
+    if (std::strcmp(warmup, "false") != 0 && std::strcmp(warmup, "true") != 0) {
+        std::fprintf(stderr, "vector_add_warmup must be true or false\n");
         return EXIT_FAILURE;
     }
     char symbol[32];
@@ -52,8 +53,9 @@ int main(int argc, char **argv)
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, symbol));
 
     char params[128];
-    std::snprintf(params, sizeof(params), "\"instruction_count\":%s,\"entry_offset_bytes\":%s,\"vector_add_warmup\":false",
-                  count, offset);
+    std::snprintf(params, sizeof(params), "\"instruction_count\":%s,\"entry_offset_bytes\":%s,\"vector_add_warmup\":%s",
+                  count, offset, warmup);
+    if (std::strcmp(warmup, "true") == 0) bench_warmer_run();
     bench_timer_t timer;
     bench_timer_create(&timer);
     bench_lap_t pair = bench_time_op(&timer, [kernel]() {

@@ -50,10 +50,11 @@
     {
       "name": "vector_add_warmup",
       "type": "enum",
-      "description": "Disabled to keep the first dispatch free of benchmark-launched warmup kernels.",
+      "description": "Enable the standard vector-add warmer before the dispatch pair. Default off to match first-execution ATT measurements.",
       "default": "false",
       "values": [
-        "false"
+        "false",
+        "true"
       ]
     }
   ],

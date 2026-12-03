@@ -18,7 +18,7 @@ Build and check the linked code object with `make PLATFORM=rocm all check-isa`. 
 BENCH_PARAM_entry_offset_bytes=3072 BENCH_PARAM_vector_add_warmup=false ./code_fetch_boundary 300
 ```
 
-The positional argument sets the instruction count; `BENCH_PARAM_instruction_count` overrides it. Defaults are 50 instructions and a 3584-byte entry offset. The event and host times in the JSON describe the **dispatch pair**. No event, synchronization, or other kernel is inserted between the launches. The vector-add warmer is disabled in this benchmark, including direct runs without environment overrides. The first dispatch is the first execution of this kernel in this process. Reuse of a particular CU or its instruction cache on the second dispatch is hardware-dependent.
+The positional argument sets the instruction count; `BENCH_PARAM_instruction_count` overrides it. Defaults are 50 instructions and a 3584-byte entry offset. The event and host times in the JSON describe the **dispatch pair**. No event, synchronization, or other kernel is inserted between the launches. The vector-add warmer defaults to off for both direct runs and the 66-point harness sweep. Set `BENCH_PARAM_vector_add_warmup=true` or use the suite-wide `--vector-add-warmup true` to warm before the pair. This measurement control applies to every point without creating another series. The first dispatch is the first execution of this kernel in this process. Reuse of a particular CU or its instruction cache on the second dispatch is hardware-dependent.
 
 Use `rocprofv3 --kernel-trace` for individual dispatch times. To collect per-wave instruction timing for dispatches 1 and 2 in separate fresh processes:
 

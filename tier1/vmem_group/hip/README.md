@@ -15,8 +15,8 @@ waits. Compare the trend within each mode when studying overlap: the two modes
 also differ in working-set size and locality.
 
 * Operations: load and store, with separate kernels for each K.
-* K: 1, 2, 4, 8, 16, 32, 64.
-* N: 64, 128, 256, 512. The full sweep has 112 configurations.
+* K: every integer from 1 through 16, then 32 and 64.
+* N: 64, 128, 256, 512. The full sweep has 288 configurations.
 * Default: seven independent executions per configuration. Set `--reps` to change this.
 
 Build from the repository root on a ROCm system:
@@ -24,7 +24,7 @@ Build from the repository root on a ROCm system:
 ```sh
 make -C tier1/vmem_group/hip PLATFORM=rocm all check-isa
 go build -o gpubench ./cmd/gpubench
-./gpubench run --platform rocm --benchmark vmem_group --db results.db
+./gpubench run --platform rocm --benchmark vmem_group --vector-add-warmup=false --db results.db
 python3 scripts/analyze_vmem_group.py results.db --session 1 --out-dir group-results --plot
 ```
 
@@ -35,17 +35,27 @@ address mode. `fits.csv` includes the four-point slope, intercept, and separate
 slopes over 64–128, 128–256 and 256–512 groups. `timings.csv` gives the min,
 median and max across repetitions for each point. Compare the three interval
 slopes against the run-to-run spread before interpreting a single slope as
-steady-state latency. Omit `--plot` for standard-library-only CSV output.
+steady-state latency. The slope includes the group wait and loop control.
+Omit `--plot` for standard-library-only CSV output.
 
 Each dispatch includes operand setup and loop control. Stores update their
 test value once per group. Loads use distinct destination VGPRs within a
 group and export the final group's K values once per lane after the loop.
 For a fixed K, setup and the readback epilogue have fixed instruction counts.
 There is no in-kernel primer. The harness's optional vector-add clock warmer
-uses separate buffers; input initialization and CPU validation occur outside
-the timed dispatch. These choices do not imply a particular initial cache state.
+uses separate buffers and is disabled by the collection command above.
+Input initialization and CPU validation occur outside the timed dispatch. These choices do not imply a particular initial cache state.
+
+The kernels precompute all 64 lane offsets before entering the loop. Each
+assembly loop encodes the register choices for one ring period, consisting
+of `64 / gcd(K,64)` groups. For example, a rotating K=3 group starting at
+set 63 uses sets 63, 0 and 1 before its single wait. Each group executes
+the same countdown and conditional branch. Static instruction footprint
+varies with K. K=15 has 64 phases, totaling 960 VMEM instructions before
+the code repeats; its compiled store loop occupies 9,212 bytes. Consider instruction-fetch behavior as well as memory
+issue and completion when interpreting differences between group widths.
 
 The executable verifies all returned load values or the entire store allocation,
 including untouched padding. Overwrites of the same dword are observable only
-through the final group that wrote it. The ISA check inspects all 14 compiled
+through the final group that wrote it. The ISA check inspects all 36 compiled
 kernel loops to verify the K instructions, operands and group waits.

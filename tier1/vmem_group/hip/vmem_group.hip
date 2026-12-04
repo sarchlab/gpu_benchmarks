@@ -38,7 +38,9 @@ static std::string parameter(const char *name, const char *fallback,
 int main()
 {
     uint32_t groups = std::stoul(parameter("num_groups", "64", {"64", "128", "256", "512"}));
-    const uint32_t k = std::stoul(parameter("ops_per_group", "1", {"1", "2", "4", "8", "16", "32", "64"}));
+    const uint32_t k = std::stoul(parameter(
+        "ops_per_group", "1", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                               "11", "12", "13", "14", "15", "16", "32", "64"}));
     const std::string operation = parameter("operation", "load", {"load", "store"});
     const std::string mode = parameter("address_mode", "repeated", {"repeated", "rotating"});
     const bool load = operation == "load";

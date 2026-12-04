@@ -1,7 +1,7 @@
 /* One wave issues K temporal dword loads or stores, drains vmcnt and repeats.
  * s9 = set pitch (0 for repeated addresses, 8192 for disjoint sets).
  * Each set is 64 lanes × 128 B; the 64-set ring occupies 2^19 bytes.
- * K divides 64, hence a group cannot cross the end of the ring. */
+ * Group phase selects address registers, even when a group straddles set 63. */
 .amdhsa_code_object_version 6
 
 .macro group_kernel op, k
@@ -16,25 +16,27 @@ vmem_\op\()_k\k:
     v_lshlrev_b32 v4, 7, v0           // lane's byte offset in first set
     s_waitcnt lgkmcnt(0)
     .set slot, 1
-    .rept \k-1
+    .rept 63
     v_add_u32 v[4+slot], s9, v[3+slot]
     .set slot, slot+1
     .endr
-    s_mul_i32 s11, s9, \k           // group step, independent of N
-    s_mov_b32 s10, 0                  // group base in ring
     .ifc \op,store
     v_mov_b32 v1, v0                  // first store value is lane ID
     .endif
 
+    // The start set returns to zero after 64 / gcd(K,64) groups. Encode
+    // each phase's address registers statically to keep all K VMEMs adjacent.
+    .set phases, 64 / (\k & -\k)
+    .set phase, 0
 .Lgroup_\op\k:
-    s_add_u32 s12, s4, s10
-    s_addc_u32 s13, s5, 0
+    .rept phases
     .set slot, 0
     .rept \k
+    .set addr, 4 + ((phase * \k + slot) % 64)
     .ifc \op,load
-    global_load_dword v[68+slot], v[4+slot], s[12:13]
+    global_load_dword v[68+slot], v[addr], s[4:5]
     .else
-    global_store_dword v[4+slot], v1, s[12:13]
+    global_store_dword v[addr], v1, s[4:5]
     .endif
     .set slot, slot+1
     .endr
@@ -42,12 +44,18 @@ vmem_\op\()_k\k:
     .ifc \op,store
     v_add_u32 v1, 64, v1              // distinct value for each drained group
     .endif
-    s_add_u32 s10, s10, s11
-    s_and_b32 s10, s10, 0x7ffff
     s_sub_u32 s8, s8, 1
     s_cmp_lg_u32 s8, 0
+    .set phase, phase+1
+    .if phase < phases
+    s_cbranch_scc1 1f
+    s_branch .Ldone_\op\k
+1:
+    .else
     s_cbranch_scc1 .Lgroup_\op\k
-
+    .endif
+    .endr
+.Ldone_\op\k:
     .ifc \op,load
     // Export every final destination once, outside the group loop.
     s_mov_b32 s10, (4*\k)
@@ -75,7 +83,7 @@ vmem_\op\()_k\k:
     .end_amdhsa_kernel
 .endm
 
-.irp k,1,2,4,8,16,32,64
+.irp k,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,32,64
     group_kernel load, \k
     group_kernel store, \k
 .endr
@@ -109,7 +117,7 @@ vmem_\op\()_k\k:
 .amdgpu_metadata
 ---
 amdhsa.version: [1, 2]
-amdhsa.kernels: [ PAIR(1), PAIR(2), PAIR(4), PAIR(8), PAIR(16), PAIR(32), PAIR(64) ]
+amdhsa.kernels: [ PAIR(1), PAIR(2), PAIR(3), PAIR(4), PAIR(5), PAIR(6), PAIR(7), PAIR(8), PAIR(9), PAIR(10), PAIR(11), PAIR(12), PAIR(13), PAIR(14), PAIR(15), PAIR(16), PAIR(32), PAIR(64) ]
 ...
 .end_amdgpu_metadata
 .section ".note.GNU-stack","",@progbits

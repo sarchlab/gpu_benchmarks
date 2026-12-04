@@ -41,8 +41,8 @@ class AnalysisTest(unittest.TestCase):
                        ("load", "store"), ("repeated", "rotating"), fit.WIDTHS,
                        fit.LENGTHS, range(1, 4))}
         points, curves = fit.fits(samples, 3)
-        self.assertEqual(len(points), 112)
-        self.assertEqual(len(curves), 28)
+        self.assertEqual(len(points), 288)
+        self.assertEqual(len(curves), 72)
         for _, _, k, slope, intercept, a, b, c in curves:
             self.assertEqual((slope, a, b, c), (k+2,)*4)
             self.assertEqual(intercept, 3010)

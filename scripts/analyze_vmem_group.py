@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 
 LENGTHS = (64, 128, 256, 512)
-WIDTHS = (1, 2, 4, 8, 16, 32, 64)
+WIDTHS = (*range(1, 17), 32, 64)
 
 
 def read_samples(db, session):
@@ -58,7 +58,7 @@ def fits(samples, repetitions):
         adjacent = [(b-a)/(m-n) for a, b, n, m in zip(medians, medians[1:], LENGTHS, LENGTHS[1:])]
         series.append((*key, slope, intercept, *adjacent))
     if len(samples) != len(points) * repetitions:
-        raise ValueError("unexpected measurement outside the 112 configured points")
+        raise ValueError("unexpected measurement outside the configured sweep")
     return points, series
 
 
@@ -79,7 +79,8 @@ def plot(directory, series):
             x, y = zip(*pairs)
             ax.plot(x, y, marker="o", label=mode)
         ax.set_xscale("log", base=2)
-        ax.set_xticks(WIDTHS, labels=WIDTHS)
+        ticks = [1, 2, 3, 4, 6, 8, 12, 16, 32, 64]
+        ax.set_xticks(ticks, labels=ticks)
         ax.set_xlabel(f"{op.capitalize()} instructions per group (K)")
         ax.set_ylabel("Fitted time (ns/group)")
         ax.legend()

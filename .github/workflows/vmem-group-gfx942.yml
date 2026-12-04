@@ -6,6 +6,7 @@ on:
       - 'common_hip/**'
       - 'tests/vmem_group_*.py'
       - 'scripts/analyze_vmem_group.py'
+      - 'docs/schema.sql'
       - '.github/workflows/vmem-group-gfx942.yml'
   push:
     branches: [main]
@@ -18,11 +19,11 @@ jobs:
     container: rocm/dev-ubuntu-24.04:10.2.0-full
     steps:
       - uses: actions/checkout@v4
-      - name: Compile host and code object and inspect the 14 group loops
+      - name: Compile host and code object and inspect the group loops
         run: make -C tier1/vmem_group/hip PLATFORM=rocm all check-isa
       - name: Reject an invalid group length before any GPU work
         run: |
-          if BENCH_PARAM_ops_per_group=3 tier1/vmem_group/hip/vmem_group >/tmp/rejected 2>&1; then
+          if BENCH_PARAM_ops_per_group=17 tier1/vmem_group/hip/vmem_group >/tmp/rejected 2>&1; then
             exit 1
           fi
           grep -Fx 'Unsupported value for BENCH_PARAM_ops_per_group' /tmp/rejected

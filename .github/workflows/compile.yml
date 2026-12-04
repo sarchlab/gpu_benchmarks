@@ -403,6 +403,11 @@ jobs:
           g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/strided_store_layout.cpp -o /tmp/strided-store-layout
           /tmp/strided-store-layout
 
+      - name: Check gfx942 store arbitration layout, placement and overlap (no GPU required)
+        run: |
+          g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/strided_store_arbitration_layout.cpp -o /tmp/strided-store-arbitration-layout
+          /tmp/strided-store-arbitration-layout
+
       - name: Check cache-latency input ranges (no GPU required)
         run: python3 tests/cache_latency_input_ranges.py --compiler g++
 

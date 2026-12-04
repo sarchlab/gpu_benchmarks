@@ -1,0 +1,97 @@
+{
+  "benchmark": "strided_store_arbitration",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure how phasing private wave64 store addresses and placing two workgroups on one or two CUs of a gfx942 XCD affect kernel time.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "writes_per_lane",
+    "description": "Number of stores per lane in the timed loop.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      64,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "placement",
+      "description": "Workgroup count and physical CU placement.",
+      "type": "enum",
+      "default": "one_group",
+      "values": [
+        "one_group",
+        "two_groups_one_cu",
+        "two_groups_two_cus"
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Total waves in the dispatch; two-workgroup cases use eight waves per group.",
+      "type": "int",
+      "default": 8,
+      "values": [
+        8,
+        16
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Byte distance between lane dwords in a wave.",
+      "type": "int",
+      "default": 128,
+      "values": [
+        128,
+        256,
+        1024
+      ]
+    },
+    {
+      "name": "phase_lines",
+      "description": "128-byte lines of shift per successive wave (one group) or between group bases (two groups).",
+      "type": "int",
+      "default": 0,
+      "values": [
+        0,
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "When true, run the untimed vector-add warmer before each timed operation to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "strided_store_arbitration"
+  ],
+  "exclude_non_scaling": [
+    {
+      "placement": "two_groups_one_cu",
+      "num_waves": 8
+    },
+    {
+      "placement": "two_groups_one_cu",
+      "phase_lines": 4
+    },
+    {
+      "placement": "two_groups_two_cus",
+      "num_waves": 8
+    },
+    {
+      "placement": "two_groups_two_cus",
+      "phase_lines": 4
+    }
+  ]
+}

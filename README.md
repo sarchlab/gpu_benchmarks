@@ -18,7 +18,7 @@ The suite is designed to cover the widest possible diversity of GPU compute and 
 
 ## Overview
 
-This suite contains **129 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
+This suite contains **130 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
 
 ---
 
@@ -120,7 +120,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (19)
+├── tier1/                          # Microbenchmarks (20)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
@@ -140,7 +140,8 @@ gpu_benchmarks/
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
 │   ├── strided_access/       # ROCm only: wave64 dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
-│   └── strided_store/              # ROCm only: wave64 dword stores at controlled lane strides
+│   ├── strided_store/              # ROCm only: wave64 dword stores at controlled lane strides
+│   └── strided_store_arbitration/  # gfx942 store address phase and CU placement
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -296,6 +297,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
 | `strided_access` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_access/hip/README.md) across wave counts and lane strides on AMD ROCm |
 | `strided_store` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_store/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
+| `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
 
 ---
 

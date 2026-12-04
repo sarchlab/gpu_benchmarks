@@ -3,6 +3,7 @@ on:
   pull_request:
     paths: &inputs
       - 'tier1/strided_store/hip/**'
+      - 'tier1/strided_store_arbitration/hip/**'
       - 'common_hip/**'
       - 'tests/strided_store_isa.py'
       - '.github/workflows/strided-store-gfx942.yml'
@@ -37,3 +38,11 @@ jobs:
           reject BENCH_PARAM_writes_per_lane=0 "Unsupported value for BENCH_PARAM_writes_per_lane"
           reject BENCH_PARAM_cache_policy=nt "BENCH_PARAM_cache_policy must be T or NT"
           reject BENCH_PARAM_wave_layout=both "BENCH_PARAM_wave_layout must be shared or private"
+      - name: Build and inspect the arbitration kernel and reject invalid placements
+        run: |
+          make -C tier1/strided_store_arbitration/hip PLATFORM=rocm all check-isa
+          cd tier1/strided_store_arbitration/hip
+          if BENCH_PARAM_placement=two_groups_two_cus BENCH_PARAM_num_waves=8 ./strided_store_arbitration >/tmp/arbitration.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "Two-workgroup placement requires 16 waves and phase_lines 0, 1 or 2" /tmp/arbitration.log

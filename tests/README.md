@@ -532,7 +532,8 @@ all Tier 1/2 benchmark targets and their `bench_output_test` targets under
 both `PLATFORM=cuda` and `PLATFORM=rocm`. In temporary source copies, timestamp
 fixtures must stay current with unchanged inputs and become stale when each
 shared timing, warmer, or compatibility header changes. A Makefile that builds
-code objects as targets of their own (`strided_access`, `strided_store`) lists
+code objects as targets of their own (`strided_access`, `strided_store`,
+`strided_store_arbitration`) lists
 them in `HSACOS` and the host objects that embed them in `BLOBS`. The test asks
 Make for both lists, so their spelling is free, and deleting any code object
 must also make the executable stale. It executes `make -q` without running
@@ -572,6 +573,14 @@ executable's `.hip_fatbin` bundle, which holds the entry warmer compiled by
 PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
 image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.
+
+For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
+the addresses and their disjointness in all 42 phase/placement series, physical
+CU and XCD comparisons, and the intersection of all timed wave intervals. The
+host CI runs it with the same sanitizer flags. The benchmark's `make check-isa`
+selects `strided_store_isa.py --arbitration` and checks that the temporal store
+loop directly follows a clock read and its wait, a second clock read directly
+follows the loop, and physical-ID reads and trace writes remain outside it.
 
 ### Fixed 3D convolution output
 

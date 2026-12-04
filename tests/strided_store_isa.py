@@ -3,6 +3,7 @@
 device code hipcc compiled into the executable (the entry warmer) is gfx942's.
 
 Usage: strided_store_isa.py LLVM_BIN_DIR TEMPORAL.hsaco NON_TEMPORAL.hsaco EXECUTABLE
+       strided_store_isa.py --arbitration LLVM_BIN_DIR TEMPORAL.hsaco EXECUTABLE
 """
 from pathlib import Path
 import re
@@ -18,10 +19,10 @@ LOOP = (r"global_store_dword (v\d+), (v\d+), s\[\d+:\d+\]{policy}\n"
         r"s_cbranch_scc1 \S+")
 
 
-def check(listing, non_temporal):
-    symbol = re.search(r"^([0-9a-fA-F]+) <strided_store>:$", listing, re.M)
+def check(listing, non_temporal, name="strided_store"):
+    symbol = re.search(rf"^([0-9a-fA-F]+) <{name}>:$", listing, re.M)
     if not symbol:
-        raise ValueError("missing strided_store")
+        raise ValueError(f"missing {name}")
     body = listing[symbol.end():].split("s_endpgm", 1)[0]
     # (mnemonic and operands, address, encoded words, branch-target annotation)
     insts = re.findall(r"^\s*(\w[^\n/]*?)\s+// ([0-9a-fA-F]+): ([0-9A-Fa-f ]+?)(?: (<[^>\n]+>))?$",
@@ -31,6 +32,18 @@ def check(listing, non_temporal):
         raise ValueError(f"vector load in the kernel\n{body}")
     stores = [i for i, op in enumerate(ops) if re.match(r"(global|flat|buffer|scratch)_store", op)]
     branches = [i for i, op in enumerate(ops) if op.startswith("s_cbranch")]
+    if name == "strided_store_arbitration":
+        clocks = [i for i, op in enumerate(ops) if op.startswith("s_memrealtime ")]
+        if (len(clocks) != 2 or len(stores) != 3 or len(branches) != 1 or
+                stores[0] != clocks[0] + 2 or ops[clocks[0] + 1] != "s_waitcnt lgkmcnt(0)" or
+                clocks[1] != branches[0] + 1 or not clocks[1] < stores[1] < stores[2]):
+            raise ValueError(f"expected two clocks bracketing only the store loop\n{body}")
+        for hwreg in ("HW_REG_HW_ID", "HW_REG_XCC_ID"):
+            if not any(hwreg in op for op in ops[:clocks[0]]):
+                raise ValueError(f"missing physical topology register {hwreg}")
+        if not ops[stores[1]].startswith("global_store_dwordx4 ") or not ops[stores[2]].startswith("global_store_dwordx2 "):
+            raise ValueError("missing clock or topology record store")
+        stores = stores[:1]
     if len(stores) != 1 or len(branches) != 1:
         raise ValueError(f"expected one vector store and one branch\n{body}")
     first, last = stores[0], branches[0]
@@ -40,7 +53,7 @@ def check(listing, non_temporal):
     # The branch returns to the store, and the loop occupies one 64-byte line.
     start = int(insts[first][1], 16)
     end = int(insts[last][1], 16) + 4 * len(insts[last][2].split())
-    target = f"<strided_store+{start - int(symbol[1], 16):#x}>"
+    target = f"<{name}+{start - int(symbol[1], 16):#x}>"
     if insts[last][3] != target:
         raise ValueError(f"branch target {insts[last][3]}, expected {target}")
     if start % 64 or end - start > 64:
@@ -65,9 +78,12 @@ def check_offload_targets(llvm, executable):
 if __name__ == "__main__":
     if len(sys.argv) != 5:
         sys.exit(__doc__)
-    llvm = Path(sys.argv[1])
-    for path, non_temporal in zip(sys.argv[2:4], (False, True)):
+    arbitration = sys.argv[1] == "--arbitration"
+    llvm = Path(sys.argv[2] if arbitration else sys.argv[1])
+    objects = [(sys.argv[3], False)] if arbitration else zip(sys.argv[2:4], (False, True))
+    name = "strided_store_arbitration" if arbitration else "strided_store"
+    for path, non_temporal in objects:
         print(f"{path}:")
-        check(subprocess.check_output([llvm / "llvm-objdump", "-d", path], text=True), non_temporal)
+        check(subprocess.check_output([llvm / "llvm-objdump", "-d", path], text=True), non_temporal, name)
     print(f"{sys.argv[4]}:")
     check_offload_targets(llvm, sys.argv[4])

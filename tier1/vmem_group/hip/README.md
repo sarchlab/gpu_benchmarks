@@ -31,8 +31,9 @@ its 8192-byte region, including the last region of the ring.
 The kernels precompute uniform instruction offsets once. Each group adds the
 group offset to the base pointer, issues K adjacent VMEM instructions and waits
 once. Load destinations use distinct VGPRs. Stores write the value `g+1` from
-every lane. The disassembly test checks all 36 group loops, their address
-operands, the ring update, and the branch and wait placement.
+every lane. All 36 group loops start on 64-byte boundaries. The disassembly test checks
+the alignment, address operands, ring update, countdown, back edge and wait
+placement.
 
 ## Collection
 
@@ -54,11 +55,15 @@ time. Collect hardware counters in separate passes to establish observed cache
 hit rates. Allocation size and address reuse alone cannot identify the cache
 that served an access.
 
-Loads export the final group's K results per lane after the measured loop.
-Stores update their test value once per group. CPU verification checks the load
-outputs or compares every store-buffer dword, including untouched padding.
-Repeated stores to one address can be observed only through the last group to
-write it. H2D setup and CPU verification are outside the timed dispatch.
+Loads export the final group's K results per lane after the loop. The CPU
+therefore verifies the contents of that group only. The readback alone cannot
+tell how many groups executed. The disassembly test verifies that the loop
+initializes its count from N, decrements it once per group and repeats until
+zero. Stores update their test value once per group. The CPU compares every
+store-buffer dword, including untouched padding, with the final expected
+contents. Repeated stores to one address can be observed only through the last
+group to write it. H2D setup and CPU verification are outside the timed
+dispatch.
 
 ## Analysis
 
@@ -66,7 +71,11 @@ For each operation, group stride, instruction stride and K, the script takes
 the median kernel time at each N and fits `time_ns = intercept_ns + N *
 ns_per_group`. The slope includes issuing K instructions, waiting for them and
 controlling the loop. Setup and the load export epilogue have fixed instruction
-counts at a fixed K.
+counts at a fixed K. The slope estimates average additional group cost over
+the measured range, N=64–512. With an 8192-byte group stride the first 64
+groups complete one lap of the address sequence. Their cost may differ from
+later laps that revisit those addresses. A one-time first-lap cost shared by
+all four lengths contributes to the intercept.
 
 `timings.csv` records the minimum, median and maximum across repetitions.
 `fits.csv` contains 360 fits, with the intercept, the four-point slope and

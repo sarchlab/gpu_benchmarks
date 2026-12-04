@@ -25,6 +25,7 @@ vmem_\op\()_k\k:
     .set slot, slot+1
     .endr
 
+    .p2alignl 6, 0xbf800000            // align group entry, pad with s_nop 0
 .Lgroup_\op\k:
     s_add_u32 s12, s4, s10
     s_addc_u32 s13, s5, 0

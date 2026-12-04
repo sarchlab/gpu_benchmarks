@@ -37,7 +37,13 @@ def check(listing, op, k):
     setup.append("s_waitcnt lgkmcnt(0)")
     setup.extend(f"v_add_u32_e32 v{4 + j}, s9, v{3 + j}" for j in range(1, k))
     index = expect(0, setup)
+    # Padding executes on entry only. The loop back edge must land on the
+    # first real instruction, at the next 64-byte boundary.
+    padding_bytes = -int(records[index][1], 16) % 64
+    index = expect(index, ["s_nop 0"] * (padding_bytes // 4))
     first = index
+    if int(records[first][1], 16) % 64:
+        raise ValueError(f"{name}: group loop entry is not 64-byte aligned")
     index = expect(index, ["s_add_u32 s12, s4, s10", "s_addc_u32 s13, s5, 0"])
     for slot in range(k):
         mem = (f"global_load_dword v{68 + slot}, v{4 + slot}, s[12:13]" if op == "load" else

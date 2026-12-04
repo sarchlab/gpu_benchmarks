@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 from statistics import median
 
+OPERATIONS = ("load", "store")
 LENGTHS = (64, 128, 256, 512)
 WIDTHS = (*range(1, 17), 32, 64)
 INSTRUCTION_STRIDES = (0, 4, 8, 16, 128)
@@ -42,7 +43,7 @@ def read_samples(db, session):
 
 def fits(samples, repetitions):
     points, series = [], []
-    for key in itertools.product(("load", "store"), GROUP_STRIDES, INSTRUCTION_STRIDES, WIDTHS):
+    for key in itertools.product(OPERATIONS, GROUP_STRIDES, INSTRUCTION_STRIDES, WIDTHS):
         medians = []
         for n in LENGTHS:
             times = []
@@ -73,7 +74,7 @@ def write_csv(path, header, rows):
 
 def plot(directory, series):
     import matplotlib.pyplot as plt
-    for op, group_stride in itertools.product(("load", "store"), GROUP_STRIDES):
+    for op, group_stride in itertools.product(OPERATIONS, GROUP_STRIDES):
         fig, ax = plt.subplots()
         for stride in INSTRUCTION_STRIDES:
             pairs = [(width, ns) for operation, group, inner, width, ns, *_ in series

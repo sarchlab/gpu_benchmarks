@@ -14,6 +14,20 @@ spec.loader.exec_module(fit)
 
 
 class AnalysisTest(unittest.TestCase):
+    def test_fit_axes_and_kernel_names_match_runner_manifest(self):
+        root = Path(__file__).resolve().parents[1]
+        manifest = json.loads((root / "tier1/vmem_group/hip/params.json").read_text())
+        self.assertEqual(manifest["scaling_param"]["name"], "num_groups")
+        self.assertEqual(manifest["scaling_param"]["values"], list(fit.LENGTHS))
+        axes = {p["name"]: p["values"] for p in manifest["non_scaling_params"]
+                if p["name"] != "vector_add_warmup"}
+        self.assertEqual(axes, {"operation": list(fit.OPERATIONS),
+                                "ops_per_group": list(fit.WIDTHS),
+                                "instruction_stride_bytes": list(fit.INSTRUCTION_STRIDES),
+                                "group_stride_bytes": list(fit.GROUP_STRIDES)})
+        self.assertCountEqual(manifest["kernels"], [f"vmem_{op}_k{k}"
+                              for op in fit.OPERATIONS for k in fit.WIDTHS])
+
     def test_database_sample_units_and_rejections(self):
         root = Path(__file__).resolve().parents[1]
         with sqlite3.connect(":memory:") as db:

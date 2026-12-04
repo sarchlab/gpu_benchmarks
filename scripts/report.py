@@ -15,7 +15,7 @@ scripts/logs_simulation/<stamp>.db snapshot (not a demo one).
 Output: scripts/logs_report/report_<stamp>.html (printed at the end).
 
 Ground truth: the page holds one full report per hardware profiler (gpubench
-run --profilers): ncu, nsys and event, selected with the switch at the top.
+run --profilers): nsys (default), ncu and event, selected with the switch at the top.
 Only runs with a profiler are used; legacy runs (runs.profiler NULL, collected
 without --profilers) are ignored. ncu hardware cycles = median over
 repetitions of runs.total_cycles (gpc__cycles_elapsed.max summed over the
@@ -56,7 +56,7 @@ DEFAULT_INDEX = os.path.join(tc.DEFAULT_TRACE_ROOT, 'index.db')
 SIM_LOGS = os.path.join(REPO, 'scripts', 'logs_simulation')
 OUT_DIR = os.path.join(REPO, 'scripts', 'logs_report')
 e = html.escape
-GT_ORDER = ('ncu', 'nsys', 'event')     # switch order; the first one with data is shown first
+GT_ORDER = ('nsys', 'ncu', 'event')     # switch order; the first one with data is shown first
 GT_LABEL = {'ncu': 'ncu', 'nsys': 'nsys', 'event': 'event'}
 GT_DESC = {
     'ncu': 'Nsight Compute: gpc__cycles_elapsed.max of the timed kernels (cycles measured directly)',
@@ -489,6 +489,9 @@ METRICS = [('msym', 'MeanSE', 'Mean Symmetric Error', -1), ('medsym', 'MedSE', '
            ('mean', 'MRE', 'Mean Relative Error', 0), ('mae', 'MARE', 'Mean Absolute Relative Error', -1),
            ('pcc', 'PCC', 'Pearson Correlation Coefficient', 1),
            ('malge', 'MALGE', 'Mean Absolute Log-Growth Error', -1)]
+# value range of each metric, shown on its tile
+METRIC_RANGE = {'msym': '[0, +∞)', 'medsym': '[0, +∞)', 'maxsym': '[0, +∞)', 'le50': '[0%, 100%]',
+                'mean': '[−100%, +∞)', 'mae': '[0, +∞)', 'pcc': '[−1, 1]', 'malge': '[0, +∞)'}
 TRAJ_KEYS = ('pcc', 'malge')          # per trajectory; every other metric is per configuration
 MODES = ('raw', 'anc')  # raw simulation / first-point anchored (additive offset per trajectory)
 PCC_MIN_POINTS = 3      # Pearson of 2 points is always +-1
@@ -671,6 +674,15 @@ def metric_head(sh, better):
     return sh
 
 
+def better_mark(better):
+    """Which way is better, for the metric tiles."""
+    if better > 0:
+        return '<span class="better up" title="higher is better">(↑)</span>'
+    if better < 0:
+        return '<span class="better down" title="lower is better">(↓)</span>'
+    return '<span class="better zero" title="closer to 0 is better">(close to 0)</span>'
+
+
 def anc_used_note(n_rel, n_total, dropped):
     s = 'error metrics on %s of %s configurations (first of each trajectory excluded' % (num(n_rel), num(n_total))
     if dropped:
@@ -700,7 +712,7 @@ def report_tab(data, version, n_sim_ok, prof='event'):
          ('Clock for cycles', '%.0f MHz' % data['freq'], '%s time × simulated H100 core clock' % GT_LABEL[prof])),
     ]
     tiles2 = []
-    for k, sh, full, _ in METRICS:
+    for k, sh, full, better in METRICS:
         vals, subs = [], []
         for mode in MODES:
             o = data['overall'][mode]
@@ -711,7 +723,8 @@ def report_tab(data, version, n_sim_ok, prof='event'):
                 subs.append('%s of %s configurations' % (num(o['n_le50']), num(o['n_rel'])))
             else:
                 subs.append('over %s configurations' % num(o['n_rel']))
-        tiles2.append(('%s (%s)' % (full, sh), dual(*vals), dual(*subs)))
+        tiles2.append(('%s (%s)' % (full, sh), dual(*vals), dual(*subs), better_mark(better),
+                       '<span class="rng" title="value range">%s</span>' % METRIC_RANGE[k]))
     notes = [
         'Each point is one configuration. <span class="key sim">Simulation</span> = MGPUSim simulated '
         'cycles (<code>%s</code>); <span class="key hw">hardware</span> = %s. '
@@ -884,9 +897,18 @@ def report_tab(data, version, n_sim_ok, prof='event'):
 
 # ── html helpers ─────────────────────────────────────────────────────────
 def tiles_html(tiles, extra=''):
-    return '<div class="tiles %s">%s</div>' % (extra, ''.join(
-        '<div class="tile"><span class="k">%s</span><span class="v">%s</span><span class="s">%s</span></div>'
-        % (k, v, s) for k, v, s in tiles))
+    """Tiles of (title, value, subtitle[, right of the title[, right of the subtitle]])."""
+    out = []
+    for t in tiles:
+        k, v, s, kr, sr = (tuple(t) + ('', ''))[:5]
+        kc, sc = ('k', 's')
+        if kr:
+            k, kc = '<span class="kl">%s</span>%s' % (k, kr), 'k split'
+        if sr:
+            s, sc = '<span class="sl">%s</span>%s' % (s, sr), 's split'
+        out.append('<div class="tile"><span class="%s">%s</span><span class="v">%s</span>'
+                   '<span class="%s">%s</span></div>' % (kc, k, v, sc, s))
+    return '<div class="tiles %s">%s</div>' % (extra, ''.join(out))
 
 
 def tier_filter(tid, n):
@@ -936,7 +958,7 @@ PAGE = """<!DOCTYPE html>
 .bench h3 { color: var(--bench); }
 #panel-trace #t td b { color: var(--bench); }
 .tabs { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-.tabs nav { max-width: 1240px; margin: 0 auto; padding: 10px 20px 0; display: flex; gap: 4px; flex-wrap: wrap; align-items: end; }
+.tabs nav { max-width: 1480px; margin: 0 auto; padding: 10px 20px 0; display: flex; gap: 4px; flex-wrap: wrap; align-items: end; }
 .tabs a { color: var(--muted); text-decoration: none; padding: 8px 14px 10px; border-bottom: 2px solid transparent; font-weight: 500; }
 .tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
 .tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1002,6 +1024,12 @@ button.link:focus-visible { outline: 2px solid var(--bench); outline-offset: 2px
 .notes b { color: var(--ink); font-weight: 600; }
 .metrics { display: flex; gap: 8px; flex-wrap: wrap; }
 .tiles.metric-tiles { margin-top: -14px; }
+#panel-report .tiles.metric-tiles .tile { grid-template-rows: auto 1fr auto; }
+.tile .split { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.tile .s.split { align-items: flex-end; }
+.tile .k .better { font-size: 12px; white-space: nowrap; }
+.better.zero { color: var(--muted); }
+.tile .s .rng { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #panel-report .tiles.metric-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) { #panel-report .tiles.metric-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .gcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px; }
@@ -1041,6 +1069,10 @@ body:not(.anchored) .ma, body.anchored .mr { display: none !important; }
 /* one view per ground truth; the switch picks which is shown */
 body[data-gt="ncu"] .gtv:not([data-gt="ncu"]), body[data-gt="nsys"] .gtv:not([data-gt="nsys"]),
 body[data-gt="event"] .gtv:not([data-gt="event"]) { display: none !important; }
+/* a view wraps the sections of a tab: keep main's spacing between them */
+.gtv { display: grid; gap: 28px; min-width: 0; }
+/* 16:9 screens: a wider page */
+main.panel { max-width: 1480px; }
 .modebox { display: grid; gap: 6px; justify-items: end; max-width: 380px; }
 .modesw { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
 .modesw button { font: inherit; font-size: 13px; font-weight: 500; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }

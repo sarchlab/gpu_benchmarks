@@ -120,7 +120,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (20)
+├── tier1/                          # Microbenchmarks (21)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
@@ -141,7 +141,8 @@ gpu_benchmarks/
 │   ├── strided_access/       # ROCm only: wave64 dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
 │   ├── strided_store/              # ROCm only: wave64 dword stores at controlled lane strides
-│   └── strided_store_arbitration/  # gfx942 store address phase and CU placement
+│   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
+│   └── vmem_group/                 # One-wave gfx942 read and write group timing
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -298,6 +299,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `strided_access` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_access/hip/README.md) across wave counts and lane strides on AMD ROCm |
 | `strided_store` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_store/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
+| `vmem_group` | ns/group | [One-wave gfx942 load/store group timing](tier1/vmem_group/hip/README.md) versus the number of instructions between waits |
 
 ---
 

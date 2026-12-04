@@ -1,0 +1,83 @@
+{
+  "benchmark": "vmem_group",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Time groups of K temporal global dword operations, each followed by vmcnt(0), in one gfx942 wave64.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "num_groups",
+    "description": "Number of complete issue-and-wait groups.",
+    "type": "int",
+    "values": [
+      64,
+      128,
+      256,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Timed vector memory instruction.",
+      "type": "enum",
+      "default": "load",
+      "values": [
+        "load",
+        "store"
+      ]
+    },
+    {
+      "name": "address_mode",
+      "description": "Repeat one set of 64 lines, or rotate through 64 disjoint sets.",
+      "type": "enum",
+      "default": "repeated",
+      "values": [
+        "repeated",
+        "rotating"
+      ]
+    },
+    {
+      "name": "ops_per_group",
+      "description": "Independent dword instructions issued before each wait.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "When true, run the untimed vector-add warmer before each timed operation to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "vmem_load_k1",
+    "vmem_load_k2",
+    "vmem_load_k4",
+    "vmem_load_k8",
+    "vmem_load_k16",
+    "vmem_load_k32",
+    "vmem_load_k64",
+    "vmem_store_k1",
+    "vmem_store_k2",
+    "vmem_store_k4",
+    "vmem_store_k8",
+    "vmem_store_k16",
+    "vmem_store_k32",
+    "vmem_store_k64"
+  ]
+}

@@ -543,6 +543,19 @@ decision and `--repo PATH` selects a checkout.
 CI runs this host-only regression. Target compilation and GPU execution require
 separate toolchains and hardware qualification.
 
+### gfx942 grouped vector memory instructions
+
+`make -C tier1/vmem_group/hip PLATFORM=rocm all check-isa` invokes
+`tests/vmem_group_isa.py` on the linked code object. It verifies each
+group's 64-byte-aligned entry, the padding NOPs, exactly K wave-uniform
+loads or stores, the group wait, and the loop back edge. This check requires
+the ROCm compiler and disassembler.
+
+`python3 tests/vmem_group_analysis.py` compares the fitting axes and kernel
+names with the runner manifest and checks SQLite sample units, rejection of
+unexpected results, and slopes from four group counts. It uses the standard
+Python library and runs without a GPU.
+
 ### gfx942 strided stores
 
 `strided_store_layout.cpp` is a host-only check of

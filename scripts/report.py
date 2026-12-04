@@ -1101,6 +1101,19 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 .chart svg .lhw { stroke: var(--hw); fill: none; stroke-width: 2; }
 .chart svg .psim { fill: var(--sim); }
 .chart svg .phw { fill: var(--hw); }
+.chart svg circle[data-k] { cursor: default; }
+.chart svg circle[data-k]:hover, .chart svg circle[data-k]:focus { stroke: var(--ink); stroke-width: 1.5; outline: none; }
+.ptip { position: fixed; z-index: 30; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(0,0,0,.14); font-variant-numeric: tabular-nums; min-width: 220px; }
+.ptip[hidden] { display: none; }
+.ptip-h { font-weight: 600; margin-bottom: 4px; }
+.ptip-r { display: grid; grid-template-columns: 14px auto 1fr; gap: 6px; align-items: center; }
+.ptip-r i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+.ptip-r i.dash { background: repeating-linear-gradient(90deg, var(--sim) 0 4px, transparent 4px 7px); opacity: .55; }
+.ptip-r b { font-weight: 500; text-align: right; padding-left: 12px; }
+.ptip-f { color: var(--muted); font-size: 12px; }
+.ptip-r + .ptip-f { margin-top: 4px; border-top: 1px solid var(--line); padding-top: 4px; }
 .key { font-weight: 600; }
 .key.sim { color: var(--sim); }
 .key.hw { color: var(--hw); }
@@ -1287,6 +1300,40 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     return {ticks: out, lo: Math.min(lo, out[0]), hi: Math.max(hi, out[out.length - 1])};
   }
   function fmtS(v) { return v < 0 ? '−' + fmtC(-v) : fmtC(v); }
+  function fmtN(v) { return (v < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('en-US'); }
+  // one floating tooltip for every chart point: a small legend with the values of that configuration
+  var TIP = null;
+  function tipBox() {
+    if (!TIP) { TIP = document.createElement('div'); TIP.className = 'ptip'; TIP.hidden = true; document.body.appendChild(TIP); }
+    return TIP;
+  }
+  function placeTip(x, y) {
+    var t = tipBox(), w = t.offsetWidth, h = t.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    var left = x + 14, top = y + 14;
+    if (left + w > vw - 8) left = x - w - 14;
+    if (top + h > vh - 8) top = y - h - 14;
+    t.style.left = Math.max(8, left) + 'px'; t.style.top = Math.max(8, top) + 'px';
+  }
+  function bindTip(svg, rowsOf) {
+    var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+    var open = function (c, x, y) {
+      var d = rowsOf(+c.getAttribute('data-k')), t = tipBox();
+      t.innerHTML = '<div class="ptip-h">' + esc(d.head) + '</div>' + d.rows.map(function (r) {
+        return '<div class="ptip-r"><i' + (r[1] ? ' class="' + r[1] + '"' : ' style="background:' + r[0] + '"') +
+          '></i><span>' + esc(r[2]) + '</span><b>' + esc(r[3]) + '</b></div>';
+      }).join('') + d.foot.map(function (f) { return '<div class="ptip-f">' + esc(f) + '</div>'; }).join('');
+      t.hidden = false; placeTip(x, y);
+    };
+    var close = function () { tipBox().hidden = true; };
+    svg.addEventListener('mouseover', function (ev) { var c = ev.target.closest('circle[data-k]'); if (c) open(c, ev.clientX, ev.clientY); });
+    svg.addEventListener('mousemove', function (ev) { if (ev.target.closest('circle[data-k]')) placeTip(ev.clientX, ev.clientY); });
+    svg.addEventListener('mouseout', function (ev) { if (ev.target.closest('circle[data-k]')) close(); });
+    svg.addEventListener('focusin', function (ev) {
+      var c = ev.target.closest('circle[data-k]'); if (!c) return;
+      var r = c.getBoundingClientRect(); open(c, r.right, r.bottom);
+    });
+    svg.addEventListener('focusout', close);
+  }
   var MODE = 'anc';
   function draw(i) {
     var b = B[i], sel = $id('combo-' + i);
@@ -1362,18 +1409,26 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     }
     if (anc) line(P.map(function (p) { return p[2]; }), 'lraw');
     line(P.map(function (p) { return p[3]; }), 'lhw'); line(S, 'lsim');
+    // every point of a configuration opens the same tooltip: all of its values, in legend order
+    var tipRows = function (k) {
+      var p = P[k], rows = [];
+      rows.push(['var(--sim)', '', anc ? 'simulation (anchored)' : 'simulation',
+                 S[k] > 0 || lin ? fmtN(S[k]) + ' cycles' : '≤ 0']);
+      rows.push(['var(--hw)', '', 'hardware', fmtN(p[3]) + ' cycles']);
+      if (anc) rows.push(['', 'dash', 'raw simulation', fmtN(p[2]) + ' cycles']);
+      var foot = [p[5].toPrecision(4) + ' ms on hardware (median of ' + p[6] + ')'];
+      if (anc) foot.push('shift ' + (off >= 0 ? '+' : '−') + fmtN(Math.abs(off)) + ' cycles' + (k === 0 ? ' (anchor point)' : ''));
+      if (S[k] > 0) foot.push('error ' + fmtP((S[k] - p[3]) / p[3]));
+      return {head: b.sp + ' = ' + p[1], rows: rows, foot: foot};
+    };
     P.forEach(function (p, k) {
-      var tip = b.sp + '=' + p[1] + '\\nsimulation ' + (S[k] > 0 ? fmtC(S[k]) : (lin ? fmtS(S[k]) : '≤ 0')) + ' cycles' +
-        (anc ? ' (raw ' + fmtC(p[2]) + ', shift ' + (off >= 0 ? '+' : '−') + fmtC(Math.abs(off)) + ')' : '') +
-        '\\nhardware ' + fmtC(p[3]) + ' cycles (' + p[5].toPrecision(4) + ' ms, median of ' + p[6] + ')' +
-        (S[k] > 0 ? '\\nerror ' + fmtP((S[k] - p[3]) / p[3]) : '') + (anc && k === 0 ? ' (anchor)' : '');
       [[p[3], 'phw'], [S[k], 'psim']].forEach(function (q) {
         if (!drawable(q[0])) return;
-        var g = el('circle', {cx: fx(p[0]), cy: fy(q[0]), r: 3.5, 'class': q[1]});
-        g.appendChild(el('title', {}, tip));
+        var g = el('circle', {cx: fx(p[0]), cy: fy(q[0]), r: 3.5, 'class': q[1], 'data-k': k});
         svg.appendChild(g);
       });
     });
+    bindTip(svg, tipRows);
     var box = $id('chart-' + i);
     box.innerHTML = '';
     var lg = document.createElement('div');

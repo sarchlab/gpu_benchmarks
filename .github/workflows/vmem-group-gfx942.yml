@@ -21,11 +21,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile host and code object and inspect the group loops
         run: make -C tier1/vmem_group/hip PLATFORM=rocm all check-isa
-      - name: Reject an invalid group length before any GPU work
+      - name: Reject invalid parameters before any GPU work
         run: |
-          if BENCH_PARAM_ops_per_group=17 tier1/vmem_group/hip/vmem_group >/tmp/rejected 2>&1; then
-            exit 1
-          fi
-          grep -Fx 'Unsupported value for BENCH_PARAM_ops_per_group' /tmp/rejected
+          for setting in ops_per_group=17 instruction_stride_bytes=12 group_stride_bytes=128; do
+            if env "BENCH_PARAM_${setting}" tier1/vmem_group/hip/vmem_group >/tmp/rejected 2>&1; then
+              exit 1
+            fi
+            grep -Fx "Unsupported value for BENCH_PARAM_${setting%=*}" /tmp/rejected
+          done
       - name: Check group-time fits
         run: python3 tests/vmem_group_analysis.py

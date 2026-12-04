@@ -21,7 +21,7 @@ class AnalysisTest(unittest.TestCase):
             db.execute("INSERT INTO platforms (hostname, os, gpu_model, platform_type) "
                        "VALUES ('test', 'linux', 'MI300X', 'rocm')")
             db.execute("INSERT INTO sessions (platform_id, repetitions) VALUES (1, 7)")
-            config = {"operation": "load", "address_mode": "rotating", "ops_per_group": 8}
+            config = {"operation": "load", "group_stride_bytes": 8192, "instruction_stride_bytes": 16, "ops_per_group": 8}
             db.execute("INSERT INTO runs (session_id, tier, suite, benchmark, scaling_param_name, "
                        "scaling_param_value, non_scaling_params_json, repetition) "
                        "VALUES (1, 1, 'microbench', 'vmem_group', 'num_groups', '64', ?, 1)",
@@ -30,20 +30,21 @@ class AnalysisTest(unittest.TestCase):
                        "VALUES (1, 'vmem_load_k8', 0.25)")
             samples, repetitions = fit.read_samples(db, 1)
             self.assertEqual(repetitions, 7)
-            self.assertEqual(samples, {("load", "rotating", 8, 64, 1): 250000})
+            self.assertEqual(samples, {("load", 8192, 16, 8, 64, 1): 250000})
             db.execute("UPDATE kernel_results SET kernel_name='vmem_store_k8'")
             with self.assertRaisesRegex(ValueError, "unexpected"):
                 fit.read_samples(db, 1)
 
     def test_slopes_and_repetition_spread(self):
-        samples = {(op, mode, k, n, rep): 3000 + (k+2)*n + 5*rep
-                   for op, mode, k, n, rep in itertools.product(
-                       ("load", "store"), ("repeated", "rotating"), fit.WIDTHS,
+        samples = {(op, group, inner, k, n, rep): 3000 + (k+2)*n + 5*rep
+                   for op, group, inner, k, n, rep in itertools.product(
+                       ("load", "store"), fit.GROUP_STRIDES, fit.INSTRUCTION_STRIDES,
+                       fit.WIDTHS,
                        fit.LENGTHS, range(1, 4))}
         points, curves = fit.fits(samples, 3)
-        self.assertEqual(len(points), 288)
-        self.assertEqual(len(curves), 72)
-        for _, _, k, slope, intercept, a, b, c in curves:
+        self.assertEqual(len(points), 1440)
+        self.assertEqual(len(curves), 360)
+        for _, _, _, k, slope, intercept, a, b, c in curves:
             self.assertEqual((slope, a, b, c), (k+2,)*4)
             self.assertEqual(intercept, 3010)
         self.assertEqual(points[-1][-1] - points[-1][-3], 10)

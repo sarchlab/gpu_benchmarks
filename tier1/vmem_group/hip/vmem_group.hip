@@ -12,8 +12,14 @@ extern "C" const unsigned char _binary_vmem_group_hsaco_start[];
 
 constexpr uint32_t lanes = 64;
 constexpr uint32_t words_per_line = 128 / sizeof(uint32_t);
-constexpr uint32_t words_per_set = lanes * words_per_line;
-constexpr uint32_t ring_sets = 64;
+constexpr uint32_t ring_lines = 4096;
+
+static uint32_t word_index(uint32_t group, uint32_t slot, uint32_t group_stride,
+                           uint32_t instruction_stride)
+{
+    const uint32_t ring_bytes = ring_lines * words_per_line * sizeof(uint32_t);
+    return ((group * group_stride + slot * instruction_stride) % ring_bytes) / sizeof(uint32_t);
+}
 
 [[noreturn]] static void fail(const std::string &message)
 {
@@ -42,11 +48,11 @@ int main()
         "ops_per_group", "1", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
                                "11", "12", "13", "14", "15", "16", "32", "64"}));
     const std::string operation = parameter("operation", "load", {"load", "store"});
-    const std::string mode = parameter("address_mode", "repeated", {"repeated", "rotating"});
+    uint32_t instruction_stride = std::stoul(parameter("instruction_stride_bytes", "128",
+                                                       {"0", "4", "8", "16", "128"}));
+    uint32_t group_stride = std::stoul(parameter("group_stride_bytes", "8192", {"0", "8192"}));
     const bool load = operation == "load";
-    const bool rotate = mode == "rotating";
-    const uint32_t sets = rotate ? ring_sets : 1;
-    uint32_t pitch = rotate ? 128 * lanes : 0;
+    const bool warm = parameter("vector_add_warmup", "false", {"true", "false"}) == "true";
 
     int device;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
@@ -62,7 +68,7 @@ int main()
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, _binary_vmem_group_hsaco_start));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name.c_str()));
 
-    std::vector<uint32_t> data(sets * words_per_set, UINT32_MAX);
+    std::vector<uint32_t> data(ring_lines * words_per_line, UINT32_MAX);
     std::vector<uint32_t> output(load ? k * lanes : 0);
     uint32_t *d_data = nullptr, *d_output = nullptr;
     const size_t data_bytes = data.size() * sizeof(uint32_t);
@@ -75,10 +81,10 @@ int main()
     }
     BENCH_TIMING_CHECK(hipMemcpy(d_data, data.data(), data_bytes, hipMemcpyHostToDevice));
 
-    void *args[] = {&d_data, &d_output, &groups, &pitch};
+    void *args[] = {&d_data, &d_output, &groups, &instruction_stride, &group_stride};
     bench_timer_t timer;
     bench_timer_create(&timer);
-    bench_pass_warm();
+    if (warm) bench_pass_warm();
     const bench_lap_t lap = bench_time_op(&timer, [&]() {
         BENCH_TIMING_CHECK(hipModuleLaunchKernel(kernel, 1, 1, 1, lanes, 1, 1,
                                                  0, 0, args, nullptr));
@@ -90,8 +96,7 @@ int main()
                                      hipMemcpyDeviceToHost));
         for (uint32_t lane = 0; lane < lanes; ++lane) {
             for (uint32_t j = 0; j < k; ++j) {
-                const uint32_t set = ((groups - 1) * k + j) % sets;
-                const auto want = data[set * words_per_set + lane * words_per_line];
+                const auto want = data[word_index(groups - 1, j, group_stride, instruction_stride)];
                 if (output[lane * k + j] != want) fail("Read result mismatch at lane " +
                     std::to_string(lane) + ", slot " + std::to_string(j));
             }
@@ -99,12 +104,10 @@ int main()
         BENCH_TIMING_CHECK(hipFree(d_output));
     } else {
         // Simulate the specified address sequence independently of the assembly
-        // and check all words, including untouched padding between lanes.
+        // and check all words, including untouched padding in each line.
         for (uint32_t n = 0; n < groups; ++n) {
             for (uint32_t j = 0; j < k; ++j) {
-                const uint32_t set = (n * k + j) % sets;
-                for (uint32_t lane = 0; lane < lanes; ++lane)
-                    data[set * words_per_set + lane * words_per_line] = n * lanes + lane;
+                data[word_index(n, j, group_stride, instruction_stride)] = n + 1;
             }
         }
         std::vector<uint32_t> actual(data.size());
@@ -118,8 +121,9 @@ int main()
     char params[256];
     snprintf(params, sizeof(params),
              "\"num_groups\":%u,\"ops_per_group\":%u,\"operation\":\"%s\", "
-             "\"address_mode\":\"%s\",\"num_blocks\":1,\"threads_per_block\":64",
-             groups, k, operation.c_str(), mode.c_str());
+             "\"instruction_stride_bytes\":%u,\"group_stride_bytes\":%u,"
+             "\"num_blocks\":1,\"threads_per_block\":64",
+             groups, k, operation.c_str(), instruction_stride, group_stride);
     bench_emit_iter(kernel_name.c_str(), 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

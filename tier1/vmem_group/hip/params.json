@@ -2,7 +2,7 @@
   "benchmark": "vmem_group",
   "tier": 1,
   "suite": "microbench",
-  "description": "Time groups of K temporal global dword operations, each followed by vmcnt(0), in one gfx942 wave64.",
+  "description": "Time groups of K temporal global dword operations on a single gfx942 wave64. All lanes address the same dword per instruction; strides within and between groups are independent.",
   "platforms": [
     "rocm"
   ],
@@ -26,16 +26,6 @@
       "values": [
         "load",
         "store"
-      ]
-    },
-    {
-      "name": "address_mode",
-      "description": "Repeat one set of 64 lines, or rotate through 64 disjoint sets.",
-      "type": "enum",
-      "default": "repeated",
-      "values": [
-        "repeated",
-        "rotating"
       ]
     },
     {
@@ -65,10 +55,33 @@
       ]
     },
     {
+      "name": "instruction_stride_bytes",
+      "description": "Byte distance between consecutive instructions within a group.",
+      "type": "int",
+      "default": 128,
+      "values": [
+        0,
+        4,
+        8,
+        16,
+        128
+      ]
+    },
+    {
+      "name": "group_stride_bytes",
+      "description": "Byte distance between the starts of consecutive groups in the 512 KiB ring.",
+      "type": "int",
+      "default": 8192,
+      "values": [
+        0,
+        8192
+      ]
+    },
+    {
       "name": "vector_add_warmup",
       "description": "When true, run the untimed vector-add warmer before each timed operation to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

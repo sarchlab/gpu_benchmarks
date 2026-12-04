@@ -11,6 +11,8 @@ from statistics import median
 
 LENGTHS = (64, 128, 256, 512)
 WIDTHS = (*range(1, 17), 32, 64)
+INSTRUCTION_STRIDES = (0, 4, 8, 16, 128)
+GROUP_STRIDES = (0, 8192)
 
 
 def read_samples(db, session):
@@ -27,8 +29,9 @@ def read_samples(db, session):
     samples = {}
     for config, n, rep, status, kernel, time_ms in rows:
         params = json.loads(config)
-        op, mode, width = params["operation"], params["address_mode"], int(params["ops_per_group"])
-        key = (op, mode, width, int(n), rep)
+        op, width = params["operation"], int(params["ops_per_group"])
+        key = (op, int(params["group_stride_bytes"]), int(params["instruction_stride_bytes"]),
+               width, int(n), rep)
         if status != "ok" or kernel != f"vmem_{op}_k{width}" or key in samples:
             raise ValueError(f"failed, unexpected or duplicate measurement: {key}")
         if time_ms is None or not math.isfinite(time_ms) or time_ms <= 0:
@@ -39,8 +42,7 @@ def read_samples(db, session):
 
 def fits(samples, repetitions):
     points, series = [], []
-    for op, mode, width in itertools.product(("load", "store"), ("repeated", "rotating"), WIDTHS):
-        key = (op, mode, width)
+    for key in itertools.product(("load", "store"), GROUP_STRIDES, INSTRUCTION_STRIDES, WIDTHS):
         medians = []
         for n in LENGTHS:
             times = []
@@ -71,21 +73,22 @@ def write_csv(path, header, rows):
 
 def plot(directory, series):
     import matplotlib.pyplot as plt
-    for op in ("load", "store"):
+    for op, group_stride in itertools.product(("load", "store"), GROUP_STRIDES):
         fig, ax = plt.subplots()
-        for mode in ("repeated", "rotating"):
-            pairs = [(width, ns) for operation, m, width, ns, *_ in series
-                     if (operation, m) == (op, mode)]
+        for stride in INSTRUCTION_STRIDES:
+            pairs = [(width, ns) for operation, group, inner, width, ns, *_ in series
+                     if (operation, group, inner) == (op, group_stride, stride)]
             x, y = zip(*pairs)
-            ax.plot(x, y, marker="o", label=mode)
+            ax.plot(x, y, marker="o", label=f"{stride} B")
+        ax.set_title(f"{op.capitalize()} · {group_stride:,} B between groups")
         ax.set_xscale("log", base=2)
         ticks = [1, 2, 3, 4, 6, 8, 12, 16, 32, 64]
         ax.set_xticks(ticks, labels=ticks)
         ax.set_xlabel(f"{op.capitalize()} instructions per group (K)")
         ax.set_ylabel("Fitted time (ns/group)")
-        ax.legend()
+        ax.legend(title="Instruction stride")
         fig.tight_layout()
-        fig.savefig(directory / f"{op}.svg")
+        fig.savefig(directory / f"{op}-group-stride-{group_stride}.svg")
         plt.close(fig)
 
 
@@ -94,12 +97,12 @@ def main():
     parser.add_argument("database", type=Path)
     parser.add_argument("--session", type=int, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--plot", action="store_true", help="also write load.svg and store.svg")
+    parser.add_argument("--plot", action="store_true", help="also plot each operation and group stride")
     args = parser.parse_args()
     with sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True) as db:
         points, series = fits(*read_samples(db, args.session))
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    key = ["operation", "address_mode", "ops_per_group"]
+    key = ["operation", "group_stride_bytes", "instruction_stride_bytes", "ops_per_group"]
     write_csv(args.out_dir / "timings.csv", key + ["num_groups", "repetitions",
               "min_ns", "median_ns", "max_ns"], points)
     write_csv(args.out_dir / "fits.csv", key + ["ns_per_group", "intercept_ns",

@@ -120,7 +120,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (20)
+├── tier1/                          # Microbenchmarks (21)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/

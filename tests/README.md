@@ -574,6 +574,12 @@ PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
 image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.
 
+For `global_memory_concurrency`, compile `global_memory_concurrency_layout.cpp`
+with C++14 and run it to check exact payload coverage for all 44 combinations.
+`make -C tier1/global_memory_concurrency/hip PLATFORM=rocm check-isa` inspects
+the four gfx942 objects for the expected payload instructions and status store.
+Both checks run in the gfx942 CI workflow.
+
 For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
 the addresses and their disjointness in all 42 phase/placement series, physical
 CU and XCD comparisons, and the intersection of all timed wave intervals. The

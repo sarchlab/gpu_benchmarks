@@ -52,5 +52,4 @@ jobs:
         run: |
           g++ -std=c++14 -O2 -Wall -Wextra -Werror tests/global_memory_concurrency_layout.cpp -o /tmp/global-layout
           /tmp/global-layout
-          make -C tier1/global_memory_concurrency/hip PLATFORM=rocm
-          python3 tests/global_memory_concurrency_isa.py /opt/rocm/lib/llvm/bin/llvm-objdump tier1/global_memory_concurrency/hip/*.hsaco
+          make -C tier1/global_memory_concurrency/hip PLATFORM=rocm all check-isa

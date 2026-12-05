@@ -18,7 +18,7 @@ AMDGPU_CC ?= $(ROCM_LLVM)/clang
 AMDGPU_LD ?= $(ROCM_LLVM)/ld.lld
 COMMON := ../../../common_hip
 
-.PHONY: all clean
+.PHONY: all clean check-isa
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
@@ -34,8 +34,10 @@ $(HSACOS): %.hsaco: global_memory.S
 
 $(TARGET): $(TARGET).hip layout.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
+check-isa: $(HSACOS)
+	python3 ../../../tests/global_memory_concurrency_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else
-all:
+all $(TARGET) check-isa:
 	@echo "$(TARGET) requires gfx942 ROCm"
 endif
 

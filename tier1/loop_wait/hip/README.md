@@ -237,7 +237,9 @@ and the slowest wave. The kernel-time slope alone cannot identify a late wave.
 - The time per iteration is a slope over `iterations`, which removes the
   launch, the operand setup, the padding before the loop and the final store.
 - The reference kernel is in `instruction_cost`, not here. Collect both
-  benchmarks in one session, at the same clock, with one block of 64 threads.
+  benchmarks in one session at the same clock and launch shape. The default
+  sweep uses one 64-thread block. The layout and wave-count study also pairs
+  the two benchmarks at one 1,024-thread block.
 - Layouts execute the same instructions per iteration as the reference, so a
   difference in time per iteration is not a difference in instruction count.
 - Event timer resolution and run-to-run variation must be qualified on the

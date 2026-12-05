@@ -10,7 +10,8 @@ the end of each bundle to validate every value; writes drain before completion.
 ## Parameters
 
 - `payload_bytes` scales from 64 KiB to 16 MiB, with extra points at 1,500,160 B
-  and 3,000,320 B (75,008 and 150,016 aligned CFD cells × five dwords).
+  and 3,000,320 B (75,008 and 150,016 aligned CFD cells × five dwords). It
+  continues from 24 to 128 MiB in 8 MiB increments (25 sizes in total).
 - `grid=fixed8|fixed64|fixed256` launches the named number of workgroups and
   advances each thread by the grid width. At small sizes some launched groups
   only emit their completion word. JSON records both launched and payload-active

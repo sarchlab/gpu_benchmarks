@@ -8,7 +8,9 @@
     "name": "payload_bytes",
     "description": "Size of the useful data buffer, including the two padded five-field CFD sizes.",
     "type": "int",
-    "values": [65536, 131072, 262144, 524288, 1048576, 1500160, 2097152, 3000320, 4194304, 8388608, 16777216]
+    "values": [65536, 131072, 262144, 524288, 1048576, 1500160, 2097152, 3000320, 4194304, 8388608, 16777216,
+               25165824, 33554432, 41943040, 50331648, 58720256, 67108864, 75497472, 83886080,
+               92274688, 100663296, 109051904, 117440512, 125829120, 134217728]
   },
   "non_scaling_params": [
     {"name": "grid", "description": "Fixed workgroup count or natural grid covering five field planes.", "type": "enum", "default": "fixed8", "values": ["fixed8", "fixed64", "fixed256", "cfd5"]},

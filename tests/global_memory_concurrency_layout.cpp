@@ -6,8 +6,10 @@
 
 int main()
 {
+    unsigned geometries = 0;
     for (uint32_t bytes : payload_sizes) {
         for (uint32_t fixed : {0u, 8u, 64u, 256u}) {
+            ++geometries;
             const Geometry g = geometry(bytes, fixed);
             assert(bytes % (wave_size * sizeof(uint32_t)) == 0);
             assert(g.first_limit % wave_size == 0 && g.step_words % wave_size == 0);
@@ -35,5 +37,5 @@ int main()
             }
         }
     }
-    std::cout << "44 geometries cover every payload wave exactly once\n";
+    std::cout << geometries << " geometries cover every payload wave exactly once\n";
 }

@@ -9,7 +9,9 @@ constexpr uint32_t wave_size = 64;
 constexpr uint32_t words_per_status_line = 32;
 constexpr uint32_t waves_per_group = threads_per_group / wave_size;
 constexpr uint32_t payload_sizes[] = {65536, 131072, 262144, 524288, 1048576, 1500160,
-                                      2097152, 3000320, 4194304, 8388608, 16777216};
+                                      2097152, 3000320, 4194304, 8388608, 16777216,
+                                      25165824, 33554432, 41943040, 50331648, 58720256, 67108864, 75497472, 83886080,
+                                      92274688, 100663296, 109051904, 117440512, 125829120, 134217728};
 constexpr uint32_t untouched = 0xffffffff;
 
 inline uint32_t pattern(uint32_t index) { return index ^ 0x5a5a5a5a; }

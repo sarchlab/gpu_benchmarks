@@ -197,6 +197,41 @@ the operand it replaces. GPU and CPU both round to nearest and fuse the FMAs,
 so the values match bit for bit. As in `instruction_cost`, a match does not
 prove the count for an instruction whose result saturates or never changes.
 
+## Loop-head layout and wave count
+
+To isolate the placement of the branch target, use the aligned, chained
+`instruction_cost` reference and the four `head_offset_*` layouts. The five
+loops contain the same two `v_add_u32` instructions and the same loop control.
+Launch one workgroup of 64 or 1,024 threads (1 or 16 waves). The scaling
+parameter is 64, 128, 256 or 512 iterations. These 40 diagnostic cases can
+be run separately from the default sweeps of the two benchmarks.
+
+From the repository root, build the two executables and generate the plan:
+
+```sh
+make -C tier1/instruction_cost/hip PLATFORM=rocm
+make -C tier1/loop_wait/hip PLATFORM=rocm
+python3 scripts/loop_wait_layout_plan.py > layout.jsonl
+```
+
+Each JSON line supplies the repository-relative executable, its environment
+variables, the parameters and the expected kernel symbol. For example, collect
+one counter-free trace for the aligned, single-wave case:
+
+```sh
+BENCH_PARAM_instruction=v_add_u32 BENCH_PARAM_dependency=chained \
+BENCH_PARAM_ops_per_iter=2 BENCH_PARAM_iterations=64 BENCH_PARAM_num_blocks=1 \
+BENCH_PARAM_threads_per_block=64 BENCH_PARAM_vector_add_warmup=false \
+rocprofv3 --kernel-trace -f csv -d aligned-64 -- tier1/instruction_cost/hip/instruction_cost
+```
+
+For calibration, set the MI300X GFX minimum and maximum to 1,680 MHz and check
+all eight XCDs before and after the sweep. Leave the generic GPU warmer off.
+Use seven independent traces per configuration, take the median target
+dispatch duration, and fit duration against iterations separately for each
+layout and wave count. Use separate ATT runs to inspect per-wave loop entry
+and the slowest wave. The kernel-time slope alone cannot identify a late wave.
+
 ## Interpreting the result
 
 - The time per iteration is a slope over `iterations`, which removes the

@@ -30,7 +30,7 @@ $(TARGET): $(TARGET).hip layout.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/be
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
 
 check-isa: $(HSACOS) $(TARGET)
-	python3 ../../../tests/strided_store_isa.py --arbitration $(ROCM_LLVM) $(HSACOS) $(TARGET)
+	python3 ../../../tests/strided_write_isa.py --arbitration $(ROCM_LLVM) $(HSACOS) $(TARGET)
 else
 all $(TARGET) check-isa:
 	@echo "$(TARGET): gfx942 assembly, ROCm only; nothing to build for PLATFORM=$(PLATFORM)"

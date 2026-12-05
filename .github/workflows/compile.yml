@@ -395,12 +395,12 @@ jobs:
 
       - name: Check gfx942 strided access descriptor and address layout
         run: |
-          g++ -std=c++14 -Wall -Wextra -Werror tests/strided_access_layout.cpp -o /tmp/strided-access-layout
+          g++ -std=c++14 -Wall -Wextra -Werror tests/strided_read_layout.cpp -o /tmp/strided-access-layout
           /tmp/strided-access-layout
 
       - name: Check gfx942 strided store layout and final-content oracle (no GPU required)
         run: |
-          g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/strided_store_layout.cpp -o /tmp/strided-store-layout
+          g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/strided_write_layout.cpp -o /tmp/strided-store-layout
           /tmp/strided-store-layout
 
       - name: Check gfx942 store arbitration layout, placement and overlap (no GPU required)
@@ -409,7 +409,7 @@ jobs:
           /tmp/strided-store-arbitration-layout
 
       - name: Check cache-latency input ranges (no GPU required)
-        run: python3 tests/cache_latency_input_ranges.py --compiler g++
+        run: python3 tests/pointer_chasing_scalar_input_ranges.py --compiler g++
 
       - name: Check code-fetch-latency admission, reference chain and layout checker (no GPU required)
         run: |

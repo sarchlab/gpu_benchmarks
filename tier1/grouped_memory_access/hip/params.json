@@ -1,0 +1,129 @@
+{
+  "benchmark": "grouped_memory_access",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Time groups of K temporal global dword operations on a single gfx942 wave64. All lanes address the same dword per instruction; strides within and between groups are independent.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "num_groups",
+    "description": "Number of complete issue-and-wait groups.",
+    "type": "int",
+    "values": [
+      64,
+      128,
+      256,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Timed vector memory instruction.",
+      "type": "enum",
+      "default": "load",
+      "values": [
+        "load",
+        "store"
+      ]
+    },
+    {
+      "name": "ops_per_group",
+      "description": "Independent dword instructions issued before each wait.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        32,
+        64
+      ]
+    },
+    {
+      "name": "instruction_stride_bytes",
+      "description": "Byte distance between consecutive instructions within a group.",
+      "type": "int",
+      "default": 128,
+      "values": [
+        0,
+        4,
+        8,
+        16,
+        128
+      ]
+    },
+    {
+      "name": "group_stride_bytes",
+      "description": "Byte distance between the starts of consecutive groups in the 512 KiB ring.",
+      "type": "int",
+      "default": 8192,
+      "values": [
+        0,
+        8192
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "When true, run the untimed vector-add warmer before each timed operation to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
+      "type": "enum",
+      "default": "false",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "vmem_load_k1",
+    "vmem_load_k2",
+    "vmem_load_k3",
+    "vmem_load_k4",
+    "vmem_load_k5",
+    "vmem_load_k6",
+    "vmem_load_k7",
+    "vmem_load_k8",
+    "vmem_load_k9",
+    "vmem_load_k10",
+    "vmem_load_k11",
+    "vmem_load_k12",
+    "vmem_load_k13",
+    "vmem_load_k14",
+    "vmem_load_k15",
+    "vmem_load_k16",
+    "vmem_load_k32",
+    "vmem_load_k64",
+    "vmem_store_k1",
+    "vmem_store_k2",
+    "vmem_store_k3",
+    "vmem_store_k4",
+    "vmem_store_k5",
+    "vmem_store_k6",
+    "vmem_store_k7",
+    "vmem_store_k8",
+    "vmem_store_k9",
+    "vmem_store_k10",
+    "vmem_store_k11",
+    "vmem_store_k12",
+    "vmem_store_k13",
+    "vmem_store_k14",
+    "vmem_store_k15",
+    "vmem_store_k16",
+    "vmem_store_k32",
+    "vmem_store_k64"
+  ]
+}

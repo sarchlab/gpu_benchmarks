@@ -464,7 +464,7 @@ func TestMarkTraceTimedOut(t *testing.T) {
 }
 
 func TestStridedAccessSweep(t *testing.T) {
-	data, err := os.ReadFile("../../tier1/strided_access/hip/params.json")
+	data, err := os.ReadFile("../../tier1/strided_read/hip/params.json")
 	if err != nil {
 		t.Fatal(err)
 	}

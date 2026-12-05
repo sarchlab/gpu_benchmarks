@@ -1,6 +1,6 @@
 # Vector cache latency on gfx942
 
-One gfx942 wave follows a shuffled cycle of nodes in GPU memory. Set `BENCH_PARAM_active_lanes` to `1` (default) or `64`. Every active lane starts at the same node and requests the same address at each step. Each node holds the **byte offset** of its successor from the start of the allocation. The loop uses that value directly as the offset of its next load. The node permutation uses the same seed, generator and shuffle as the [original HIP benchmark](https://github.com/sarchlab/gpu_benchmarks/blob/8355c041dec89b82876fbac3fe52a1304f3393a5/tier1/pointer_chasing_scalar/hip/pointer_chasing_scalar.hip). This variant has its own benchmark name, kernel name and results.
+One gfx942 wave follows a shuffled cycle of nodes in GPU memory. Set `BENCH_PARAM_active_lanes` to `1` (default) or `64`. Every active lane starts at the same node and requests the same address at each step. Each node holds the **byte offset** of its successor from the start of the allocation. The loop uses that value directly as the offset of its next load. The node permutation uses the same seed, generator and shuffle as the [original HIP benchmark](https://github.com/sarchlab/gpu_benchmarks/blob/8355c041dec89b82876fbac3fe52a1304f3393a5/tier1/cache_latency/hip/cache_latency.hip). This variant has its own benchmark name, kernel name and results.
 
 ## Build and inspect
 

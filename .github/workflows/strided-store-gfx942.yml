@@ -80,3 +80,7 @@ jobs:
           make -C tier1/loop_wait/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
           /opt/rocm/lib/llvm/bin/llvm-objdump -d --mcpu=gfx942 tier1/loop_wait/hip/loop_wait_kernels.hsaco > /tmp/loop-wait.dis
           python3 tests/loop_wait_layout_isa.py /tmp/loop-wait.dis
+          if BENCH_PARAM_layout=entry_offset_0 BENCH_PARAM_instruction=v_add_u32 BENCH_PARAM_ops_per_iter=4 tier1/loop_wait/hip/loop_wait >/tmp/loop-wait-reject.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "FAIL: entry_offset layouts require v_add_u32 and ops_per_iter=2" /tmp/loop-wait-reject.log

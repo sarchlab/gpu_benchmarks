@@ -20,7 +20,7 @@
   "non_scaling_params": [
     {
       "name": "layout",
-      "description": "How the loop differs from the instruction_cost loop. head_offset_N: the loop head is N bytes into its 64-byte line. add_at_head: the counter decrement is the first instruction of the loop. valu_before_branch: one VALU instruction sits between the compare and the branch. compiled: both, with the decrement after the first VALU instruction. sgpr_at_head, sgpr_in_middle: the first VALU instruction, or the one in the middle, reads one operand from a scalar register",
+      "description": "How the loop differs from the instruction_cost loop. head_offset_N: the loop head is N bytes into its 64-byte line. add_at_head: the counter decrement is the first instruction of the loop. valu_before_branch: one VALU instruction sits between the compare and the branch. compiled: both, with the decrement after the first VALU instruction. sgpr_at_head, sgpr_in_middle: the first VALU instruction, or the one in the middle, reads one operand from a scalar register. The separate scripts/loop_wait_layout_plan.py diagnostic sweep uses entry_offset_N for N = 0 through 256 in 4-byte steps, measured from kernel entry + 256 bytes, with v_add_u32 and ops_per_iter=2.",
       "type": "enum",
       "default": "head_offset_8",
       "values": [

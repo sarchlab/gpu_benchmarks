@@ -92,7 +92,7 @@ def check(repo):
             for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
-                    if (target == 'strided_access' and
+                    if (target == 'strided_read' and
                             changed == Path('common_hip/bench_warmup.h') and
                             'bench_warmup.h' not in (tree / directory / 'Makefile').read_text()):
                         wanted = 0

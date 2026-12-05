@@ -2,7 +2,7 @@ name: Check gfx942 strided store
 on:
   pull_request:
     paths: &inputs
-      - 'tier1/strided_store/hip/**'
+      - 'tier1/strided_write/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
       - 'tests/global_memory_concurrency_*'
@@ -13,7 +13,7 @@ on:
       - 'scripts/cu_issue_plan.py'
       - 'tests/cu_issue_*'
       - 'common_hip/**'
-      - 'tests/strided_store_isa.py'
+      - 'tests/strided_write_isa.py'
       - '.github/workflows/strided-store-gfx942.yml'
   push:
     branches: [main]
@@ -31,12 +31,12 @@ jobs:
           /opt/rocm/bin/hipcc --version
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
-        run: make -C tier1/strided_store/hip PLATFORM=rocm all check-isa
+        run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
       - name: Reject unsupported parameters before device setup
         run: |
-          cd tier1/strided_store/hip
+          cd tier1/strided_write/hip
           reject() {
-            if env "$1" ./strided_store > /tmp/rejected.log 2>&1; then
+            if env "$1" ./strided_write > /tmp/rejected.log 2>&1; then
               exit 1
             fi
             grep -Fx "$2" /tmp/rejected.log

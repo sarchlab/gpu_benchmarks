@@ -341,20 +341,20 @@ CI uses this mode. The production kernel is preserved, and ordinary timing runs
 do not add output verification. CUDA results do not qualify AMD hardware or
 establish physical cache hit rates.
 
-`python3 tests/cache_latency_input_ranges.py --compiler clang++` runs the actual
+`python3 tests/pointer_chasing_scalar_input_ranges.py --compiler clang++` runs the actual
 parameter prefix under host sanitizers without allocation or GPU access. Its 64
 cases cover word alignment, chain-count/index boundaries, positive timed work,
 all declared sizes, and existing precedence/clamp/override behavior. Large valid
 host cases establish representable layout, not available memory or a supported
 process budget. CI runs this test with g++.
 
-`cache_latency_order.py` checks the actual warmer → untimed primer → timed chase
+`pointer_chasing_scalar_order.py` checks the actual warmer → untimed primer → timed chase
 sequence and CUDA event boundaries using Nsight Systems. It requires an NVIDIA
-GPU, `nsys`, a built `cache_latency` binary, and a new output directory:
+GPU, `nsys`, a built `pointer_chasing_scalar` binary, and a new output directory:
 
 ```sh
-python3 tests/cache_latency_order.py \
-  --binary tier1/cache_latency/hip/cache_latency --work-dir /tmp/cache-order
+python3 tests/pointer_chasing_scalar_order.py \
+  --binary tier1/pointer_chasing_scalar/hip/pointer_chasing_scalar --work-dir /tmp/cache-order
 ```
 
 The four cases cover warmer on/off, a small chain, and the primer-cap boundary.
@@ -362,7 +362,7 @@ Captures, profiler logs, and `report.json` are retained. A nonzero profiler/expo
 exit is recorded as a failed case; a timeout aborts the run and may leave a
 partial report. CI does not run this GPU check. Profiled times establish ordering,
 not performance or a physical cache hit rate. See
-[the benchmark documentation](../tier1/cache_latency/hip/README.md) for interpretation
+[the benchmark documentation](../tier1/pointer_chasing_scalar/hip/README.md) for interpretation
 and trace-replay requirements.
 
 `python3 tests/code_fetch_latency_host.py --compiler clang++` runs the actual
@@ -535,7 +535,7 @@ all Tier 1/2 benchmark targets and their `bench_output_test` targets under
 both `PLATFORM=cuda` and `PLATFORM=rocm`. In temporary source copies, timestamp
 fixtures must stay current with unchanged inputs and become stale when each
 shared timing, warmer, or compatibility header changes. A Makefile that builds
-code objects as targets of their own (`strided_access`, `strided_store`,
+code objects as targets of their own (`strided_read`, `strided_write`,
 `strided_store_arbitration`) lists
 them in `HSACOS` and the host objects that embed them in `BLOBS`. The test asks
 Make for both lists, so their spelling is free, and deleting any code object
@@ -546,11 +546,24 @@ decision and `--repo PATH` selects a checkout.
 CI runs this host-only regression. Target compilation and GPU execution require
 separate toolchains and hardware qualification.
 
+### gfx942 grouped vector memory instructions
+
+`make -C tier1/grouped_memory_access/hip PLATFORM=rocm all check-isa` invokes
+`tests/grouped_memory_access_isa.py` on the linked code object. It verifies each
+group's 64-byte-aligned entry, the padding NOPs, exactly K wave-uniform
+loads or stores, the group wait, and the loop back edge. This check requires
+the ROCm compiler and disassembler.
+
+`python3 tests/grouped_memory_access_analysis.py` compares the fitting axes and kernel
+names with the runner manifest and checks SQLite sample units, rejection of
+unexpected results, and slopes from four group counts. It uses the standard
+Python library and runs without a GPU.
+
 ### gfx942 strided stores
 
-`strided_store_layout.cpp` is a host-only check of
-[`store_layout.h`](../tier1/strided_store/hip/store_layout.h), the header the
-`strided_store` host uses for addresses and verification. For every declared
+`strided_write_layout.cpp` is a host-only check of
+[`store_layout.h`](../tier1/strided_write/hip/store_layout.h), the header the
+`strided_write` host uses for addresses and verification. For every declared
 stride, wave count and wave layout it checks the offsets, the 128-byte
 separation of private wave regions and the admissible final values. It then
 applies the kernel's stores on the CPU to a filled allocation and requires the
@@ -563,16 +576,16 @@ with fatal ASan/UBSan; it needs about 650 MiB and a few seconds:
 
 ```sh
 g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-    tests/strided_store_layout.cpp -o /tmp/strided-store-layout && /tmp/strided-store-layout
+    tests/strided_write_layout.cpp -o /tmp/strided-store-layout && /tmp/strided-store-layout
 ```
 
-`strided_store_isa.py` disassembles the temporal and non-temporal code objects
+`strided_write_isa.py` disassembles the temporal and non-temporal code objects
 and requires the timed loop to be one `global_store_dword` (with `nt` only in
 the non-temporal object), the counter update, `s_waitcnt vmcnt(0)`, the value
 update and the branch back to the store, in one aligned 64-byte line, with no
 vector load anywhere in the kernel. It also lists the device targets of the
 executable's `.hip_fatbin` bundle, which holds the entry warmer compiled by
-`hipcc`, and requires exactly one, for gfx942. `make -C tier1/strided_store/hip
+`hipcc`, and requires exactly one, for gfx942. `make -C tier1/strided_write/hip
 PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
 image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.
@@ -594,7 +607,7 @@ For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
 the addresses and their disjointness in all 42 phase/placement series, physical
 CU and XCD comparisons, and the intersection of all timed wave intervals. The
 host CI runs it with the same sanitizer flags. The benchmark's `make check-isa`
-selects `strided_store_isa.py --arbitration` and checks that the temporal store
+selects `strided_write_isa.py --arbitration` and checks that the temporal store
 loop directly follows a clock read and its wait, a second clock read directly
 follows the loop, and physical-ID reads and trace writes remain outside it.
 

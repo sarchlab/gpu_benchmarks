@@ -1368,7 +1368,7 @@ func cmdRun(args runArgs) int {
 						"USER_DEFINED_FOLDERS=1",
 						fmt.Sprintf("TRACES_FOLDER=%s", cfgTraceDir),
 						// Exclude the warmer. Benchmark-launched setup kernels,
-						// including cache_latency's untimed primer, remain in
+						// including pointer_chasing_scalar's untimed primer, remain in
 						// the raw capture and require correct replay accounting.
 						"BENCH_PARAM_vector_add_warmup=false",
 					)

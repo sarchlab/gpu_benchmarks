@@ -47,7 +47,7 @@ The rules split cleanly by implementation language: everything that matters when
    - Sustained ALU and memory traffic is intended to raise clocks from idle.
    - Touching the separate scratch buffer is intended to evict the benchmark's working set from the last-level cache without priming its own buffers.
 
-   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`cache_latency`](tier1/cache_latency/hip/README.md) and [`cache_latency_vector`](tier1/cache_latency_vector/hip/README.md) run the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
+   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`pointer_chasing_scalar`](tier1/pointer_chasing_scalar/hip/README.md) and [`pointer_chasing_vector`](tier1/pointer_chasing_vector/hip/README.md) run the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
 
    | Parameter | Env var | Default | Meaning |
    |-----------|---------|---------|---------|
@@ -89,7 +89,7 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 
 4. **Store raw, derive downstream.** Every run's parameters, per-kernel times, and summary land in SQLite exactly as emitted; GFLOPS/GB/s/latency are computed later by analysis scripts, never at collection time.
 
-5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `cache_latency`'s untimed primer. On ROCm, the same replay rule applies to both `cache_latency` and `cache_latency_vector`. Replay the primer to establish cache state and exclude its time from measured latency. See the [cache-latency replay requirements](tier1/cache_latency/hip/README.md).
+5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `pointer_chasing_scalar`'s untimed primer. On ROCm, the same replay rule applies to both `pointer_chasing_scalar` and `pointer_chasing_vector`. Replay the primer to establish cache state and exclude its time from measured latency. See the [cache-latency replay requirements](tier1/pointer_chasing_scalar/hip/README.md).
 
 ### Notes for MI300X data collection
 
@@ -97,10 +97,20 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 
 - **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.
 - **Without a cap the clock depends on load:** about 130 MHz idle, 2100 MHz with one wavefront, about 1930 MHz with the whole GPU busy at its 750 W power cap, and the kernel that follows the warmer is slower for roughly its first millisecond.
-- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `cache_latency` launches `pointer_chase_kernel` twice, and `cache_latency_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
+- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `pointer_chasing_scalar` launches `pointer_chase_kernel` twice, and `pointer_chasing_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
 - **Clear stray `BENCH_PARAM_*` variables** from the shell first; a benchmark reads all of them, including parameters the sweep does not set.
 
 ---
+
+Benchmark names used in earlier collections map to the current names below. Kernel symbols in profiler output are stable across the rename.
+
+| Earlier name | Current name |
+|---|---|
+| `strided_access` | `strided_read` |
+| `strided_store` | `strided_write` |
+| `cache_latency` | `pointer_chasing_scalar` |
+| `cache_latency_vector` | `pointer_chasing_vector` |
+| `vmem_group` | `grouped_memory_access` |
 
 ## 5-Tier Structure
 
@@ -127,8 +137,8 @@ gpu_benchmarks/
 │   ├── fp64_throughput/
 │   ├── fp16_throughput/
 │   ├── int32_throughput/
-│   ├── cache_latency/
-│   ├── cache_latency_vector/       # gfx942 dependent VMEM pointer chase
+│   ├── pointer_chasing_scalar/
+│   ├── pointer_chasing_vector/       # gfx942 dependent VMEM pointer chase
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -138,11 +148,11 @@ gpu_benchmarks/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
-│   ├── strided_access/       # ROCm only: wave64 dword reads at controlled lane strides
+│   ├── strided_read/       # ROCm only: wave64 dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
-│   ├── strided_store/              # ROCm only: wave64 dword stores at controlled lane strides
+│   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
 │   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
-│   └── vmem_group/                 # One-wave gfx942 read and write group timing
+│   └── grouped_memory_access/                 # One-wave gfx942 read and write group timing
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -284,8 +294,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `fp64_throughput` | GFLOPS | Double-precision FP64 FMA throughput (declared grid: one block) |
 | `fp16_throughput` | GFLOPS | Half-precision FP16 FMA throughput (declared grid: one block) |
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
-| `cache_latency` | ns | L1/L2/global cache latency via pointer-chasing |
-| `cache_latency_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/cache_latency_vector/hip/README.md) |
+| `pointer_chasing_scalar` | ns | L1/L2/global cache latency via pointer-chasing |
+| `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |
@@ -296,10 +306,10 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
-| `strided_access` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_access/hip/README.md) across wave counts and lane strides on AMD ROCm |
-| `strided_store` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_store/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
+| `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides on AMD ROCm |
+| `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
-| `vmem_group` | ns/group | [One-wave gfx942 load/store group timing](tier1/vmem_group/hip/README.md) versus the number of instructions between waits |
+| `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits |
 
 ---
 

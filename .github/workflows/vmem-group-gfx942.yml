@@ -2,10 +2,10 @@ name: Check gfx942 vector memory groups
 on:
   pull_request:
     paths: &inputs
-      - 'tier1/vmem_group/hip/**'
+      - 'tier1/grouped_memory_access/hip/**'
       - 'common_hip/**'
-      - 'tests/vmem_group_*.py'
-      - 'scripts/analyze_vmem_group.py'
+      - 'tests/grouped_memory_access_*.py'
+      - 'scripts/analyze_grouped_memory_access.py'
       - 'docs/schema.sql'
       - '.github/workflows/vmem-group-gfx942.yml'
   push:
@@ -20,14 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compile host and code object and inspect the group loops
-        run: make -C tier1/vmem_group/hip PLATFORM=rocm all check-isa
+        run: make -C tier1/grouped_memory_access/hip PLATFORM=rocm all check-isa
       - name: Reject invalid parameters before any GPU work
         run: |
           for setting in ops_per_group=17 instruction_stride_bytes=12 group_stride_bytes=128; do
-            if env "BENCH_PARAM_${setting}" tier1/vmem_group/hip/vmem_group >/tmp/rejected 2>&1; then
+            if env "BENCH_PARAM_${setting}" tier1/grouped_memory_access/hip/grouped_memory_access >/tmp/rejected 2>&1; then
               exit 1
             fi
             grep -Fx "Unsupported value for BENCH_PARAM_${setting%=*}" /tmp/rejected
           done
       - name: Check group-time fits
-        run: python3 tests/vmem_group_analysis.py
+        run: python3 tests/grouped_memory_access_analysis.py

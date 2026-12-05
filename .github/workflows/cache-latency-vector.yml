@@ -2,10 +2,10 @@ name: Check gfx942 vector pointer chase
 on:
   pull_request:
     paths: &inputs
-      - 'tier1/cache_latency_vector/hip/**'
-      - 'tier1/cache_latency/hip/**'
+      - 'tier1/pointer_chasing_vector/hip/**'
+      - 'tier1/pointer_chasing_scalar/hip/**'
       - 'common_hip/**'
-      - 'tests/cache_latency_vector_isa.py'
+      - 'tests/pointer_chasing_vector_isa.py'
       - '.github/workflows/cache-latency-vector.yml'
   push:
     branches: [main]
@@ -24,17 +24,17 @@ jobs:
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
       - name: Cross-build both gfx942 executables and inspect their linked kernels
         run: |
-          make -C tier1/cache_latency/hip PLATFORM=rocm CC=/opt/rocm/bin/hipcc CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
-          make -C tier1/cache_latency_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../cache_latency/hip/cache_latency
+          make -C tier1/pointer_chasing_scalar/hip PLATFORM=rocm CC=/opt/rocm/bin/hipcc CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
+          make -C tier1/pointer_chasing_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../pointer_chasing_scalar/hip/pointer_chasing_scalar
       - name: Reject a zero-trip timed loop before device setup
         run: |
-          if BENCH_PARAM_num_accesses=0 tier1/cache_latency_vector/hip/cache_latency_vector 4096 > /tmp/vector-zero.log 2>&1; then
+          if BENCH_PARAM_num_accesses=0 tier1/pointer_chasing_vector/hip/pointer_chasing_vector 4096 > /tmp/vector-zero.log 2>&1; then
             exit 1
           fi
           grep -Fx "num_accesses must be positive" /tmp/vector-zero.log
       - name: Reject unsupported active lane counts before device setup
         run: |
-          if BENCH_PARAM_active_lanes=2 tier1/cache_latency_vector/hip/cache_latency_vector 4096 > /tmp/vector-lanes.log 2>&1; then
+          if BENCH_PARAM_active_lanes=2 tier1/pointer_chasing_vector/hip/pointer_chasing_vector 4096 > /tmp/vector-lanes.log 2>&1; then
             exit 1
           fi
           grep -Fx "active_lanes must be 1 or 64" /tmp/vector-lanes.log

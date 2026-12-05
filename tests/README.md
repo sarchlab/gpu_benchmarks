@@ -574,6 +574,13 @@ PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
 image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.
 
+For the three CU issue benchmarks, `python3 tests/cu_issue_matrix.py` checks
+the 930-point sweep and its coverage of the manifest symbols. Compile and run
+`cu_issue_layout.cpp` with C++14 to check wave-result values and sparse VMEM
+shapes. The header-dependency fixture copies shared Makefile fragments, manifests
+and common code generators to check the real incremental build rules. Each family’s ROCm `make check-isa` verifies the measured
+loop and its dependencies, control flow or grouped memory instructions.
+
 For `global_memory_concurrency`, compile `global_memory_concurrency_layout.cpp`
 with C++14 and run it to check exact payload coverage for all 100 combinations.
 `make -C tier1/global_memory_concurrency/hip PLATFORM=rocm check-isa` inspects

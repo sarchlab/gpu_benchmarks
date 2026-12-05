@@ -6,6 +6,9 @@ on:
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
       - 'tests/global_memory_concurrency_*'
+      - 'tier1/cu_*/hip/**'
+      - 'scripts/cu_issue_plan.py'
+      - 'tests/cu_issue_*'
       - 'common_hip/**'
       - 'tests/strided_store_isa.py'
       - '.github/workflows/strided-store-gfx942.yml'
@@ -53,3 +56,9 @@ jobs:
           g++ -std=c++14 -O2 -Wall -Wextra -Werror tests/global_memory_concurrency_layout.cpp -o /tmp/global-layout
           /tmp/global-layout
           make -C tier1/global_memory_concurrency/hip PLATFORM=rocm all check-isa
+      - name: Build CU issue benchmarks and verify their ISA and sampling matrix
+        run: |
+          python3 tests/cu_issue_matrix.py
+          for family in cu_loop cu_grid cu_vmem; do
+            make -C tier1/$family/hip PLATFORM=rocm all check-isa
+          done

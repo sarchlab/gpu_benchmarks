@@ -1,0 +1,54 @@
+{
+  "benchmark": "cu_grid",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Scale the number of workgroups for an empty kernel and two fixed-work register-only controls.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "workgroups",
+    "description": "Number of 256-thread workgroups launched.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      32,
+      64,
+      128,
+      256,
+      512,
+      1024,
+      4096,
+      8192
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "program",
+      "description": "Kernel body repeated independently by each workgroup.",
+      "type": "enum",
+      "values": [
+        "empty",
+        "control_read",
+        "control_write"
+      ],
+      "default": "empty"
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Use the untimed vector-add warmer before the timed dispatch.",
+      "type": "enum",
+      "values": [
+        "false",
+        "true"
+      ],
+      "default": "false"
+    }
+  ],
+  "kernels": [
+    "cu_grid_empty",
+    "cu_grid_control_read",
+    "cu_grid_control_write"
+  ]
+}

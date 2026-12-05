@@ -4,6 +4,8 @@ on:
     paths: &inputs
       - 'tier1/strided_store/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
+      - 'tier1/global_memory_concurrency/hip/**'
+      - 'tests/global_memory_concurrency_*'
       - 'common_hip/**'
       - 'tests/strided_store_isa.py'
       - '.github/workflows/strided-store-gfx942.yml'
@@ -46,3 +48,8 @@ jobs:
             exit 1
           fi
           grep -Fx "Two-workgroup placement requires 16 waves and phase_lines 0, 1 or 2" /tmp/arbitration.log
+      - name: Verify global read/write concurrency geometry and gfx942 code objects
+        run: |
+          g++ -std=c++14 -O2 -Wall -Wextra -Werror tests/global_memory_concurrency_layout.cpp -o /tmp/global-layout
+          /tmp/global-layout
+          make -C tier1/global_memory_concurrency/hip PLATFORM=rocm all check-isa

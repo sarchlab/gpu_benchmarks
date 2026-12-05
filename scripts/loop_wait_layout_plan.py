@@ -5,11 +5,12 @@ import json
 
 
 def cases():
-    """Pair the aligned reference and four shifted heads at each launch shape."""
+    """Measure each loop-head offset at both workgroup sizes."""
     for offset, threads, iterations in itertools.product(
-        (0, 8, 20, 28, 52), (64, 1024), (64, 128, 256, 512)
+        range(0, 257, 4), (64, 1024), (64, 128, 256, 512)
     ):
         params = {
+            "layout": f"entry_offset_{offset}",
             "instruction": "v_add_u32",
             "ops_per_iter": 2,
             "iterations": iterations,
@@ -17,19 +18,10 @@ def cases():
             "threads_per_block": threads,
             "vector_add_warmup": "false",
         }
-        if offset == 0:
-            benchmark = "instruction_cost"
-            params["dependency"] = "chained"
-            symbol = "ic_v_add_u32_chained_k2"
-        else:
-            benchmark = "loop_wait"
-            layout = f"head_offset_{offset}"
-            params["layout"] = layout
-            symbol = f"lw_{layout}_v_add_u32_k2"
         yield {
-            "benchmark": benchmark,
-            "executable": f"tier1/{benchmark}/hip/{benchmark}",
-            "symbol": symbol,
+            "benchmark": "loop_wait",
+            "executable": "tier1/loop_wait/hip/loop_wait",
+            "symbol": f"lw_entry_offset_{offset}_v_add_u32_k2",
             "params": params,
             "env": {f"BENCH_PARAM_{key}": str(value) for key, value in params.items()},
         }

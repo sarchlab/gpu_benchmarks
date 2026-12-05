@@ -38,9 +38,13 @@ extern "C" const unsigned char _binary_loop_wait_kernels_hsaco_start[];
 
 #define LW_LAYOUT_NAME(layout, a) #layout,
 #define LW_OPS_PER_ITER_VALUE(a, b, k) k,
+#define LW_ENTRY_NAME(offset) "entry_offset_" #offset,
 
 static const char *const LAYOUT_NAMES[] = {LW_FOR_EACH_LAYOUT(LW_LAYOUT_NAME, )};
 static const int LAYOUT_COUNT = sizeof(LAYOUT_NAMES) / sizeof(LAYOUT_NAMES[0]);
+
+static const char *const ENTRY_NAMES[] = {LW_FOR_EACH_ENTRY_OFFSET(LW_ENTRY_NAME)};
+static const int ENTRY_COUNT = sizeof(ENTRY_NAMES) / sizeof(ENTRY_NAMES[0]);
 
 /* Loop-body sizes that have a kernel. */
 static const int OPS_PER_ITER_VALUES[] = {LW_FOR_EACH_OPS_PER_ITER(LW_OPS_PER_ITER_VALUE, , )};
@@ -62,7 +66,10 @@ int main()
     const int ops_per_iter = lk_int_param("BENCH_PARAM_ops_per_iter", DEFAULT_OPS_PER_ITER);
 
     if (lk_index_of(layout, LAYOUT_NAMES, LAYOUT_COUNT) == LAYOUT_COUNT) {
-        lk_fail("Unknown layout");
+        if (lk_index_of(layout, ENTRY_NAMES, ENTRY_COUNT) == ENTRY_COUNT) lk_fail("Unknown layout");
+        if (strcmp(instruction_name, "v_add_u32") != 0 || ops_per_iter != 2) {
+            lk_fail("entry_offset layouts require v_add_u32 and ops_per_iter=2");
+        }
     }
 
     const int instruction = lk_index_of(instruction_name, LK_VALU_NAMES, LK_VALU_COUNT);

@@ -40,10 +40,10 @@
       "description": "Use the untimed vector-add warmer before the timed dispatch.",
       "type": "enum",
       "values": [
-        "false",
-        "true"
+        "true",
+        "false"
       ],
-      "default": "false"
+      "default": "true"
     }
   ],
   "kernels": [

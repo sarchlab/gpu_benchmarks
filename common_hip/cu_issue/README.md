@@ -48,7 +48,9 @@ After timing, the host checks the complete data buffer, wave results and status
 padding. The read family checks every lane's K results from the final group;
 the ISA check verifies the loop and waits. Repeated overwrites in one location
 can be verified only by their final value. For self-contained, trace-only
-collection, generate the machine-readable no-warmer plan:
+collection, generate the machine-readable plan below. It explicitly disables
+the vector-add warmer for paired hardware/simulator observations. Direct and
+standard suite runs use the suite-wide default with the warmer enabled:
 
 ```sh
 python3 scripts/cu_issue_plan.py >cu-issue-plan.jsonl

@@ -90,7 +90,7 @@ static int run(Case c)
     void *args[] = {&d_data,&d_status,&c.rounds,&c.instruction_stride,&c.group_stride};
     bench_timer_t timer;
     bench_timer_create(&timer);
-    if (param("vector_add_warmup","false") == "true") bench_warmer_run();
+    bench_pass_warm();
     const auto lap = bench_time_op(&timer, [&]() {
         BENCH_TIMING_CHECK(hipModuleLaunchKernel(kernel, c.groups, 1, 1, c.waves*64, 1, 1, 0, 0, args, nullptr));
     });

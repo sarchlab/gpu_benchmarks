@@ -575,7 +575,9 @@ image and checks that the executable rejects unsupported parameters before
 device setup. Neither check executes the kernel; that requires a gfx942 device.
 
 For the three CU issue benchmarks, `python3 tests/cu_issue_matrix.py` checks
-the 930-point sweep. Each family’s ROCm `make check-isa` verifies the measured
+the 930-point sweep and its coverage of the manifest symbols. Compile and run
+`cu_issue_layout.cpp` with C++14 to check wave-result values and sparse VMEM
+shapes. Each family’s ROCm `make check-isa` verifies the measured
 loop and its dependencies, control flow or grouped memory instructions.
 
 For `global_memory_concurrency`, compile `global_memory_concurrency_layout.cpp`

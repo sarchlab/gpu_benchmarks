@@ -59,6 +59,8 @@ jobs:
       - name: Build CU issue benchmarks and verify their ISA and sampling matrix
         run: |
           python3 tests/cu_issue_matrix.py
+          g++ -std=c++14 -Wall -Wextra -Werror tests/cu_issue_layout.cpp -o /tmp/cu-issue-layout
+          /tmp/cu-issue-layout
           for family in cu_loop cu_grid cu_vmem; do
             make -C tier1/$family/hip PLATFORM=rocm all check-isa
           done

@@ -126,7 +126,8 @@ static int run(Case c)
     char params[640];
     std::snprintf(params, sizeof(params),
                   "%s\"rounds\":%u,\"workgroups\":%u,\"waves_per_group\":%u,\"ops_per_group\":%u",
-                  dimensions,c.rounds,c.groups,c.waves,c.k);
+                  dimensions, c.program == "empty" ? 0u : c.rounds, c.groups, c.waves,
+                  c.family == "cu_grid" && c.program != "empty" ? 4u : c.k);
     bench_emit_iter(symbol.c_str(), 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
     return 0;

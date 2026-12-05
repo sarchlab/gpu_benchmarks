@@ -64,3 +64,11 @@ jobs:
           for family in cu_loop cu_grid cu_vmem; do
             make -C tier1/$family/hip PLATFORM=rocm all check-isa
           done
+          if BENCH_PARAM_shape=k3_g64 tier1/cu_vmem/hip/cu_vmem >/tmp/cu-vmem.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "unsupported VMEM shape" /tmp/cu-vmem.log
+          if BENCH_PARAM_rounds=7 tier1/cu_loop/hip/cu_loop >/tmp/cu-loop.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "invalid numeric parameter: 7" /tmp/cu-loop.log

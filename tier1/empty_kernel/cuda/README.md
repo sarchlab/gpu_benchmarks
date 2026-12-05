@@ -69,7 +69,7 @@ argv):
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `BENCH_PARAM_num_blocks` (or argv[1]) | 1024 | Thread blocks in the empty grid; primary overhead axis. Swept 1 → 2097152 in `params.json`. |
-| `BENCH_PARAM_block_size` (or argv[2]) | 256 | Threads per block. Swept 32 / 64 / 256 / 1024 in `params.json`. |
+| `BENCH_PARAM_block_size` (or argv[2]) | 256 | Threads per block. Swept at 32 and every multiple of 64 through 1024 in `params.json`. |
 | `BENCH_PARAM_vector_add_warmup` | true | Cold-cache clock warmer on/off (suite-wide). |
 
 ## Example Output

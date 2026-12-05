@@ -39,8 +39,9 @@ def check(repo):
         # below are timestamp fixtures; no recipe or compiler is executed.
         for directory in ('tier1', 'tier2', 'tests', 'common_hip'):
             for source in (repo / directory).rglob('*'):
-                if source.is_file() and (source.name == 'Makefile' or
-                                        source.suffix in ('.hip', '.h', '.cpp', '.S')):
+                if source.is_file() and (source.name in ('Makefile', 'params.json') or
+                                        source.suffix in ('.inc', '.hip', '.h', '.cpp', '.S') or
+                                        (directory == 'common_hip' and source.suffix == '.py')):
                     dest = tree / source.relative_to(repo)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)

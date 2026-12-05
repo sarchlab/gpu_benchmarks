@@ -235,6 +235,30 @@
 	.endr
 	.endr
 
+/* All placement kernels execute one forward branch over the padding.
+   The common anchor is the first 256-byte boundary after the prologue. */
+.macro lw_entry_kernel name, offset
+	lk_kernel_begin	\name
+	lk_init_v_add_u32
+	s_waitcnt	lgkmcnt(0)
+	s_branch	.Lloop_\name
+	.p2alignl	8, 0xbf800000
+	.rept \offset / 4
+	s_nop	0
+	.endr
+.Lloop_\name:
+	lw_copies	v_add_u32, 2
+	s_add_i32	s3, s3, -1
+	s_cmp_lg_u32	s3, 0
+	s_cbranch_scc1	.Lloop_\name
+	lk_kernel_end	\name, 2, LW_SGPRS
+.endm
+
+#define LW_IRP_ENTRY(offset) , offset
+	.irp offset LW_FOR_EACH_ENTRY_OFFSET(LW_IRP_ENTRY)
+	lw_entry_kernel	lw_entry_offset_\offset\()_v_add_u32_k2, \offset
+	.endr
+
 	lk_text_end
 
 /* ---- Code object metadata ----------------------------------------------- */
@@ -246,10 +270,13 @@
 #define LW_METADATA_VALU(instruction) \
     LW_FOR_EACH_LAYOUT(LW_METADATA_LAYOUT, instruction)
 
+#define LW_METADATA_ENTRY(offset) \
+    LK_METADATA(lw_entry_offset_##offset##_v_add_u32_k2, LW_SGPRS),
+
 	.amdgpu_metadata
 ---
 amdhsa.version: [ 1, 2 ]
-amdhsa.kernels: [ LK_FOR_EACH_VALU(LW_METADATA_VALU) ]
+amdhsa.kernels: [ LK_FOR_EACH_VALU(LW_METADATA_VALU) LW_FOR_EACH_ENTRY_OFFSET(LW_METADATA_ENTRY) ]
 ...
 	.end_amdgpu_metadata
 

@@ -130,7 +130,7 @@ Benchmark names used in earlier collections map to the current names below. Kern
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (21)
+├── tier1/                          # Microbenchmarks (25)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
@@ -150,9 +150,13 @@ gpu_benchmarks/
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
 │   ├── strided_read/       # ROCm only: wave64 dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
+│   ├── cu_loop/                    # gfx942 loop control and dependencies
+│   ├── cu_grid/                    # fixed-work control and empty grid scaling
+│   ├── cu_vmem/                    # grouped VMEM concurrency
+│   ├── global_memory_concurrency/  # gfx942 full-line reads/writes and matched controls
 │   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
 │   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
-│   └── grouped_memory_access/                 # One-wave gfx942 read and write group timing
+│   └── grouped_memory_access/       # One-wave gfx942 read and write group timing
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -308,6 +312,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
 | `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides on AMD ROCm |
 | `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
+| `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
+| `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
 | `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits |
 

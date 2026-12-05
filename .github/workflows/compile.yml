@@ -77,6 +77,9 @@ jobs:
       - name: Test gpubench
         run: go test ./cmd/gpubench
 
+      - name: Check loop-head layout sweep
+        run: python3 tests/loop_wait_layout_plan.py
+
       - name: Test trace codecs
         run: go test ./tracer/...
 

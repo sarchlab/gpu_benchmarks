@@ -60,7 +60,7 @@ the architecture the device reports.
 
 ## The kernels
 
-One kernel exists per layout, instruction and `ops_per_iter`, named
+The default sweep has one kernel per layout, instruction and `ops_per_iter`, named
 `lw_<layout>_<instruction>_k<ops_per_iter>`, with the signature
 `(uint64_t *out, int iterations)`. The instructions are the eight VALU
 instructions of `instruction_cost`, with the same operands, and every copy is
@@ -164,15 +164,15 @@ the timed launch. Repeat measurements come from fresh processes:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `BENCH_PARAM_iterations` | 65536 | Loop iterations per thread, at least 1 |
-| `BENCH_PARAM_layout` | `head_offset_8` | One of the nine layouts above |
+| `BENCH_PARAM_layout` | `head_offset_8` | One of the nine default layouts or `entry_offset_N` below |
 | `BENCH_PARAM_instruction` | `v_fma_f32` | VALU instruction in the loop body |
 | `BENCH_PARAM_ops_per_iter` | 4 | Copies per iteration: 2, 4, 8 or 16 |
 | `BENCH_PARAM_threads_per_block` | 64 | Threads per block; 64 is one wavefront (declared sweep: 64) |
 | `BENCH_PARAM_num_blocks` | 1 | Blocks in the grid (declared sweep: one block) |
 | `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer before the timed launch |
 
-Every layout has a kernel for every instruction and every `ops_per_iter`, so
-each declared combination runs.
+Each of the nine default layouts supports every listed instruction and `ops_per_iter`.
+The separate `entry_offset_N` sweep uses `v_add_u32` and `ops_per_iter=2`.
 
 ## Output
 
@@ -197,12 +197,51 @@ the operand it replaces. GPU and CPU both round to nearest and fuse the FMAs,
 so the values match bit for bit. As in `instruction_cost`, a match does not
 prove the count for an instruction whose result saturates or never changes.
 
+## Loop-head layout and wave count
+
+The diagnostic `entry_offset_N` layout places the loop head at each 4-byte
+offset from 0 through 256 B. Each kernel starts on a 256-byte boundary.
+The anchor is the next 256-byte boundary after its entry. A single forward
+branch skips all padding and lands at `kernel_entry + 256 + N`. Thus offsets
+0 and 256 are distinct measured addresses, both aligned to 256 B. The
+executed loop is identical across all 65 variants: two chained `v_add_u32`
+instructions, a decrement, compare and branch back.
+
+The sweep launches one workgroup of 64 or 1,024 threads (1 or 16 waves) and
+scales iterations through 64, 128, 256 and 512, yielding 520 configurations.
+Build the executable and generate the diagnostic plan from the repository root:
+
+```sh
+make -C tier1/loop_wait/hip PLATFORM=rocm
+python3 scripts/loop_wait_layout_plan.py > layout.jsonl
+```
+
+Each JSON line supplies the executable, its environment variables, parameters
+and kernel symbol. To collect a counter-free kernel trace at offset 0 with one
+wave and 64 iterations:
+
+```sh
+BENCH_PARAM_instruction=v_add_u32 BENCH_PARAM_layout=entry_offset_0 \
+BENCH_PARAM_ops_per_iter=2 BENCH_PARAM_iterations=64 BENCH_PARAM_num_blocks=1 \
+BENCH_PARAM_threads_per_block=64 BENCH_PARAM_vector_add_warmup=false \
+rocprofv3 --kernel-trace -f csv -d offset-0-64 -- tier1/loop_wait/hip/loop_wait
+```
+
+For calibration, set the MI300X GFX minimum and maximum to 1,680 MHz and check
+all eight XCDs before and after the sweep. Leave the generic GPU warmer off.
+Use seven independent traces per configuration, take the median target
+dispatch duration, and fit duration against iterations separately for each
+layout and wave count. Use separate ATT runs to inspect per-wave loop entry
+and the slowest wave. The kernel-time slope alone cannot identify a late wave.
+
 ## Interpreting the result
 
 - The time per iteration is a slope over `iterations`, which removes the
   launch, the operand setup, the padding before the loop and the final store.
-- The reference kernel is in `instruction_cost`, not here. Collect both
-  benchmarks in one session, at the same clock, with one block of 64 threads.
+- For the nine default layouts, collect the chained reference from
+  `instruction_cost` in the same session at the same clock and launch shape.
+  For the 65 diagnostic layouts, use `loop_wait` at `entry_offset_0` as the
+  reference for each workgroup size.
 - Layouts execute the same instructions per iteration as the reference, so a
   difference in time per iteration is not a difference in instruction count.
 - Event timer resolution and run-to-run variation must be qualified on the

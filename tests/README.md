@@ -1,5 +1,8 @@
 # GPU regression checks
 
+Run `python3 tests/loop_wait_layout_plan.py` to check all 520 loop-head layout and wave-count configurations against the native kernel manifest.
+Run `python3 tests/loop_wait_layout_isa.py <gfx942-objdump-disassembly>` to verify all 65 linked loop offsets and both branch targets.
+
 The Tier 2 checks below build and test the HIP sources in `tier2/<bench>/hip/`
 (with `PLATFORM=cuda` they compile through nvcc). CUDA versions of the Tier 2
 `bench_output_test` sources live in [`cuda/`](cuda/) and are built by the

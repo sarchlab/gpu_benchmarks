@@ -1,0 +1,159 @@
+{
+  "benchmark": "wide_memory",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Compare effective single-workgroup bandwidth across native gfx942 vector widths, draining once per round.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "rounds",
+    "description": "Completed read/write rounds per lane.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      64,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Temporal global dword-vector loads or stores.",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read",
+        "write"
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Number of wave64 waves in the single workgroup.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ]
+    },
+    {
+      "name": "dwords_per_lane",
+      "description": "32-bit words requested per lane per round. Width 8 issues two dwordx4 instructions before waiting.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        3,
+        4,
+        8
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Byte distance between adjacent lanes: packed, 32 B, or 128 B.",
+      "type": "int",
+      "default": 4,
+      "values": [
+        4,
+        8,
+        12,
+        16,
+        32,
+        128
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Use the suite vector-add clock warmer before each target dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "wide_read_x1",
+    "wide_read_x2",
+    "wide_read_x3",
+    "wide_read_x4",
+    "wide_read_2x4",
+    "wide_write_x1",
+    "wide_write_x2",
+    "wide_write_x3",
+    "wide_write_x4",
+    "wide_write_2x4"
+  ],
+  "exclude_non_scaling": [
+    {
+      "dwords_per_lane": 1,
+      "lane_stride_bytes": 8
+    },
+    {
+      "dwords_per_lane": 1,
+      "lane_stride_bytes": 12
+    },
+    {
+      "dwords_per_lane": 1,
+      "lane_stride_bytes": 16
+    },
+    {
+      "dwords_per_lane": 2,
+      "lane_stride_bytes": 4
+    },
+    {
+      "dwords_per_lane": 2,
+      "lane_stride_bytes": 12
+    },
+    {
+      "dwords_per_lane": 2,
+      "lane_stride_bytes": 16
+    },
+    {
+      "dwords_per_lane": 3,
+      "lane_stride_bytes": 4
+    },
+    {
+      "dwords_per_lane": 3,
+      "lane_stride_bytes": 8
+    },
+    {
+      "dwords_per_lane": 3,
+      "lane_stride_bytes": 16
+    },
+    {
+      "dwords_per_lane": 4,
+      "lane_stride_bytes": 4
+    },
+    {
+      "dwords_per_lane": 4,
+      "lane_stride_bytes": 8
+    },
+    {
+      "dwords_per_lane": 4,
+      "lane_stride_bytes": 12
+    },
+    {
+      "dwords_per_lane": 8,
+      "lane_stride_bytes": 4
+    },
+    {
+      "dwords_per_lane": 8,
+      "lane_stride_bytes": 8
+    },
+    {
+      "dwords_per_lane": 8,
+      "lane_stride_bytes": 12
+    },
+    {
+      "dwords_per_lane": 8,
+      "lane_stride_bytes": 16
+    }
+  ]
+}

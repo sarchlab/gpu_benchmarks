@@ -125,3 +125,9 @@ run_ground_truth*.py
 # scripts/simulation_run.py and scripts/report.py working files
 scripts/logs_simulation/
 scripts/logs_report/
+
+# gfx942 bandwidth benchmark build products
+/tier1/wide_memory/hip/wide_memory
+/tier1/sustained_memory/hip/sustained_memory
+/tier1/*_memory/hip/*.bin
+/tier1/*_memory/hip/*.hsaco

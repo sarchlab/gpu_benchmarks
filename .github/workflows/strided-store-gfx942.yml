@@ -7,7 +7,7 @@ on:
       - 'tier1/global_memory_concurrency/hip/**'
       - 'tier1/wide_memory/hip/**'
       - 'tier1/sustained_memory/hip/**'
-      - 'tests/vector_bandwidth_isa.py'
+      - 'tests/vector_bandwidth_*.py'
       - 'tests/global_memory_concurrency_*'
       - 'tier1/cu_*/hip/**'
       - 'tier1/loop_wait/hip/**'
@@ -39,6 +39,7 @@ jobs:
         run: |
           make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
           make -C tier1/sustained_memory/hip PLATFORM=rocm all check-isa
+          python3 tests/vector_bandwidth_trace.py
       - name: Reject unsupported parameters before device setup
         run: |
           cd tier1/strided_write/hip

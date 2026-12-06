@@ -55,6 +55,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, ValueError) as err:
+    except (KeyError, OSError, RuntimeError, ValueError) as err:
         print(json.dumps({"type": "error", "severity": "fatal", "message": str(err)}))
         sys.exit(1)

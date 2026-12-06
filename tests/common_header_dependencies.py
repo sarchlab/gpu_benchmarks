@@ -93,9 +93,10 @@ def check(repo):
             for directory, target, supported in selected:
                 for platform in ('cuda', 'rocm'):
                     wanted = expected if platform in supported else 0
-                    if (target in ('wide_memory', 'sustained_memory') and
-                            changed == Path('common_hip/bench_timing.h')):
-                        # These hosts obtain timings directly from rocprofv3.
+                    if (changed == Path('common_hip/bench_timing.h') and
+                            'vector_bandwidth/benchmark.mk' in (tree / directory / 'Makefile').read_text() and
+                            'bench_timing.h' not in (tree / 'common_hip/vector_bandwidth/runner.hip').read_text()):
+                        # Trace-based hosts derive timings outside the HIP executable.
                         wanted = 0
                     if (target == 'strided_read' and
                             changed == Path('common_hip/bench_warmup.h') and

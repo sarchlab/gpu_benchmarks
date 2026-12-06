@@ -5,6 +5,9 @@ on:
       - 'tier1/strided_write/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
+      - 'tier1/wide_memory/hip/**'
+      - 'tier1/sustained_memory/hip/**'
+      - 'tests/vector_bandwidth_isa.py'
       - 'tests/global_memory_concurrency_*'
       - 'tier1/cu_*/hip/**'
       - 'tier1/loop_wait/hip/**'
@@ -32,6 +35,10 @@ jobs:
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
+      - name: Build the vector bandwidth hosts and verify each timed instruction stream
+        run: |
+          make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
+          make -C tier1/sustained_memory/hip PLATFORM=rocm all check-isa
       - name: Reject unsupported parameters before device setup
         run: |
           cd tier1/strided_write/hip

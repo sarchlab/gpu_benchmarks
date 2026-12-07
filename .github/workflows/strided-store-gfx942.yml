@@ -69,7 +69,10 @@ jobs:
           /tmp/global-layout
           make -C tier1/global_memory_concurrency/hip PLATFORM=rocm all check-isa
       - name: Build the workgroup placement executable and standalone code object
-        run: make -C tier1/natural_workgroup_placement/hip PLATFORM=rocm all natural_workgroup_placement.hsaco
+        working-directory: tier1/natural_workgroup_placement/hip
+        run: |
+          make PLATFORM=rocm all natural_workgroup_placement.hsaco
+          /opt/rocm/lib/llvm/bin/llvm-readelf --symbols natural_workgroup_placement.hsaco | grep -w natural_workgroup_placement
       - name: Build CU issue benchmarks and verify their ISA and sampling matrix
         run: |
           python3 tests/cu_issue_matrix.py

@@ -1,0 +1,66 @@
+{
+  "benchmark": "xcd_line_handoff",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Time adjacent producer and consumer dispatches as different workgroups write quarters of each 128-byte line on gfx942.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "payload_kib",
+    "description": "Payload size in KiB, in whole 512-KiB tiles.",
+    "type": "int",
+    "values": [
+      512,
+      1024,
+      4096,
+      16384,
+      32768,
+      65536,
+      131072,
+      196608,
+      229376,
+      262144,
+      294912,
+      327680,
+      393216
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "writers_per_line",
+      "description": "Distinct producer workgroups writing quarters of each line.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "name": "consumer_buffer",
+      "description": "Read the producer allocation or an equally sized allocation containing identical final values.",
+      "type": "enum",
+      "default": "same",
+      "values": [
+        "same",
+        "other"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "When true, run the untimed vector-add warmer once before the producer-consumer pair to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "xcd_line_producer",
+    "xcd_line_consumer"
+  ]
+}

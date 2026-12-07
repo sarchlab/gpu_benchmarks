@@ -5,6 +5,8 @@ on:
       - 'tier1/strided_write/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
+      - 'tier1/xcd_line_handoff/hip/**'
+      - 'tests/xcd_line_handoff_isa.py'
       - 'tier1/wide_memory/hip/**'
       - 'tier1/sustained_memory/hip/**'
       - 'tests/vector_bandwidth_*.py'
@@ -62,6 +64,8 @@ jobs:
             exit 1
           fi
           grep -Fx "Two-workgroup placement requires 16 waves and phase_lines 0, 1 or 2" /tmp/arbitration.log
+      - name: Build and verify cross-workgroup line handoff
+        run: make -C tier1/xcd_line_handoff/hip PLATFORM=rocm all check-isa
       - name: Verify global read/write concurrency geometry and gfx942 code objects
         run: |
           g++ -std=c++14 -O2 -Wall -Wextra -Werror tests/global_memory_concurrency_layout.cpp -o /tmp/global-layout

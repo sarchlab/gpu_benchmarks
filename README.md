@@ -154,6 +154,7 @@ gpu_benchmarks/
 │   ├── cu_grid/                    # fixed-work control and empty grid scaling
 │   ├── cu_vmem/                    # grouped VMEM concurrency
 │   ├── global_memory_concurrency/  # gfx942 full-line reads/writes and matched controls
+│   ├── xcd_line_handoff/    # gfx942 workgroups sharing sectors across dispatches
 │   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
 │   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
 │   ├── wide_memory/                # gfx942 vector width and matched single-workgroup writes
@@ -316,6 +317,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 | `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
 | `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
+| `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line and a separate-buffer control |
 | `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |
 | `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |

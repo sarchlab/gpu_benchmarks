@@ -27,7 +27,7 @@ def check_isa(objdump, timed, diagnostic):
     def loop(ops):
         begin = next(i for i, op in enumerate(ops) if op.startswith("s_andn2_b32"))
         end = next(i for i, op in enumerate(ops) if op.startswith("s_cbranch_scc1"))
-        return ops[begin:end] + [ops[end].split()[0]]
+        return ops[begin:end + 1]
     assert loop(produce) == loop(instrumented)
 
 

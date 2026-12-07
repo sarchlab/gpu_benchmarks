@@ -603,6 +603,13 @@ with C++14 and run it to check exact payload coverage for all 100 combinations.
 the four gfx942 objects for the expected payload instructions and status store.
 Both checks run in the gfx942 CI workflow.
 
+For `xcd_line_handoff`, `make -C tier1/xcd_line_handoff/hip PLATFORM=rocm check-isa`
+checks the four quarter stores, the consumer load and checksum store, and the
+identical producer loop in the timed and diagnostic objects. It also checks
+that hardware register reads appear only in the diagnostic producer and that
+the tile geometry covers every dword exactly once with 1, 2, or 4 writer
+workgroups per line. The gfx942 CI job runs this target.
+
 For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
 the addresses and their disjointness in all 42 phase/placement series, physical
 CU and XCD comparisons, and the intersection of all timed wave intervals. The

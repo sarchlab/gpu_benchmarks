@@ -44,18 +44,12 @@ func dispatchCommand() *cobra.Command {
 			}
 			warmer = "true"
 		}
-		if verify == "" {
-			if calibration {
-				verify = "off"
-			} else {
-				verify = "on"
-			}
-		}
-		if verify != "on" && verify != "off" {
-			return errors.New("cpu-verify must be on or off")
+		mode, err := dispatchVerificationMode(verify, calibration)
+		if err != nil {
+			return err
 		}
 		cmd.SilenceUsage = true
-		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, verify)
+		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, mode)
 	}}
 	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with an in-process vector-add warmer")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
@@ -66,6 +60,20 @@ func dispatchCommand() *cobra.Command {
 	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
 	return cmd
+}
+
+func dispatchVerificationMode(value string, calibration bool) (string, error) {
+	switch value {
+	case "on", "off":
+		return value, nil
+	case "":
+		if calibration {
+			return "off", nil
+		}
+		return "on", nil
+	default:
+		return "", errors.New("cpu-verify must be on or off")
+	}
 }
 
 type dispatchCase struct {

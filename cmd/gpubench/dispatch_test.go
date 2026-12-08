@@ -92,3 +92,20 @@ echo '{"type":"summary","total_time_ms":1}'
 		t.Fatalf("%v: %v", paths, err)
 	}
 }
+
+func TestDispatchVerificationMode(t *testing.T) {
+	for _, tc := range []struct {
+		flag        string
+		calibration bool
+		want        string
+	}{
+		{"", false, "on"}, {"", true, "off"},
+		{"on", true, "on"}, {"off", false, "off"},
+		{"invalid", true, ""},
+	} {
+		got, err := dispatchVerificationMode(tc.flag, tc.calibration)
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("mode(%q, calibration=%v) = %q, %v", tc.flag, tc.calibration, got, err)
+		}
+	}
+}

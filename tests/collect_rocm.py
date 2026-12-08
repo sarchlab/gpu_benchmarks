@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from contextlib import ExitStack
 import io
 import json
 import os
@@ -91,6 +92,21 @@ class ClockTest(unittest.TestCase):
             with collector.campaign_clock_log(root, "pci", "MI300X", 1680) as log:
                 log.write(header)
             self.assertEqual((root / "clocks.jsonl").read_text(), header * 2)
+
+    def test_verification_mode_forwarded_to_dispatch_collector(self):
+        for options, expected in (([], "off"), (["--cpu-verify", "on"], "on")):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
+                mocks.enter_context(patch.object(sys, "argv", ["collect_rocm.py", "--output", directory, *options]))
+                mocks.enter_context(patch.object(collector.shutil, "which", return_value="tool"))
+                mocks.enter_context(patch.object(collector, "select_gpu", return_value=(0, "pci", "MI300X")))
+                mocks.enter_context(patch.object(collector.subprocess, "run"))
+                mocks.enter_context(patch.object(collector.signal, "signal"))
+                mocks.enter_context(patch.object(collector, "run_clamped",
+                                                 side_effect=lambda pci, name, mhz, log, collect: collect(None)))
+                process = mocks.enter_context(patch.object(collector, "collect_process", return_value=0))
+                self.assertEqual(collector.main(), 0)
+                command = process.call_args.args[0]
+                self.assertEqual(command[command.index("--cpu-verify") + 1], expected)
 
     def test_inherited_visibility_is_rejected(self):
         with patch.dict(os.environ, {"HIP_VISIBLE_DEVICES": "1"}):

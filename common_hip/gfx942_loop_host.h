@@ -280,8 +280,9 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
     char params[384];
     snprintf(params, sizeof(params),
              "\"iterations\":%d,%s,\"num_blocks\":%d,\"threads_per_block\":%d,"
-             "\"verification\":\"full_cpu_v1\"",
-             launch.iterations, workload_params, launch.num_blocks, launch.threads_per_block);
+             "\"verification\":\"%s\"",
+             launch.iterations, workload_params, launch.num_blocks, launch.threads_per_block,
+             bench_verification_label("full_cpu_v1"));
 
     int kernel_iterations = launch.iterations;
     void *kernel_args[] = {&d_out, &kernel_iterations};

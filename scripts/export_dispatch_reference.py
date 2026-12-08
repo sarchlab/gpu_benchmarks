@@ -25,10 +25,15 @@ DIMS = [f"{kind}_Size_{axis}" for kind in ("Grid", "Workgroup") for axis in "XYZ
 
 def key(name, axis, x, params):
     params = dict(params)
-    params.pop("vector_add_warmup", None)  # fixed collection control
-    if params.get("sweep") == "cache_lines" and name in ("strided_access", "strided_store", "strided_read", "strided_write"):
+    params.pop("vector_add_warmup", None)  # checked separately against measured traces
+    name = LEGACY.get(name, name)
+    if name == "xcd_line_handoff":
+        params.setdefault("consumer_op", "read")  # original read-only handoff reference
+    if name == "memory_bandwidth" and isinstance(params.get("use_pinned_memory"), bool):
+        params["use_pinned_memory"] = str(params["use_pinned_memory"]).lower()
+    if params.get("sweep") in ("bytes", "cache_lines") and name in ("strided_read", "strided_write"):
         del params["sweep"]  # MGPUSim panel label, not a hardware parameter
-    return LEGACY.get(name, name), axis, x, tuple(sorted(params.items()))
+    return name, axis, x, tuple(sorted(params.items()))
 
 
 def read_dispatches(directory, run, expected, benchmark):
@@ -37,10 +42,14 @@ def read_dispatches(directory, run, expected, benchmark):
     symbols = {entry[0] for entry in expected}
     events = []
     queues = set()
+    warmers = []
+    starts = []
     for path in run["traces"]:
         with (directory / run["trace_dir"] / path).open(newline="") as f:
             for row in csv.DictReader(f):
                 name = row["Kernel_Name"]
+                if name.partition("(")[0] == "bench_warmer_kernel":
+                    warmers.append((path, row["Agent_Id"], int(row["End_Timestamp"])))
                 if name not in symbols:
                     # Some reference producers stored the symbol without its
                     # argument list. Preserve namespaces; never substring-match.
@@ -51,6 +60,7 @@ def read_dispatches(directory, run, expected, benchmark):
                 if end <= start:
                     raise ValueError("invalid target dispatch timestamps")
                 queues.add((path, row["Agent_Id"], row["Queue_Id"]))
+                starts.append(start)
                 events.append((int(row["Dispatch_Id"]), [name, *(int(row[k]) for k in DIMS)], end-start))
     if len(queues) > 1 or len({e[0] for e in events}) != len(events):
         raise ValueError(f"ambiguous dispatch order across files/agents/queues or repeated IDs in {run['trace_dir']}")
@@ -65,7 +75,27 @@ def read_dispatches(directory, run, expected, benchmark):
     if [e[1] for e in events] != expected:
         raise ValueError(f"dispatch signature mismatch in {run['trace_dir']}: "
                          f"expected {len(expected)} launches, observed {len(events)}")
-    return [e[2] for e in events]
+    target_file, target_agent, _ = next(iter(queues))
+    first_start = min(starts)
+    warmed = any((path, agent) == (target_file, target_agent) and end <= first_start
+                 for path, agent, end in warmers)
+    return [e[2] for e in events], warmed
+
+
+def warmup_settings(*layers):
+    values = set()
+    for layer in layers:
+        for k in ("clock_warmup", "vector_add_warmup"):
+            if k not in layer:
+                continue
+            setting = str(layer[k]).lower()
+            if setting in ("true", "vector_add"):
+                values.add(True)
+            elif setting in ("false", "none"):
+                values.add(False)
+            else:
+                raise ValueError(f"unrecognized {k}: {layer[k]!r}")
+    return values
 
 
 def export(collection, templates):
@@ -77,7 +107,7 @@ def export(collection, templates):
         k = key(c["benchmark"], c["axis"], c["x"], c["parameters"])
         if k in configs:
             raise ValueError(f"duplicate physical configuration {k}")
-        configs[k] = c["case"]
+        configs[k] = c
     reps = defaultdict(dict)
     with (collection / "runs.jsonl").open() as f:
         for line in f:
@@ -88,11 +118,12 @@ def export(collection, templates):
             case[r["rep"]] = r
 
     matched, uncollected, incomplete = set(), 0, set()
+    rejected = []
     output = []
     for path in templates:
         with gzip.open(path, "rt") as f:
-            series = json.load(f)["series"]
-        for s in series:
+            template = json.load(f)
+        for s in template["series"]:
             cases = []
             for old in s["cases"]:
                 params = {**s["parameters"], **old.get("parameters", {})}
@@ -100,28 +131,37 @@ def export(collection, templates):
                 if k not in configs:
                     uncollected += 1
                     continue
-                cid = configs[k]
+                config = configs[k]
+                cid = config["case"]
                 matched.add(cid)
                 runs = reps.get(cid, {})
                 if set(runs) != set(range(1, info["repetitions"]+1)) or any(r["status"] != "ok" for r in runs.values()):
                     incomplete.add(cid)
                     continue
-                expected = [launch[:-1] for launch in old["launches"]]
-                if not expected:
-                    raise ValueError(f"case {cid} has no expected launches")
-                traces = [read_dispatches(collection, r, expected, k[0]) for r in runs.values()]
+                try:
+                    expected = [launch[:-1] for launch in old["launches"]]
+                    if not expected:
+                        raise ValueError("no expected launches")
+                    modes = warmup_settings(template, s, old, params, config["parameters"])
+                    samples = [read_dispatches(collection, r, expected, k[0]) for r in runs.values()]
+                    traces, observed = zip(*samples)
+                    if len(modes.union(observed)) != 1:
+                        raise ValueError("vector-add warmup disagrees between runs, plan or template")
+                except (OSError, ValueError, KeyError, csv.Error) as exc:
+                    rejected.append({"benchmark": k[0], "case": cid, "template_case": old["case"], "reason": str(exc)})
+                    continue
                 identity = {field: old[field] for field in ("case", "x", "args", "parameters") if field in old}
-                cases.append({**identity, "repetitions": len(traces),
+                cases.append({**identity, "repetitions": len(traces), "vector_add_warmup": observed[0],
                               "launches": [[*sig, median(times)] for sig, times in zip(expected, zip(*traces))]})
             if cases:
                 identity = {field: s[field] for field in ("kind", "sample", "benchmark", "axis", "parameters")}
                 output.append({**identity, "cases": cases})
-    print(f"{len(matched)} matched configurations, {len(incomplete)} incomplete, "
+    print(f"{len(matched)} matched configurations, {len(incomplete)} incomplete, {len(rejected)} rejected template cases, "
           f"{len(configs)-len(matched)} hardware configurations without a template; "
           f"{uncollected} template cases outside this collection", file=sys.stderr)
     if not output:
-        raise ValueError("no complete matching configurations")
-    return {**info, "incomplete_cases": sorted(incomplete), "series": output}
+        raise ValueError("no complete matching configurations" + (f"; first rejection: {rejected[0]}" if rejected else ""))
+    return {**info, "incomplete_cases": sorted(incomplete), "rejected_cases": rejected, "series": output}
 
 
 def main():

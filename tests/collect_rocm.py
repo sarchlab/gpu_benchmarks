@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import collect_rocm as collector
+
+
+class ClockTest(unittest.TestCase):
+    def exercise(self, fail_set=False, interrupted=False, no_domain=False, restore_readback_error=False):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pci = "0000:45:00.0"
+            (root / pci).mkdir()
+            mode = root / pci / "power_dpm_force_performance_level"
+            mode.write_text("auto\n")
+            values = {"min": 500, "max": 2100}
+            readbacks = []
+            def smi(command, text):
+                self.assertEqual(command[:1], ["amd-smi"])
+                self.assertEqual(command[2:4], ["-g", pci])
+                if command[1] == "metric":
+                    readbacks.append(True)
+                    if restore_readback_error and len(readbacks) == 4:
+                        raise subprocess.CalledProcessError(1, command)
+                    return "".join(f" GFX_{i}:\n  CLK: 740 MHz\n  MIN_CLK: {values['min']} MHz\n"
+                                   f"  MAX_CLK: {values['max']} MHz\n" for i in range(7 if no_domain else 8))
+                self.assertEqual(command[4:6], ["-L", "sclk"])
+                bound, target = command[6:]
+                if fail_set and bound == "min" and target == "1680":
+                    raise subprocess.CalledProcessError(1, command)
+                mode.write_text("manual\n")
+                values[bound] = int(target)
+                self.assertLessEqual(values["min"], values["max"])
+            collected = []
+            def collect(tick):
+                collected.append(True)
+                tick()
+                if interrupted:
+                    raise KeyboardInterrupt
+                return 7
+            log = io.StringIO()
+            def run():
+                return collector.run_clamped(pci, "MI300X", 1680, log, collect, root, smi)
+            if fail_set:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run()
+            elif interrupted:
+                with self.assertRaises(KeyboardInterrupt):
+                    run()
+            elif no_domain:
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    run()
+            else:
+                self.assertEqual(run(), 7)
+            self.assertEqual(values, {"min": 500, "max": 2100})
+            self.assertEqual(mode.read_text().strip(), "auto")
+            self.assertEqual(bool(collected), not (fail_set or no_domain))
+            observations = [json.loads(row) for row in log.getvalue().splitlines()]
+            self.assertEqual(observations[-1]["event"], "before" if no_domain else "restored")
+            self.assertEqual(observations[0]["domains"]["GFX_0"]["CLK"], 740)
+    def test_success(self):
+        self.exercise()
+    def test_failed_readback_still_restores_limits(self):
+        self.exercise(restore_readback_error=True)
+    def test_failed_second_set_restores(self):
+        self.exercise(fail_set=True)
+    def test_interrupt_restores(self):
+        self.exercise(interrupted=True)
+    def test_missing_mi300x_domains_prevents_write(self):
+        self.exercise(no_domain=True)
+    def test_inherited_visibility_is_rejected(self):
+        with patch.dict(os.environ, {"HIP_VISIBLE_DEVICES": "1"}):
+            with self.assertRaisesRegex(ValueError, "visibility"):
+                collector.select_gpu(0)
+
+
+if __name__ == "__main__":
+    unittest.main()

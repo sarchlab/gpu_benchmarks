@@ -38,6 +38,12 @@ class TraceTest(unittest.TestCase):
                           num_waves=2, rounds=8, vector_add_warmup="true")
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"])
             env.update({"BENCH_PARAM_" + key: str(value) for key, value in params.items()})
+            saved = path / "saved"
+            saved.mkdir()
+            proc = subprocess.run(["python3", wrapper], env=dict(env, GPUBENCH_ROCPROF_OUTPUT=str(saved)),
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn("wide_write_x3", (saved / "device_kernel_trace.csv").read_text())
             for fault in ("", "no target", "two targets", "missing column", "wrong case"):
                 with self.subTest(fault=fault):
                     proc = subprocess.run(["python3", wrapper], env=dict(env, FAULT=fault),

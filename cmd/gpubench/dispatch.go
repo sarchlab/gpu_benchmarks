@@ -18,8 +18,9 @@ import (
 )
 
 func dispatchCommand() *cobra.Command {
-	var tier, benchmark, output string
+	var tier, benchmark, output, warmer string
 	var reps, timeout int
+	var calibration bool
 	cmd := &cobra.Command{Use: "collect-dispatches", Short: "Compile ROCm benchmarks and collect independent per-dispatch kernel traces", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if reps < 1 || timeout < 1 {
 			return fmt.Errorf("reps and timeout must be positive")
@@ -30,11 +31,26 @@ func dispatchCommand() *cobra.Command {
 				return fmt.Errorf("tier must be 1 through 5")
 			}
 		}
-		return collectDispatches(tier, benchmark, output, reps, timeout)
+		if warmer != "" && warmer != "true" && warmer != "false" {
+			return fmt.Errorf("vector-add-warmup must be true or false")
+		}
+		if calibration {
+			if tier != "" && tier != "1" && tier != "2" {
+				return errors.New("calibration covers tiers 1 and 2")
+			}
+			if warmer == "false" {
+				return errors.New("calibration requires vector-add warmup")
+			}
+			warmer = "true"
+		}
+		cmd.SilenceUsage = true
+		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration)
 	}}
+	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with an in-process vector-add warmer")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
 	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "New directory for raw traces, plan and run log")
+	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "", "Override declared vector-add warmers (true/false; default: per benchmark)")
 	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
 	return cmd
@@ -67,9 +83,29 @@ func writeDispatchJSON(path string, value interface{}) error {
 	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
-func collectDispatches(tier, benchmark, output string, reps, timeout int) error {
+func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool) error {
 	root := findRepoRoot()
 	selected := discoverBenchmarks(root, parseTier(tier), "", benchmark, "rocm")
+	if calibration {
+		native := selected[:0]
+		for _, b := range selected {
+			if b.Tier > 2 {
+				continue
+			}
+			declared := false
+			for _, p := range b.NonScalingParams {
+				if p.Name == "vector_add_warmup" {
+					declared = true
+					break
+				}
+			}
+			if !declared {
+				return fmt.Errorf("%s has no in-process vector-add warmer", b.Benchmark)
+			}
+			native = append(native, b)
+		}
+		selected = native
+	}
 	if len(selected) == 0 {
 		return errors.New("no matching ROCm benchmarks")
 	}
@@ -81,19 +117,17 @@ func collectDispatches(tier, benchmark, output string, reps, timeout int) error 
 	if err != nil {
 		return err
 	}
-	if err = os.Mkdir(dest, 0755); err != nil {
-		return err
+	overrides := map[string]string{}
+	if warmer != "" {
+		overrides["vector_add_warmup"] = warmer
 	}
 	var cases []dispatchCase
 	benches := make(map[string]*BenchmarkParams)
 	for _, b := range selected {
 		benches[b.Benchmark] = b
-		for _, cfg := range generateConfigs(b, true, nil, map[string]string{"vector_add_warmup": "true"}) {
+		for _, cfg := range generateConfigs(b, true, nil, overrides) {
 			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict})
 		}
-	}
-	if err = writeDispatchJSON(filepath.Join(dest, "plan.json"), cases); err != nil {
-		return err
 	}
 	revision, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
 	if err != nil {
@@ -102,6 +136,12 @@ func collectDispatches(tier, benchmark, output string, reps, timeout int) error 
 	version, err := exec.Command("rocprofv3", "--version").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("rocprofv3 --version: %w: %s", err, version)
+	}
+	if err = os.Mkdir(dest, 0755); err != nil {
+		return err
+	}
+	if err = writeDispatchJSON(filepath.Join(dest, "plan.json"), cases); err != nil {
+		return err
 	}
 	metadata := map[string]interface{}{"schema_version": 1, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
 	if err = writeDispatchJSON(filepath.Join(dest, "collection.json"), metadata); err != nil {
@@ -199,7 +239,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		return nil, fmt.Errorf("timed out after %ds", timeout)
 	}
 	if code != 0 {
-		return nil, fmt.Errorf("exit %d; see profiler.log", code)
+		return nil, fmt.Errorf("exit %d; see profiler.log and benchmark.jsonl", code)
 	}
 	data, err := os.ReadFile(stdoutPath)
 	if err != nil {
@@ -209,6 +249,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		return nil, fmt.Errorf("benchmark output: %s", joinLimited(v, 8))
 	}
 	var paths []string
+	warmerSeen := false
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -216,9 +257,11 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		if d.IsDir() || !strings.HasSuffix(d.Name(), "kernel_trace.csv") {
 			return nil
 		}
-		if err := validateDispatchCSV(path); err != nil {
+		seen, err := inspectDispatchCSV(path)
+		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
+		warmerSeen = warmerSeen || seen
 		rel, err := filepath.Rel(dir, path)
 		if err == nil {
 			paths = append(paths, rel)
@@ -231,19 +274,23 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	if len(paths) == 0 {
 		return nil, errors.New("no kernel trace CSV")
 	}
+	if requested, declared := c.Params["vector_add_warmup"]; declared && formatValue(requested) != strconv.FormatBool(warmerSeen) {
+		return nil, fmt.Errorf("requested vector_add_warmup=%v but raw trace warmer present=%v", requested, warmerSeen)
+	}
 	return paths, nil
 }
 
-func validateDispatchCSV(path string) error {
+func inspectDispatchCSV(path string) (bool, error) {
+	warmer := false
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	rdr := csv.NewReader(f)
 	header, err := rdr.Read()
 	if err != nil {
-		return err
+		return false, err
 	}
 	fields := map[string]int{}
 	for i, k := range header {
@@ -251,24 +298,26 @@ func validateDispatchCSV(path string) error {
 	}
 	for _, k := range []string{"Dispatch_Id", "Agent_Id", "Queue_Id", "Kernel_Name", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z", "Start_Timestamp", "End_Timestamp"} {
 		if _, ok := fields[k]; !ok {
-			return fmt.Errorf("missing %s", k)
+			return false, fmt.Errorf("missing %s", k)
 		}
 	}
 	for n := 0; ; n++ {
 		row, err := rdr.Read()
 		if err == io.EOF {
 			if n == 0 {
-				return errors.New("empty kernel trace")
+				return false, errors.New("empty kernel trace")
 			}
-			return nil
+			return warmer, nil
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
+		name, _, _ := strings.Cut(row[fields["Kernel_Name"]], "(")
+		warmer = warmer || name == "bench_warmer_kernel"
 		start, a := strconv.ParseUint(row[fields["Start_Timestamp"]], 10, 64)
 		end, b := strconv.ParseUint(row[fields["End_Timestamp"]], 10, 64)
 		if a != nil || b != nil || end <= start {
-			return fmt.Errorf("invalid dispatch timestamps on row %d", n+2)
+			return false, fmt.Errorf("invalid dispatch timestamps on row %d", n+2)
 		}
 	}
 }

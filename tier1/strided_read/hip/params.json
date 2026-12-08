@@ -148,6 +148,16 @@
         "off",
         "on"
       ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the suite vector-add warmer before the strided load. Disabled by default to preserve the original entry state.",
+      "type": "enum",
+      "default": "false",
+      "values": [
+        "true",
+        "false"
+      ]
     }
   ],
   "kernels": [

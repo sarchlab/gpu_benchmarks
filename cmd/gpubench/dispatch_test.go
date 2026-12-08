@@ -18,6 +18,7 @@ trace=$5; shift 6
 "$@"
 cat > "$trace/kernel_trace.csv" <<CSV
 Dispatch_Id,Agent_Id,Queue_Id,Kernel_Name,Start_Timestamp,End_Timestamp,Grid_Size_X,Grid_Size_Y,Grid_Size_Z,Workgroup_Size_X,Workgroup_Size_Y,Workgroup_Size_Z
+0,1,1,bench_warmer_kernel(float*),7,16,64,1,1,64,1,1
 1,1,1,work,20,31,64,1,1,64,1,1
 2,1,1,work,55,77,64,1,1,64,1,1
 CSV
@@ -58,7 +59,35 @@ func TestInvalidDispatchTimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateDispatchCSV(f); err == nil {
+	if _, err := inspectDispatchCSV(f); err == nil {
 		t.Fatal("accepted backwards timestamps")
+	}
+}
+
+func TestSelfProfiledDispatchUsesWrapperTrace(t *testing.T) {
+	dir := t.TempDir()
+	// A nested profiler would run this sentinel and fail the test.
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err := os.WriteFile(filepath.Join(dir, "rocprofv3"), []byte("#!/bin/sh\nexit 55\n"), 0755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `#!/bin/sh
+set -eu
+cat > "$GPUBENCH_ROCPROF_OUTPUT/device_kernel_trace.csv" <<CSV
+Dispatch_Id,Agent_Id,Queue_Id,Kernel_Name,Start_Timestamp,End_Timestamp,Grid_Size_X,Grid_Size_Y,Grid_Size_Z,Workgroup_Size_X,Workgroup_Size_Y,Workgroup_Size_Z
+1,1,1,wide_read_x4,10,50,64,1,1,64,1,1
+CSV
+echo '{"type":"kernel","name":"wide_read_x4","time_ms":1,"params":{"rounds":8}}'
+echo '{"type":"summary","total_time_ms":1}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "wide_memory"), []byte(body), 0755); err != nil {
+		t.Fatal(err)
+	}
+	b := &BenchmarkParams{Benchmark: "wide_memory", Tier: 1, Dir: dir, Kernels: []string{"wide_read_x4"}}
+	out := filepath.Join(dir, "out")
+	paths, err := profileDispatch(b, dispatchCase{Axis: "rounds", X: 8}, out, 10)
+	if err != nil || len(paths) != 1 || paths[0] != "device_kernel_trace.csv" {
+		t.Fatalf("%v: %v", paths, err)
 	}
 }

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from export_dispatch_reference import DIMS, export, read_dispatches
+from export_dispatch_reference import DIMS, export, key, read_dispatches
 
 
 class DispatchReference(unittest.TestCase):
@@ -37,7 +37,7 @@ class DispatchReference(unittest.TestCase):
         self.template.write_bytes(gzip.compress(json.dumps(dict(series=[
             dict(benchmark="foo", sample="original-sample", kind="full", axis="n", parameters={"block": 64},
                  cases=[dict(case=377, x=17, args=["-size=997"], repetitions=3,
-                             measured_ns=[888], clock_warmup="stale", launches=[[*self.sig, 10000], [*self.sig, 20000]])])])).encode()))
+                             measured_ns=[888], clock_warmup="vector_add", launches=[[*self.sig, 10000], [*self.sig, 20000]])])])).encode()))
 
     def test_reference(self):
         result = export(self.root, [self.template])
@@ -48,9 +48,33 @@ class DispatchReference(unittest.TestCase):
         self.assertEqual(c["launches"], [[*self.sig, 4], [*self.sig, 104]])
 
     def test_primer_and_signature(self):
-        self.assertEqual(read_dispatches(self.root, self.runs[0], [self.sig], "pointer_chasing_vector"), [101])
+        self.assertEqual(read_dispatches(self.root, self.runs[0], [self.sig], "pointer_chasing_vector"), ([101], True))
         with self.assertRaisesRegex(ValueError, "signature mismatch"):
             read_dispatches(self.root, self.runs[0], [self.sig], "foo")
+
+    def test_warmup_conflict_rejects_only_affected_case(self):
+        with gzip.open(self.template, "rt") as f:
+            template = json.load(f)
+        s = template["series"][0]
+        inconsistent = dict(s["cases"][0], case=999, clock_warmup="none")
+        s["cases"].append(inconsistent)
+        self.template.write_bytes(gzip.compress(json.dumps(template).encode()))
+        data = export(self.root, [self.template])
+        self.assertEqual([c["case"] for c in data["series"][0]["cases"]], [377])
+        self.assertEqual(data["series"][0]["cases"][0]["vector_add_warmup"], True)
+        self.assertEqual(data["rejected_cases"][0]["template_case"], 999)
+        self.assertIn("warmup", data["rejected_cases"][0]["reason"])
+
+    def test_known_template_encodings(self):
+        for label in ("bytes", "cache_lines"):
+            self.assertEqual(key("strided_store", "n", 8, dict(sweep=label)),
+                             key("strided_write", "n", 8, {}))
+        self.assertEqual(key("memory_bandwidth", "n", 8, dict(use_pinned_memory=True)),
+                         key("memory_bandwidth", "n", 8, dict(use_pinned_memory="true")))
+        self.assertEqual(key("xcd_line_handoff", "n", 8, {}),
+                         key("xcd_line_handoff", "n", 8, dict(consumer_op="read")))
+        self.assertNotEqual(key("xcd_line_handoff", "n", 8, {}),
+                            key("xcd_line_handoff", "n", 8, dict(consumer_op="read_write")))
 
     def test_partial_is_not_a_complete_median(self):
         (self.root / "runs.jsonl").write_text(json.dumps(self.runs[0])+"\n")

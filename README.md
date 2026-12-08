@@ -93,33 +93,52 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 
 ### Notes for MI300X data collection
 
-**Collect the whole ROCm suite, per dispatch.** From a checkout with the
-[build prerequisites](#prerequisites), Go 1.24+, `rocprofv3`, and dependencies
-for the desired workloads installed, give the collaborator one command:
+**Collect the ROCm Tier 1 and Tier 2 calibration suite.** From a checkout on a Linux
+ROCm host with the [build prerequisites](#prerequisites), Go 1.24+, Python 3,
+`rocprofv3`, `amd-smi`, and access to set and restore the GPU clock, run:
 
 ```sh
-go run ./cmd/gpubench collect-dispatches --output dispatch-collection
+python3 scripts/collect_rocm.py --output dispatch-collection
 ```
 
-This compiles the selected native benchmarks, sweeps each ROCm manifest’s
-scaling and non-scaling configurations, and runs **seven independent processes
-per configuration** under `rocprofv3 --kernel-trace`. Declared vector-add
-warmers are enabled. Each run retains the original kernel trace CSV(s),
-including repeated symbols, warmers, and primers. The two vector-bandwidth
-wrappers retain their own profiler output. Capture uses no performance counters
-or ATT. Verify the target GPU and clock settings before starting (see below).
-Tier 4/5 Python workloads need their own libraries/models. Select a subset with
-`--tier` or `--benchmark`, and change repetitions with `--reps`. The directory
-must be new. Failures are recorded in `runs.jsonl`; collection continues and
-exits nonzero if any repetition failed. Send the whole **dispatch-collection/**
-directory, including `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.
+The script builds the benchmarks, sweeps all declared scaling and non-scaling
+configurations and runs **seven independent processes per configuration** under
+`rocprofv3 --kernel-trace`. Each starts the suite’s independent vector-add
+warmer on scratch memory in the benchmark process before measuring. No target
+workload is replayed for clock warmup. The scalar/vector pointer chases retain
+their intentional chain primers. All algorithm stages and the original trace
+CSVs, including repeated launches, primers and scratch warmers, are preserved.
+The wide and sustained bandwidth wrappers keep their own profiler trace.
+Timing uses dispatch timestamps without performance counters or ATT.
+
+On a multi-GPU host, supply `--gpu HIP_INDEX` with device visibility masks
+unset. The script resolves that index to its PCI address, exposes only that
+GPU to the workloads, saves its initial GFX limits and performance level,
+sets both bounds to 1,680 MHz by default, and verifies the readback (all eight
+GFX domains on MI300X). Override the requested frequency with `--clock-mhz`.
+`clocks.jsonl` records configured bounds and actual frequency samples during
+the sweep. The sampled frequency can differ from the requested limits.
+Completion, benchmark failure and handled interruptions restore the prior state.
+Run on an exclusively available GPU with no competing clock controls.
+
+For a shorter campaign select `--tier` or `--benchmark`, or override
+`--reps`. Use a fresh output directory for each campaign. There is no in-place
+resume. Individual failures are retained in the run log; remaining cases
+continue and the command exits nonzero if any repetition failed. Send the whole
+**dispatch-collection/** directory, including the clock log and the `collection/`
+subdirectory with `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.
+
+For separate collection across any of the five ROCm tiers, use
+`go run ./cmd/gpubench collect-dispatches --output all-tier-dispatches`.
+That generic command leaves clocks alone and uses each manifest’s warmup
+settings. Tier 3–5 workloads need their own libraries, models or services.
 
 **Use returned data in MGPUSim.** From this repository, supply the current
 MGPUSim hardware reference as a template for simulator arguments and expected
 launches. Repeat `--template` for other reference sources in the release plan.
 
 ```sh
-python3 scripts/export_dispatch_reference.py dispatch-collection \
+python3 scripts/export_dispatch_reference.py dispatch-collection/collection \
   --template ../mgpusim/gpu_perf_scripts/calibration/release/mi300x-v1.2.json.gz \
   --output collaborator-reference.json.gz
 ```
@@ -129,8 +148,15 @@ Use the resulting file with the release calibration workflow script's
 the independent `End_Timestamp - Start_Timestamp` values in nanoseconds. It
 checks launch names, geometry and order, retains separate same-name launches,
 and excludes the first (primer) launch for scalar/vector pointer chasing.
-Incomplete configurations and hardware cases with no matching simulator
-template are reported; their raw measurements remain available. No template
+Each exported case records whether the raw trace showed a vector-add warmer
+completing before the first target on its GPU. Explicitly contradictory
+warmup settings, inconsistent launches and ambiguous submission order reject
+that case; templates lacking historical warmup metadata provide no evidence
+of the old warmup state. The export reports rejected and incomplete cases
+while preserving valid cases. All raw measurements remain available.
+Coverage follows the hardware manifests: dedicated MGPUSim campaigns such
+as the extended cache-line stride and loop-head layout sweeps have additional
+points outside those manifests. No template
 timings enter the new reference.
 
 Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0) on 2026-11-26:

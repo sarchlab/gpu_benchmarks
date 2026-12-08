@@ -138,6 +138,8 @@ int main()
     uint32_t step = buffer ? layout.lane_index_step : stride;
     void *input_arg = buffer ? static_cast<void *>(&descriptor) : static_cast<void *>(&d_input);
     void *args[] = {input_arg, &d_output, &step, &count};
+    const bool warm = setting("BENCH_PARAM_vector_add_warmup", "false", "true");
+    if (warm) bench_pass_warm();
     bench_timer_t timer;
     bench_timer_create(&timer);
     const bench_lap_t lap = bench_time_op(&timer, [&]() {
@@ -165,9 +167,9 @@ int main()
              "\"load_mode\":\"%s\",\"cache_swizzle\":\"%s\",\"address_swizzle\":\"%s\","
              "\"cache_policy\":\"%s\",\"load_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
-             "\"verification\":\"full_cpu_v1\"",
+             "\"verification\":\"full_cpu_v1\",\"vector_add_warmup\":%s",
              waves, stride, count, buffer ? "buffer" : "global",
-             cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", threads);
+             cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", threads, warm ? "true" : "false");
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

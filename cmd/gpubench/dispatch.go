@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -49,7 +50,7 @@ func dispatchCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with an in-process vector-add warmer")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
-	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "New directory for raw traces, plan and run log")
+	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "Collection directory for raw traces, plan and run log")
 	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "", "Override declared vector-add warmers (true/false; default: per benchmark)")
 	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
@@ -137,17 +138,42 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err != nil {
 		return fmt.Errorf("rocprofv3 --version: %w: %s", err, version)
 	}
-	if err = os.Mkdir(dest, 0755); err != nil {
+	if err := os.MkdirAll(dest, 0755); err != nil {
 		return err
 	}
-	if err = writeDispatchJSON(filepath.Join(dest, "plan.json"), cases); err != nil {
+	lock, err := os.Open(dest)
+	if err != nil {
 		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("lock collection directory: %w", err)
 	}
 	metadata := map[string]interface{}{"schema_version": 1, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
-	if err = writeDispatchJSON(filepath.Join(dest, "collection.json"), metadata); err != nil {
+	completed := make(map[[2]int]bool)
+	entries, err := os.ReadDir(dest)
+	if err != nil {
 		return err
 	}
-	log, err := os.Create(filepath.Join(dest, "runs.jsonl"))
+	resume := len(entries) > 0
+	if resume {
+		if err := validateDispatchResume(root, dest, cases, metadata); err != nil {
+			return err
+		}
+		completed, err = recoverDispatchLog(dest, cases, reps)
+		if err != nil {
+			return err
+		}
+		eprintf("Resuming: %d/%d repetitions already complete\n", len(completed), len(cases)*reps)
+	} else {
+		if err := writeDispatchJSON(filepath.Join(dest, "plan.json"), cases); err != nil {
+			return err
+		}
+		if err := writeDispatchJSON(filepath.Join(dest, "collection.json"), metadata); err != nil {
+			return err
+		}
+	}
+	log, err := os.OpenFile(filepath.Join(dest, "runs.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
@@ -162,18 +188,33 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	failed := 0
 	for _, c := range cases {
 		b := benches[c.Benchmark]
-		if last != c.Benchmark {
-			last = c.Benchmark
-			compiled = cmdCompile(strconv.Itoa(b.Tier), b.Suite, b.Benchmark, "rocm", 0, false) == ExitOK
-		}
 		for rep := 1; rep <= reps; rep++ {
 			if interrupted.Load() {
 				return fmt.Errorf("collection interrupted; completed runs retained in %s", dest)
+			}
+			if completed[[2]int{c.ID, rep}] {
+				continue
+			}
+			if last != c.Benchmark {
+				last = c.Benchmark
+				compiled = cmdCompile(strconv.Itoa(b.Tier), b.Suite, b.Benchmark, "rocm", 0, false) == ExitOK
 			}
 			run := dispatchRun{Case: c.ID, Rep: rep, Status: "ok", Started: time.Now().UTC(), TraceDir: filepath.Join("dispatch", c.Benchmark, strconv.Itoa(c.ID), strconv.Itoa(rep))}
 			if !compiled {
 				run.Error = "benchmark compilation failed"
 			} else {
+				if resume {
+					// A stopped profiler can leave partial files in its original directory.
+					parent := filepath.Dir(filepath.Join(dest, run.TraceDir))
+					if err := os.MkdirAll(parent, 0755); err != nil {
+						return err
+					}
+					dir, err := os.MkdirTemp(parent, strconv.Itoa(rep)+"-retry-")
+					if err != nil {
+						return err
+					}
+					run.TraceDir, _ = filepath.Rel(dest, dir)
+				}
 				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout)
 				if e != nil {
 					run.Error = e.Error()

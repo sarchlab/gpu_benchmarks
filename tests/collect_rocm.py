@@ -76,6 +76,22 @@ class ClockTest(unittest.TestCase):
         self.exercise(interrupted=True)
     def test_missing_mi300x_domains_prevents_write(self):
         self.exercise(no_domain=True)
+    def test_resume_appends_clock_sessions_and_excludes_a_second_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            header = json.dumps(dict(pci="pci", gpu="MI300X", requested_mhz=1680)) + "\n"
+            with collector.campaign_clock_log(root, "pci", "MI300X", 1680) as log:
+                log.write(header)
+                with self.assertRaises(BlockingIOError):
+                    with collector.campaign_clock_log(root, "pci", "MI300X", 1680):
+                        self.fail("concurrent collection")
+            with self.assertRaises(ValueError):
+                with collector.campaign_clock_log(root, "pci", "MI300X", 1200):
+                    self.fail("mixed clocks")
+            with collector.campaign_clock_log(root, "pci", "MI300X", 1680) as log:
+                log.write(header)
+            self.assertEqual((root / "clocks.jsonl").read_text(), header * 2)
+
     def test_inherited_visibility_is_rejected(self):
         with patch.dict(os.environ, {"HIP_VISIBLE_DEVICES": "1"}):
             with self.assertRaisesRegex(ValueError, "visibility"):

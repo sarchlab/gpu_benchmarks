@@ -122,8 +122,13 @@ Completion, benchmark failure and handled interruptions restore the prior state.
 Run on an exclusively available GPU with no competing clock controls.
 
 For a shorter campaign select `--tier` or `--benchmark`, or override
-`--reps`. Use a fresh output directory for each campaign. There is no in-place
-resume. Individual failures are retained in the run log; remaining cases
+`--reps`. Run the same command with the same output directory after stopping the previous
+collector. An empty directory starts a new sweep. An existing campaign skips
+successful repetitions with recorded trace files and reruns failed, incomplete,
+and missing repetitions. The plan, repetition count, host, GPU, clock setting
+and profiler version must match. Interrupted v1.3 campaigns can be continued
+when the original commit is available locally and the benchmark sources match.
+Use a different output directory to repeat a campaign from scratch. Individual failures are retained in the run log; remaining cases
 continue and the command exits nonzero if any repetition failed. Send the whole
 **dispatch-collection/** directory, including the clock log and the `collection/`
 subdirectory with `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.

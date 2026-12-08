@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Collect ROCm Tier 1/2 calibration traces on a single clock-controlled GPU."""
 import argparse
+from contextlib import contextmanager
 import ctypes
 import datetime as dt
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -150,11 +152,35 @@ def collect_process(command, env, sample):
             p.wait()
 
 
+@contextmanager
+def campaign_clock_log(output, bdf, name, mhz):
+    # Lock the directory before touching clocks, including on the first run.
+    fd = os.open(output, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path = output / "clocks.jsonl"
+        if any(output.iterdir()) and not path.is_file():
+            raise ValueError("existing output has no ROCm clock log; choose an empty directory")
+        with path.open("a+", encoding="utf-8") as log:
+            log.seek(0)
+            first = log.readline()
+            if first:
+                previous = json.loads(first)
+                if (previous["pci"], previous["gpu"], previous["requested_mhz"]) != (bdf, name, mhz):
+                    raise ValueError("resume requires the original GPU and clock setting")
+            elif (output / "collection").exists():
+                raise ValueError("missing clock history for existing collection")
+            log.seek(0, os.SEEK_END)
+            yield log
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpu", type=int, help="physical HIP device index (required with multiple GPUs)")
     parser.add_argument("--clock-mhz", type=int, default=1680, help="verified minimum and maximum GFX clock")
-    parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="new output directory")
+    parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="collection directory (automatically resumes an existing campaign)")
     parser.add_argument("--tier", choices=("1", "2"))
     parser.add_argument("--benchmark")
     parser.add_argument("--reps", type=int, default=7)
@@ -163,8 +189,6 @@ def main():
     if min(args.clock_mhz, args.reps) < 1 or (args.timeout is not None and args.timeout < 1):
         parser.error("clock, repetitions and timeout must be positive")
     output = args.output.resolve()
-    if output.exists():
-        parser.error(f"output already exists: {output}")
     for tool in ("go", "rocprofv3", "amd-smi"):
         if not shutil.which(tool):
             parser.error(f"required executable missing: {tool}")
@@ -178,16 +202,17 @@ def main():
             if getattr(args, flag) is not None:
                 command.extend(["--" + flag, str(getattr(args, flag))])
         env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index)}
-        output.mkdir()
+        output.mkdir(exist_ok=True)
 
         def interrupt(signum, frame):
             raise KeyboardInterrupt
 
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, interrupt)
-        with (output / "clocks.jsonl").open("x", encoding="utf-8") as log:
+        with campaign_clock_log(output, bdf, name, args.clock_mhz) as log:
             return run_clamped(bdf, name, args.clock_mhz, log,
                                lambda sample: collect_process(command, env, sample))
+
 
 
 if __name__ == "__main__":

@@ -1,0 +1,274 @@
+package main
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+)
+
+func dispatchCommand() *cobra.Command {
+	var tier, benchmark, output string
+	var reps, timeout int
+	cmd := &cobra.Command{Use: "collect-dispatches", Short: "Compile ROCm benchmarks and collect independent per-dispatch kernel traces", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if reps < 1 || timeout < 1 {
+			return fmt.Errorf("reps and timeout must be positive")
+		}
+		if tier != "" {
+			n, err := strconv.Atoi(tier)
+			if err != nil || n < 1 || n > 5 {
+				return fmt.Errorf("tier must be 1 through 5")
+			}
+		}
+		return collectDispatches(tier, benchmark, output, reps, timeout)
+	}}
+	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
+	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
+	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "New directory for raw traces, plan and run log")
+	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
+	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
+	return cmd
+}
+
+type dispatchCase struct {
+	ID        int                    `json:"case"`
+	Benchmark string                 `json:"benchmark"`
+	Tier      int                    `json:"tier"`
+	Axis      string                 `json:"axis"`
+	X         interface{}            `json:"x"`
+	Params    map[string]interface{} `json:"parameters"`
+}
+
+type dispatchRun struct {
+	Case     int       `json:"case"`
+	Rep      int       `json:"rep"`
+	Status   string    `json:"status"`
+	Started  time.Time `json:"started_at"`
+	TraceDir string    `json:"trace_dir"`
+	Traces   []string  `json:"traces,omitempty"`
+	Error    string    `json:"error,omitempty"`
+}
+
+func writeDispatchJSON(path string, value interface{}) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0644)
+}
+
+func collectDispatches(tier, benchmark, output string, reps, timeout int) error {
+	root := findRepoRoot()
+	selected := discoverBenchmarks(root, parseTier(tier), "", benchmark, "rocm")
+	if len(selected) == 0 {
+		return errors.New("no matching ROCm benchmarks")
+	}
+	if _, err := exec.LookPath("rocprofv3"); err != nil {
+		return err
+	}
+	// Refuse to mix runs and to overwrite previous traces.
+	dest, err := filepath.Abs(output)
+	if err != nil {
+		return err
+	}
+	if err = os.Mkdir(dest, 0755); err != nil {
+		return err
+	}
+	var cases []dispatchCase
+	benches := make(map[string]*BenchmarkParams)
+	for _, b := range selected {
+		benches[b.Benchmark] = b
+		for _, cfg := range generateConfigs(b, true, nil, map[string]string{"vector_add_warmup": "true"}) {
+			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict})
+		}
+	}
+	if err = writeDispatchJSON(filepath.Join(dest, "plan.json"), cases); err != nil {
+		return err
+	}
+	revision, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return err
+	}
+	version, err := exec.Command("rocprofv3", "--version").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("rocprofv3 --version: %w: %s", err, version)
+	}
+	metadata := map[string]interface{}{"schema_version": 1, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
+	if err = writeDispatchJSON(filepath.Join(dest, "collection.json"), metadata); err != nil {
+		return err
+	}
+	log, err := os.Create(filepath.Join(dest, "runs.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	enc := json.NewEncoder(log)
+	setupInterruptHandler()
+	eprintf("%d configurations, %d repetitions each; collecting in %s\n", len(cases), reps, dest)
+	// Build one benchmark at a time so an unavailable optional dependency does
+	// not prevent collecting the rest or cause a stale binary to be profiled.
+	var last string
+	var compiled bool
+	failed := 0
+	for _, c := range cases {
+		b := benches[c.Benchmark]
+		if last != c.Benchmark {
+			last = c.Benchmark
+			compiled = cmdCompile(strconv.Itoa(b.Tier), b.Suite, b.Benchmark, "rocm", 0, false) == ExitOK
+		}
+		for rep := 1; rep <= reps; rep++ {
+			if interrupted.Load() {
+				return fmt.Errorf("collection interrupted; completed runs retained in %s", dest)
+			}
+			run := dispatchRun{Case: c.ID, Rep: rep, Status: "ok", Started: time.Now().UTC(), TraceDir: filepath.Join("dispatch", c.Benchmark, strconv.Itoa(c.ID), strconv.Itoa(rep))}
+			if !compiled {
+				run.Error = "benchmark compilation failed"
+			} else {
+				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout)
+				if e != nil {
+					run.Error = e.Error()
+				} else {
+					run.Traces = paths
+				}
+			}
+			if run.Error != "" {
+				run.Status = "failed"
+				failed++
+				eprintf("case %d/%d %s rep %d: %s\n", c.ID, len(cases), b.Benchmark, rep, run.Error)
+			}
+			if err = enc.Encode(run); err != nil {
+				return err
+			}
+		}
+		if c.ID%100 == 0 {
+			eprintf("Completed %d/%d configurations (%d failed repetitions)\n", c.ID, len(cases), failed)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d failed repetitions; see %s", failed, log.Name())
+	}
+	return nil
+}
+
+func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int) ([]string, error) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, err
+	}
+	// Inherited BENCH_PARAM_* would silently change configurations whose
+	// manifests don't declare those knobs. Only pass the explicit plan values.
+	env := []string{}
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "BENCH_PARAM_") && !strings.HasPrefix(v, "GPUBENCH_ROCPROF_OUTPUT=") {
+			env = append(env, v)
+		}
+	}
+	env = append(env, "BENCH_PARAM_"+c.Axis+"="+formatValue(c.X))
+	for k, v := range c.Params {
+		env = append(env, "BENCH_PARAM_"+k+"="+formatValue(v))
+	}
+	cmd := getBenchCommand(b)
+	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory"
+	stdoutPath := filepath.Join(dir, "benchmark.jsonl")
+	if ownTrace {
+		env = append(env, "GPUBENCH_ROCPROF_OUTPUT="+dir)
+	} else {
+		// Isolate benchmark stdout from the profiler's own console output.
+		cmd = append([]string{"rocprofv3", "--kernel-trace", "-f", "csv", "-d", dir, "--", "sh", "-c", `out=$1; shift; exec "$@" >"$out"`, "gpubench", stdoutPath}, cmd...)
+	}
+	code, out, stderr, timedOut := runBenchmarkProc(cmd, env, timeout, false, b.Dir)
+	if ownTrace {
+		if err := os.WriteFile(stdoutPath, []byte(out), 0644); err != nil {
+			return nil, err
+		}
+		out = ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, "profiler.log"), []byte(out+stderr), 0644); err != nil {
+		return nil, err
+	}
+	if timedOut {
+		return nil, fmt.Errorf("timed out after %ds", timeout)
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("exit %d; see profiler.log", code)
+	}
+	data, err := os.ReadFile(stdoutPath)
+	if err != nil {
+		return nil, err
+	}
+	if v := validateRun(parseOutput(string(data)), b.Kernels, expectedRunParams(c.Axis, c.X, c.Params)); len(v) > 0 {
+		return nil, fmt.Errorf("benchmark output: %s", joinLimited(v, 8))
+	}
+	var paths []string
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), "kernel_trace.csv") {
+			return nil
+		}
+		if err := validateDispatchCSV(path); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err == nil {
+			paths = append(paths, rel)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("no kernel trace CSV")
+	}
+	return paths, nil
+}
+
+func validateDispatchCSV(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	rdr := csv.NewReader(f)
+	header, err := rdr.Read()
+	if err != nil {
+		return err
+	}
+	fields := map[string]int{}
+	for i, k := range header {
+		fields[k] = i
+	}
+	for _, k := range []string{"Dispatch_Id", "Agent_Id", "Queue_Id", "Kernel_Name", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z", "Start_Timestamp", "End_Timestamp"} {
+		if _, ok := fields[k]; !ok {
+			return fmt.Errorf("missing %s", k)
+		}
+	}
+	for n := 0; ; n++ {
+		row, err := rdr.Read()
+		if err == io.EOF {
+			if n == 0 {
+				return errors.New("empty kernel trace")
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		start, a := strconv.ParseUint(row[fields["Start_Timestamp"]], 10, 64)
+		end, b := strconv.ParseUint(row[fields["End_Timestamp"]], 10, 64)
+		if a != nil || b != nil || end <= start {
+			return fmt.Errorf("invalid dispatch timestamps on row %d", n+2)
+		}
+	}
+}

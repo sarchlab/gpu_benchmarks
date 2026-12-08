@@ -77,6 +77,9 @@ jobs:
       - name: Test gpubench
         run: go test ./cmd/gpubench
 
+      - name: Test dispatch calibration export
+        run: python3 tests/export_dispatch_reference.py
+
       - name: Check loop-head layout sweep
         run: python3 tests/loop_wait_layout_plan.py
 

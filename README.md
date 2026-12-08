@@ -93,6 +93,46 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 
 ### Notes for MI300X data collection
 
+**Collect the whole ROCm suite, per dispatch.** From a checkout with the
+[build prerequisites](#prerequisites), Go 1.24+, `rocprofv3`, and dependencies
+for the desired workloads installed, give the collaborator one command:
+
+```sh
+go run ./cmd/gpubench collect-dispatches --output dispatch-collection
+```
+
+This compiles the selected native benchmarks, sweeps each ROCm manifest’s
+scaling and non-scaling configurations, and runs **seven independent processes
+per configuration** under `rocprofv3 --kernel-trace`. Declared vector-add
+warmers are enabled. Each run retains the original kernel trace CSV(s),
+including repeated symbols, warmers, and primers. The two vector-bandwidth
+wrappers retain their own profiler output. Capture uses no performance counters
+or ATT. Verify the target GPU and clock settings before starting (see below).
+Tier 4/5 Python workloads need their own libraries/models. Select a subset with
+`--tier` or `--benchmark`, and change repetitions with `--reps`. The directory
+must be new. Failures are recorded in `runs.jsonl`; collection continues and
+exits nonzero if any repetition failed. Send the whole **dispatch-collection/**
+directory, including `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.
+
+**Use returned data in MGPUSim.** From this repository, supply the current
+MGPUSim hardware reference as a template for simulator arguments and expected
+launches. Repeat `--template` for other reference sources in the release plan.
+
+```sh
+python3 scripts/export_dispatch_reference.py dispatch-collection \
+  --template ../mgpusim/gpu_perf_scripts/calibration/release/mi300x-v1.2.json.gz \
+  --output collaborator-reference.json.gz
+```
+
+Use the resulting file with the release calibration workflow script's
+`--reference` option. The exporter computes each launch ordinal’s median of
+the independent `End_Timestamp - Start_Timestamp` values in nanoseconds. It
+checks launch names, geometry and order, retains separate same-name launches,
+and excludes the first (primer) launch for scalar/vector pointer chasing.
+Incomplete configurations and hardware cases with no matching simulator
+template are reported; their raw measurements remain available. No template
+timings enter the new reference.
+
 Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0) on 2026-11-26:
 
 - **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.

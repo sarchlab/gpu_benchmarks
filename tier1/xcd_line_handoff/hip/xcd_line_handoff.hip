@@ -43,6 +43,8 @@ int main()
         {512,1024,4096,16384,32768,65536,131072,196608,229376,262144,294912,327680,393216});
     const unsigned writers = number("BENCH_PARAM_writers_per_line", {1,2,4});
     const bool other = option("BENCH_PARAM_consumer_buffer", "same", "other");
+    const bool rmw = option("BENCH_PARAM_consumer_op", "read", "read_write");
+    const char *consumer_name = rmw ? "xcd_line_consumer_rmw" : "xcd_line_consumer";
     const bool diagnostic = option("XCD_HANDOFF_DIAGNOSTIC", "0", "1");
     unsigned tiles = kib / 512, mask = writers - 1;
     const size_t bytes = size_t(kib) * 1024;
@@ -60,7 +62,7 @@ int main()
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, diagnostic ?
         _binary_xcd_line_handoff_diag_hsaco_start : _binary_xcd_line_handoff_hsaco_start));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&produce, module, producer_name));
-    BENCH_TIMING_CHECK(hipModuleGetFunction(&consume, module, "xcd_line_consumer"));
+    BENCH_TIMING_CHECK(hipModuleGetFunction(&consume, module, consumer_name));
     uint32_t *data, *control, *sums, *placement = nullptr;
     BENCH_TIMING_CHECK(hipMalloc(&data, bytes));
     BENCH_TIMING_CHECK(hipMalloc(&control, bytes));
@@ -93,15 +95,19 @@ int main()
     });
     bench_timer_destroy(&timer);
 
-    // Validate stores on both paths and independently check every lane sum,
-    // including the untouched control. All copies follow the consumer.
+    // All copies follow the timed pair. Lane sums always use pre-update data.
     std::vector<uint32_t> actual(threads), expected(threads);
     BENCH_TIMING_CHECK(hipMemcpy(words.data(), data, bytes, hipMemcpyDeviceToHost));
     BENCH_TIMING_CHECK(hipMemcpy(actual.data(), sums, threads * sizeof(uint32_t), hipMemcpyDeviceToHost));
     for (uint32_t i = 0; i < words.size(); ++i) {
         const uint32_t value = i ^ pattern;
-        if (words[i] != value) fail("Producer word differs from reference");
+        if (words[i] != value + uint32_t(rmw && !other)) fail("Producer allocation differs from reference");
         expected[i % threads] += value;
+    }
+    if (rmw) {
+        BENCH_TIMING_CHECK(hipMemcpy(words.data(), control, bytes, hipMemcpyDeviceToHost));
+        for (uint32_t i = 0; i < words.size(); ++i)
+            if (words[i] != (i ^ pattern) + uint32_t(other)) fail("Control allocation differs from reference");
     }
     if (actual != expected) fail("Consumer lane checksum differs from reference");
     if (diagnostic) {
@@ -121,9 +127,9 @@ int main()
     char params[256];
     snprintf(params, sizeof(params),
         "\"payload_kib\":%u,\"writers_per_line\":%u,\"consumer_buffer\":\"%s\","
-        "\"num_blocks\":%u,\"threads_per_block\":%u,\"verification\":\"full_cpu_v1\"",
-        kib, writers, other ? "other" : "same", groups, lanes);
+        "\"consumer_op\":\"%s\",\"num_blocks\":%u,\"threads_per_block\":%u,\"verification\":\"full_cpu_v1\"",
+        kib, writers, other ? "other" : "same", rmw ? "read_write" : "read", groups, lanes);
     bench_emit_iter(producer_name, 0, &producer, params);
-    bench_emit_iter("xcd_line_consumer", 0, &consumer, params);
+    bench_emit_iter(consumer_name, 0, &consumer, params);
     bench_emit_summary(producer.gpu_ms + consumer.gpu_ms);
 }

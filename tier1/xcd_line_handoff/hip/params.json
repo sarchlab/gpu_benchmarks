@@ -49,6 +49,16 @@
       ]
     },
     {
+      "name": "consumer_op",
+      "description": "Sum each input dword or sum and increment it in place.",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read",
+        "read_write"
+      ]
+    },
+    {
       "name": "vector_add_warmup",
       "description": "When true, run the untimed vector-add warmer once before the producer-consumer pair to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
       "type": "enum",
@@ -61,6 +71,7 @@
   ],
   "kernels": [
     "xcd_line_producer",
-    "xcd_line_consumer"
+    "xcd_line_consumer",
+    "xcd_line_consumer_rmw"
   ]
 }

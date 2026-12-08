@@ -85,7 +85,8 @@
 	s_waitcnt vmcnt(0)
 	finish PRODUCER, PRODUCER_BYTES
 
-	entry xcd_line_consumer
+	.macro consumer name, rmw
+	entry \name
 	s_load_dwordx4 s[4:7], s[0:1], 0 // input, lane sums
 	s_load_dword s8, s[0:1], 16      // tiles
 	s_lshl_b32 s9, s2, 6
@@ -95,17 +96,28 @@
 	v_mov_b32 v3, 0
 	s_waitcnt lgkmcnt(0)
 	s_lshl_b32 s8, s8, 2             // four grid-stride reads per tile
-.Lconsume:
+.Lconsume\@:
 	global_load_dword v4, v2, s[4:5]
+	.if !\rmw
 	v_add_u32 v2, 131072, v2
+	.endif
 	s_sub_u32 s8, s8, 1
 	s_cmp_lg_u32 s8, 0
 	s_waitcnt vmcnt(0)
 	v_add_u32 v3, v3, v4
-	s_cbranch_scc1 .Lconsume
+	.if \rmw
+	v_add_u32 v5, 1, v4
+	global_store_dword v2, v5, s[4:5]
+	v_add_u32 v2, 131072, v2
+	.endif
+	s_cbranch_scc1 .Lconsume\@
 	global_store_dword v1, v3, s[6:7]
 	s_waitcnt vmcnt(0)
-	finish xcd_line_consumer, 24
+	finish \name, 24
+	.endm
+
+	consumer xcd_line_consumer, 0
+	consumer xcd_line_consumer_rmw, 1
 
 	.amdgpu_metadata
 ---
@@ -132,6 +144,22 @@ amdhsa.kernels:
     .uniform_work_group_size: 1
   - .name: xcd_line_consumer
     .symbol: xcd_line_consumer.kd
+    .args:
+      - { .name: data, .offset: 0, .size: 8, .value_kind: global_buffer, .address_space: global }
+      - { .name: lane_sums, .offset: 8, .size: 8, .value_kind: global_buffer, .address_space: global }
+      - { .name: tiles, .offset: 16, .size: 4, .value_kind: by_value }
+    .kernarg_segment_size: 24
+    .kernarg_segment_align: 8
+    .group_segment_fixed_size: 0
+    .private_segment_fixed_size: 0
+    .sgpr_count: 16
+    .vgpr_count: 8
+    .agpr_count: 0
+    .wavefront_size: 64
+    .max_flat_workgroup_size: 64
+    .uniform_work_group_size: 1
+  - .name: xcd_line_consumer_rmw
+    .symbol: xcd_line_consumer_rmw.kd
     .args:
       - { .name: data, .offset: 0, .size: 8, .value_kind: global_buffer, .address_space: global }
       - { .name: lane_sums, .offset: 8, .size: 8, .value_kind: global_buffer, .address_space: global }

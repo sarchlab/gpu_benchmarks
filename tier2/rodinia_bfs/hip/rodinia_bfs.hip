@@ -258,33 +258,41 @@ int main(int argc, char** argv) {
     run_bfs_pass();
 
     // Verify every distance produced by the measured traversal, after timing.
-    HIP_CHECK(hipMemcpy(h_cost, d_cost, (size_t)num_nodes * sizeof(int), hipMemcpyDeviceToHost));
-    BfsWork work;
-    const std::vector<int> reference = bfs_reference(h_row_offsets, h_col_indices, num_nodes, &work);
     int errors = 0;
-    for (int v = 0; v < num_nodes; ++v) {
-        if (h_cost[v] != reference[v]) {
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_cost, d_cost, (size_t)num_nodes * sizeof(int), hipMemcpyDeviceToHost));
+        BfsWork work;
+        const std::vector<int> reference = bfs_reference(h_row_offsets, h_col_indices, num_nodes, &work);
+        for (int v = 0; v < num_nodes; ++v) {
+            if (h_cost[v] != reference[v]) {
+                if (errors < 10)
+                    fprintf(stderr, "MISMATCH cost[%d]: gpu=%d cpu=%d\n", v, h_cost[v], reference[v]);
+                ++errors;
+            }
+        }
+        if (bfs_levels != work.levels) {
             if (errors < 10)
-                fprintf(stderr, "MISMATCH cost[%d]: gpu=%d cpu=%d\n", v, h_cost[v], reference[v]);
+                fprintf(stderr, "MISMATCH BFS levels: gpu=%llu cpu=%llu\n", bfs_levels, work.levels);
             ++errors;
         }
-    }
-    if (bfs_levels != work.levels) {
-        if (errors < 10)
-            fprintf(stderr, "MISMATCH BFS levels: gpu=%llu cpu=%llu\n", bfs_levels, work.levels);
-        ++errors;
-    }
-    fprintf(stderr, "BFS verification: %s (%d distances, %d mismatches)\n",
-            errors ? "FAIL" : "PASS", num_nodes, errors);
+        fprintf(stderr, "BFS verification: %s (%d distances, %d mismatches)\n",
+                errors ? "FAIL" : "PASS", num_nodes, errors);
 
-    snprintf(params, sizeof(params),
-             "\"num_nodes\":%d,\"edges_per_node\":%d,\"block_size\":%d,"
-             "\"verification\":\"full_cpu_v1\",\"discovery_policy\":\"level_visited_atomic_v1\","
-             "\"bfs_levels\":%llu,\"frontier_edges\":%llu,\"discovery_atomics\":%llu,\"promotion_atomics\":%llu",
-             num_nodes, edges_per_node, block_size, bfs_levels,
-             work.frontier_edges, work.discovery_atomics, work.promotion_atomics);
-    fprintf(stderr, "BFS work: levels=%llu frontier_edges=%llu discovery_atomics=%llu promotion_atomics=%llu\n",
-            bfs_levels, work.frontier_edges, work.discovery_atomics, work.promotion_atomics);
+        snprintf(params, sizeof(params),
+                 "\"num_nodes\":%d,\"edges_per_node\":%d,\"block_size\":%d,"
+                 "\"verification\":\"full_cpu_v1\",\"discovery_policy\":\"level_visited_atomic_v1\","
+                 "\"bfs_levels\":%llu,\"frontier_edges\":%llu,\"discovery_atomics\":%llu,\"promotion_atomics\":%llu",
+                 num_nodes, edges_per_node, block_size, bfs_levels,
+                 work.frontier_edges, work.discovery_atomics, work.promotion_atomics);
+        fprintf(stderr, "BFS work: levels=%llu frontier_edges=%llu discovery_atomics=%llu promotion_atomics=%llu\n",
+                bfs_levels, work.frontier_edges, work.discovery_atomics, work.promotion_atomics);
+    } else {
+        snprintf(params, sizeof(params),
+                 "\"num_nodes\":%d,\"edges_per_node\":%d,\"block_size\":%d,"
+                 "\"verification\":\"skipped\",\"discovery_policy\":\"level_visited_atomic_v1\","
+                 "\"bfs_levels\":%llu",
+                 num_nodes, edges_per_node, block_size, bfs_levels);
+    }
 
     double total_gpu_ms = 0.0;
     bench_emit_iter("bfs_kernel", 0, &acc_kernel, params);

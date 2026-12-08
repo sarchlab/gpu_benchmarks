@@ -145,15 +145,19 @@ int main(int argc, char** argv) {
     dim3 block(block_size,block_size,block_size);
     dim3 grid((N+block_size-1)/block_size,(N+block_size-1)/block_size,(N+block_size-1)/block_size);
     char params[192];
-    snprintf(params, sizeof(params), "\"size\":%d,\"block_size\":%d,\"operator\":\"polybench_gpu_70ea4ca\",\"verification\":\"full_cpu_v1\"", N,block_size);
+    snprintf(params, sizeof(params), "\"size\":%d,\"block_size\":%d,\"operator\":\"polybench_gpu_70ea4ca\",\"verification\":\"%s\"", N,block_size, bench_verification_label("full_cpu_v1"));
     double total_gpu_ms = bench_run_once("conv3d_kernel", params, [&]() {
         conv3d_kernel<<<grid,block>>>(d_input,d_output,N);
     });
     bench_emit_summary(total_gpu_ms);
-    HIP_CHECK(hipMemcpy(h_output, d_output, bytes, hipMemcpyDeviceToHost));
-    const bool verified = verify_convolution3d(h_input,h_output,N);
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_output, d_output, bytes, hipMemcpyDeviceToHost));
+        const bool verified = verify_convolution3d(h_input,h_output,N);
+        passed = verified;
+    }
     HIP_CHECK(hipFree(d_input));
     HIP_CHECK(hipFree(d_output));
     free(h_input); free(h_output);
-    return verified ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

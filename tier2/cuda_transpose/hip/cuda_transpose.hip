@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
 
     char params[128];
     snprintf(params, sizeof(params),
-             "\"size\":%d,\"verification\":\"full_cpu_v1\"", N);
+             "\"size\":%d,\"verification\":\"%s\"", N, bench_verification_label("full_cpu_v1"));
 
     // Both variants read d_idata (never modified) and overwrite d_odata in
     // full; repeating a launch performs identical work regardless of the
@@ -198,23 +198,26 @@ int main(int argc, char** argv) {
         });
 
     // Verify naive transpose
-    HIP_CHECK(hipMemcpy(h_odata, d_odata, bytes, hipMemcpyDeviceToHost));
-    transpose_cpu(h_idata, h_ref, N, N);
+    bool verify_ok = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_odata, d_odata, bytes, hipMemcpyDeviceToHost));
+        transpose_cpu(h_idata, h_ref, N, N);
 
-    size_t naive_errors = 0;
-    for (size_t i = 0; i < num_elems; ++i) {
-        if (!std::isfinite(h_odata[i]) || !std::isfinite(h_ref[i]) ||
-            fabsf(h_odata[i] - h_ref[i]) > 1e-5f) {
-            if (naive_errors < 5) {
-                fprintf(stderr, "  Naive mismatch at %zu: got %f, expected %f\n",
-                        i, h_odata[i], h_ref[i]);
+        size_t naive_errors = 0;
+        for (size_t i = 0; i < num_elems; ++i) {
+            if (!std::isfinite(h_odata[i]) || !std::isfinite(h_ref[i]) ||
+                fabsf(h_odata[i] - h_ref[i]) > 1e-5f) {
+                if (naive_errors < 5) {
+                    fprintf(stderr, "  Naive mismatch at %zu: got %f, expected %f\n",
+                            i, h_odata[i], h_ref[i]);
+                }
+                naive_errors++;
             }
-            naive_errors++;
         }
+        fprintf(stderr, "  Naive verification: %s (%zu mismatches in %zu elements)\n",
+                (naive_errors == 0) ? "PASS" : "FAIL", naive_errors, num_elems);
+        verify_ok = (naive_errors == 0);
     }
-    fprintf(stderr, "  Naive verification: %s (%zu mismatches in %zu elements)\n",
-            (naive_errors == 0) ? "PASS" : "FAIL", naive_errors, num_elems);
-    bool verify_ok = (naive_errors == 0);
 
     // -----------------------------------------------------------------------
     // Variant 2: Optimized transpose (shared memory + bank-conflict-free)
@@ -227,22 +230,24 @@ int main(int argc, char** argv) {
         });
 
     // Verify optimized transpose
-    HIP_CHECK(hipMemcpy(h_odata, d_odata, bytes, hipMemcpyDeviceToHost));
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_odata, d_odata, bytes, hipMemcpyDeviceToHost));
 
-    size_t opt_errors = 0;
-    for (size_t i = 0; i < num_elems; ++i) {
-        if (!std::isfinite(h_odata[i]) || !std::isfinite(h_ref[i]) ||
-            fabsf(h_odata[i] - h_ref[i]) > 1e-5f) {
-            if (opt_errors < 5) {
-                fprintf(stderr, "  Optimized mismatch at %zu: got %f, expected %f\n",
-                        i, h_odata[i], h_ref[i]);
+        size_t opt_errors = 0;
+        for (size_t i = 0; i < num_elems; ++i) {
+            if (!std::isfinite(h_odata[i]) || !std::isfinite(h_ref[i]) ||
+                fabsf(h_odata[i] - h_ref[i]) > 1e-5f) {
+                if (opt_errors < 5) {
+                    fprintf(stderr, "  Optimized mismatch at %zu: got %f, expected %f\n",
+                            i, h_odata[i], h_ref[i]);
+                }
+                opt_errors++;
             }
-            opt_errors++;
         }
+        fprintf(stderr, "  Optimized verification: %s (%zu mismatches in %zu elements)\n",
+                (opt_errors == 0) ? "PASS" : "FAIL", opt_errors, num_elems);
+        if (opt_errors != 0) verify_ok = false;
     }
-    fprintf(stderr, "  Optimized verification: %s (%zu mismatches in %zu elements)\n",
-            (opt_errors == 0) ? "PASS" : "FAIL", opt_errors, num_elems);
-    if (opt_errors != 0) verify_ok = false;
 
     // -----------------------------------------------------------------------
     // Summary: sum of every recorded iteration's GPU event time

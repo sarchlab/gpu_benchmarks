@@ -27,7 +27,7 @@ echo profiler console
 	bench := `#!/bin/sh
 set -eu
 [ -z "${BENCH_PARAM_STALE:-}" ]
-[ "$BENCH_PARAM_size,$BENCH_PARAM_vector_add_warmup" = "64,true" ]
+[ "$BENCH_PARAM_size,$BENCH_PARAM_vector_add_warmup,$BENCH_PARAM_verify" = "64,true,true" ]
 echo '{"type":"kernel","name":"work","time_ms":1,"params":{"size":64}}'
 echo '{"type":"summary","total_time_ms":1}'
 `
@@ -37,7 +37,7 @@ echo '{"type":"summary","total_time_ms":1}'
 		}
 	}
 	output := filepath.Join(dir, "out")
-	paths, err := profileDispatch(&BenchmarkParams{Benchmark: "example", Tier: 1, Dir: dir, Kernels: []string{"work"}}, dispatchCase{Axis: "size", X: 64, Params: map[string]interface{}{"vector_add_warmup": "true"}}, output, 10)
+	paths, err := profileDispatch(&BenchmarkParams{Benchmark: "example", Tier: 1, Dir: dir, Kernels: []string{"work"}}, dispatchCase{Axis: "size", X: 64, Params: map[string]interface{}{"vector_add_warmup": "true"}}, output, 10, "on")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +74,7 @@ func TestSelfProfiledDispatchUsesWrapperTrace(t *testing.T) {
 	}
 	body := `#!/bin/sh
 set -eu
+[ "$BENCH_PARAM_verify" = false ]
 cat > "$GPUBENCH_ROCPROF_OUTPUT/device_kernel_trace.csv" <<CSV
 Dispatch_Id,Agent_Id,Queue_Id,Kernel_Name,Start_Timestamp,End_Timestamp,Grid_Size_X,Grid_Size_Y,Grid_Size_Z,Workgroup_Size_X,Workgroup_Size_Y,Workgroup_Size_Z
 1,1,1,wide_read_x4,10,50,64,1,1,64,1,1
@@ -86,7 +87,7 @@ echo '{"type":"summary","total_time_ms":1}'
 	}
 	b := &BenchmarkParams{Benchmark: "wide_memory", Tier: 1, Dir: dir, Kernels: []string{"wide_read_x4"}}
 	out := filepath.Join(dir, "out")
-	paths, err := profileDispatch(b, dispatchCase{Axis: "rounds", X: 8}, out, 10)
+	paths, err := profileDispatch(b, dispatchCase{Axis: "rounds", X: 8}, out, 10, "off")
 	if err != nil || len(paths) != 1 || paths[0] != "device_kernel_trace.csv" {
 		t.Fatalf("%v: %v", paths, err)
 	}

@@ -533,26 +533,31 @@ int main(int argc, char** argv)
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // ---- Verification against CPU reference (from the original COO) ----
-    HIP_CHECK(hipMemcpy(h_y, d_Ax, (size_t)dim * sizeof(float), hipMemcpyDeviceToHost));
-    float* ref = (float*)calloc((size_t)dim, sizeof(float));
-    for (int k = 0; k < nz; ++k)
-        ref[entries[k].row] += entries[k].val * h_x[entries[k].col];
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_y, d_Ax, (size_t)dim * sizeof(float), hipMemcpyDeviceToHost));
+        float* ref = (float*)calloc((size_t)dim, sizeof(float));
+        for (int k = 0; k < nz; ++k)
+            ref[entries[k].row] += entries[k].val * h_x[entries[k].col];
 
-    int errors = 0;
-    for (int r = 0; r < dim; ++r) {
-        float thresh = 1e-3f * fabsf(ref[r]) + 1e-4f;
-        if (!std::isfinite(h_y[r]) || !std::isfinite(ref[r]) ||
-            fabsf(h_y[r] - ref[r]) > thresh) {
-            if (errors < 5)
-                fprintf(stderr, "Mismatch row %d: got %.6f expected %.6f\n",
-                        r, h_y[r], ref[r]);
-            ++errors;
+        int errors = 0;
+        for (int r = 0; r < dim; ++r) {
+            float thresh = 1e-3f * fabsf(ref[r]) + 1e-4f;
+            if (!std::isfinite(h_y[r]) || !std::isfinite(ref[r]) ||
+                fabsf(h_y[r] - ref[r]) > thresh) {
+                if (errors < 5)
+                    fprintf(stderr, "Mismatch row %d: got %.6f expected %.6f\n",
+                            r, h_y[r], ref[r]);
+                ++errors;
+            }
         }
+        if (errors)
+            fprintf(stderr, "FAIL: %d mismatches in %d rows\n", errors, dim);
+        else
+            fprintf(stderr, "PASS (%d/%d rows verified)\n", dim, dim);
+    free(ref);
+        passed = errors == 0;
     }
-    if (errors)
-        fprintf(stderr, "FAIL: %d mismatches in %d rows\n", errors, dim);
-    else
-        fprintf(stderr, "PASS (%d/%d rows verified)\n", dim, dim);
 
     HIP_CHECK(hipFree(d_data));
     HIP_CHECK(hipFree(d_indices));
@@ -560,9 +565,9 @@ int main(int argc, char** argv)
     HIP_CHECK(hipFree(d_nzcnt));
     HIP_CHECK(hipFree(d_x));
     HIP_CHECK(hipFree(d_Ax));
-    free(entries); free(ref);
+    free(entries);
     free(h_data); free(h_ptr); free(h_nzcnt); free(h_indices); free(h_perm);
     free(h_x); free(h_y);
 
-    return (errors > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

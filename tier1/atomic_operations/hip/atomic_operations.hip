@@ -45,10 +45,10 @@ int main(int argc,char** argv)try {
         "\"ops_per_thread\":%d,\"num_blocks\":%d,\"threads_per_block\":%d,\"atomic_op\":\"%s\","
         "\"num_threads\":%llu,\"attempted_operations\":%llu,\"atomic_read_operations\":%llu,"
         "\"total_atomic_operations\":%llu,\"success_count_stores\":%llu,\"counter_bits\":32,"
-        "\"initial_counter\":0,\"workload\":\"fixed_attempts_v1\",\"verification\":\"full_counter_and_cas_counts_v1\"",
+        "\"initial_counter\":0,\"workload\":\"fixed_attempts_v1\",\"verification\":\"%s\"",
         p.ops,p.blocks,p.block,p.operation,static_cast<unsigned long long>(num_threads),
         static_cast<unsigned long long>(attempts),static_cast<unsigned long long>(is_cas?attempts:0),
-        static_cast<unsigned long long>(attempts*(is_cas?2:1)),static_cast<unsigned long long>(is_cas?num_threads:0));
+        static_cast<unsigned long long>(attempts*(is_cas?2:1)),static_cast<unsigned long long>(is_cas?num_threads:0), bench_verification_label("full_counter_and_cas_counts_v1"));
     if(written<0 || static_cast<size_t>(written)>=sizeof(params))throw std::runtime_error("atomic metadata overflow");
     const char* name=is_cas?"atomicCAS_kernel":std::strcmp(p.operation,"atomicAdd")==0?"atomicAdd_kernel":"atomicMin_kernel";
     const double elapsed=bench_run_once(name,params,[&]() {
@@ -58,14 +58,18 @@ int main(int argc,char** argv)try {
     });
     bench_emit_summary(elapsed);
     // Verify the actual measured counter and every thread's CAS success count.
-    HIP_CHECK(hipMemcpy(&counter,d_counter,sizeof(counter),hipMemcpyDeviceToHost));
-    if(is_cas)HIP_CHECK(hipMemcpy(successes.data(),d_successes,num_threads*sizeof(unsigned int),hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(&counter,d_counter,sizeof(counter),hipMemcpyDeviceToHost));
+        if(is_cas)HIP_CHECK(hipMemcpy(successes.data(),d_successes,num_threads*sizeof(unsigned int),hipMemcpyDeviceToHost));
+        const atomic_bench::Verification result=atomic_bench::verify(p,counter,successes);
+        fprintf(stderr,"%s (counter=%u; verified %zu CAS counts; successful CAS=%llu; %zu mismatches)\n",
+                result.errors?"FAIL":"PASS",counter,successes.size(),
+                static_cast<unsigned long long>(result.successes),result.errors);
+        passed = result.errors == 0;
+    }
     HIP_CHECK(hipFree(d_counter));if(is_cas)HIP_CHECK(hipFree(d_successes));
-    const atomic_bench::Verification result=atomic_bench::verify(p,counter,successes);
-    fprintf(stderr,"%s (counter=%u; verified %zu CAS counts; successful CAS=%llu; %zu mismatches)\n",
-            result.errors?"FAIL":"PASS",counter,successes.size(),
-            static_cast<unsigned long long>(result.successes),result.errors);
-    return result.errors?1:0;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch(const std::exception& e) {
     fprintf(stderr,"FAIL: atomic setup/verification unavailable: %s\n",e.what());return 1;
 }

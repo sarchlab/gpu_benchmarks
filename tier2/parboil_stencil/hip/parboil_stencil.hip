@@ -151,8 +151,8 @@ int main(int argc, char** argv) {
 
     char params[160];
     snprintf(params, sizeof(params),
-             "\"grid_dim\":%d,\"num_timesteps\":%d,\"verification\":\"full_cpu_v1\"",
-             grid_dim, num_timesteps);
+             "\"grid_dim\":%d,\"num_timesteps\":%d,\"verification\":\"%s\"",
+             grid_dim, num_timesteps, bench_verification_label("full_cpu_v1"));
 
     // Initial copies precede one entry warmer. No resets or warmers occur
     // between the dependent timesteps; accumulate only their kernel times.
@@ -171,27 +171,31 @@ int main(int argc, char** argv) {
 
     // Verify the final measured state after timing, with no extra GPU pass.
     // The reference consumes the original input before h_data becomes output.
-    const std::vector<double> reference = cpu_stencil(h_data, nx, ny, nz, num_timesteps);
-    HIP_CHECK(hipMemcpy(h_data, latest, total * sizeof(float), hipMemcpyDeviceToHost));
-    int errors = 0;
-    for (int z = 0; z < nz; ++z)
-        for (int y = 0; y < ny; ++y)
-            for (int x = 0; x < nx; ++x) {
-                const size_t i = ((size_t)z * ny + y) * nx + x;
-                const bool boundary = x == 0 || x == nx-1 || y == 0 || y == ny-1 || z == 0 || z == nz-1;
-                if (!stencil_value_matches(h_data[i], reference[i], boundary)) {
-                    if (errors < 10)
-                        fprintf(stderr, "MISMATCH stencil[%zu] (%d,%d,%d): got %.9g expected %.12g\n",
-                                i, x, y, z, h_data[i], reference[i]);
-                    ++errors;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        const std::vector<double> reference = cpu_stencil(h_data, nx, ny, nz, num_timesteps);
+        HIP_CHECK(hipMemcpy(h_data, latest, total * sizeof(float), hipMemcpyDeviceToHost));
+        int errors = 0;
+        for (int z = 0; z < nz; ++z)
+            for (int y = 0; y < ny; ++y)
+                for (int x = 0; x < nx; ++x) {
+                    const size_t i = ((size_t)z * ny + y) * nx + x;
+                    const bool boundary = x == 0 || x == nx-1 || y == 0 || y == ny-1 || z == 0 || z == nz-1;
+                    if (!stencil_value_matches(h_data[i], reference[i], boundary)) {
+                        if (errors < 10)
+                            fprintf(stderr, "MISMATCH stencil[%zu] (%d,%d,%d): got %.9g expected %.12g\n",
+                                    i, x, y, z, h_data[i], reference[i]);
+                        ++errors;
+                    }
                 }
-            }
-    fprintf(stderr, "Stencil verification: %s (%d cells, %d mismatches)\n",
-            errors ? "FAIL" : "PASS", total, errors);
+        fprintf(stderr, "Stencil verification: %s (%d cells, %d mismatches)\n",
+                errors ? "FAIL" : "PASS", total, errors);
+        passed = errors == 0;
+    }
 
     HIP_CHECK(hipFree(d_A));
     HIP_CHECK(hipFree(d_B));
     free(h_data);
 
-    return errors ? 1 : 0;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

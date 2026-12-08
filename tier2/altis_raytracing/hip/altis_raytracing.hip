@@ -364,7 +364,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification (compare a subset of pixels against CPU reference)
     // -------------------------------------------------------------------
-    {
+    if (bench_cpu_verify()) {
         std::vector<unsigned char> h_image(image_bytes);
         HIP_CHECK(hipMemcpy(h_image.data(), d_image, image_bytes,
                             hipMemcpyDeviceToHost));

@@ -217,9 +217,9 @@ int main(int argc, char** argv) try {
              "\"num_blocks\":%d,\"actual_threads\":%llu,\"total_updates\":%llu,"
              "\"atomic_mode\":\"%s\",\"atomic_policy\":\"%s\","
              "\"stream_seed\":1,\"lfsr_polynomial\":7,"
-             "\"algorithm\":\"altis_lfsr4n_v1\",\"verification\":\"full_table_cpu_v1\"",
+             "\"algorithm\":\"altis_lfsr4n_v1\",\"verification\":\"%s\"",
              table_size, block_size, num_threads, geometry.blocks, geometry.actual_threads,
-             geometry.total_updates, mode, use_cas ? "cas64_retry" : "xor32_pair");
+             geometry.total_updates, mode, use_cas ? "cas64_retry" : "xor32_pair", bench_verification_label("full_table_cpu_v1"));
     const double total_gpu_ms = bench_run_once(use_cas ? "gups_cas_kernel" : "gups_xor_kernel", params, [&]() {
         if (use_cas)
             gups_cas_kernel<<<dim3(geometry.blocks), dim3(block_size)>>>(d_table, table_size);
@@ -230,13 +230,17 @@ int main(int argc, char** argv) try {
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // Download the actual measured table; no reset or second GPU update run.
-    HIP_CHECK(hipMemcpy(measured.data(), d_table, geometry.table_bytes, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(measured.data(), d_table, geometry.table_bytes, hipMemcpyDeviceToHost));
+        gups_cpu_reference(expected.data(), table_size);
+        const size_t errors = gups_verify(measured.data(), expected.data(), table_size);
+        fprintf(stderr, "%s (verified %d table entries, %llu logical updates, %zu mismatches)\n",
+                errors == 0 ? "PASS" : "FAIL", table_size, geometry.total_updates, errors);
+        passed = errors == 0;
+    }
     HIP_CHECK(hipFree(d_table));
-    gups_cpu_reference(expected.data(), table_size);
-    const size_t errors = gups_verify(measured.data(), expected.data(), table_size);
-    fprintf(stderr, "%s (verified %d table entries, %llu logical updates, %zu mismatches)\n",
-            errors == 0 ? "PASS" : "FAIL", table_size, geometry.total_updates, errors);
-    return errors == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch (const std::exception& error) {
     fprintf(stderr, "FAIL: GUPS host storage unavailable: %s\n", error.what());
     return EXIT_FAILURE;

@@ -99,11 +99,13 @@ int main()
 
     // Every dword of the allocation: the stored ones and the fill around them.
     std::vector<uint32_t> words(bytes / store_bytes);
-    BENCH_TIMING_CHECK(hipMemcpy(words.data(), d_data, bytes, hipMemcpyDeviceToHost));
-    const ptrdiff_t wrong = first_wrong_word(layout, count, words.data());
-    if (wrong >= 0) {
-        fprintf(stderr, "Byte offset %td holds 0x%08x\n", wrong * ptrdiff_t(store_bytes), words[wrong]);
-        fail("Memory contents differ from the CPU reference");
+    if (bench_cpu_verify()) {
+        BENCH_TIMING_CHECK(hipMemcpy(words.data(), d_data, bytes, hipMemcpyDeviceToHost));
+        const ptrdiff_t wrong = first_wrong_word(layout, count, words.data());
+        if (wrong >= 0) {
+            fprintf(stderr, "Byte offset %td holds 0x%08x\n", wrong * ptrdiff_t(store_bytes), words[wrong]);
+            fail("Memory contents differ from the CPU reference");
+        }
     }
 
     BENCH_TIMING_CHECK(hipFree(d_data));
@@ -114,9 +116,9 @@ int main()
              "\"wave_layout\":\"%s\",\"cache_policy\":\"%s\",\"wave_pitch_bytes\":%u,"
              "\"store_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
-             "\"verification\":\"full_cpu_v1\"",
+             "\"verification\":\"%s\"",
              waves, stride, count, private_waves ? "private" : "shared", nt ? "NT" : "T", pitch,
-             threads);
+             threads, bench_verification_label("full_cpu_v1"));
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

@@ -299,9 +299,10 @@ int main(int argc, char** argv) {
     char params[256];
     snprintf(params, sizeof(params),
              "\"num_vertices\":%d,\"avg_degree\":%d,\"max_iterations\":%d,"
-             "\"block_size\":%d,\"verification\":\"full_cpu_v1\","
+             "\"block_size\":%d,\"verification\":\"%s\","
              "\"iterations_performed\":%d,\"converged\":%s",
              num_vertices, avg_degree, max_iterations, block_size,
+             bench_verification_label("full_cpu_v1"),
              result.iterations_performed, result.converged ? "true" : "false");
     bench_emit_iter("cc_propagate_kernel", 0, &acc, params);
     total_gpu_ms += acc.gpu_ms;
@@ -320,7 +321,7 @@ int main(int argc, char** argv) {
     // them directly — no second run_cc_gpu() (which would also fire a second
     // untimed warmer and re-solve). Repetition across processes is the
     // harness's job.
-    {
+    if (bench_cpu_verify()) {
         std::vector<int> h_gpu_labels(N);
         HIP_CHECK(hipMemcpy(h_gpu_labels.data(), d_labels, N * sizeof(int), hipMemcpyDeviceToHost));
 

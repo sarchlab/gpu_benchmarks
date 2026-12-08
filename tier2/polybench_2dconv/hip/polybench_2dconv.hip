@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
     dim3 grid((NJ + block.x - 1) / block.x, (NI + block.y - 1) / block.y);
 
     char params[160];
-    snprintf(params, sizeof(params), "\"size\":%d,\"verification\":\"full_cpu_v1\"", N);
+    snprintf(params, sizeof(params), "\"size\":%d,\"verification\":\"%s\"", N, bench_verification_label("full_cpu_v1"));
 
     // Single timed launch (optionally preceded by the vector-add warmer).
     // Input A is read-only; B's interior is overwritten and its borders were
@@ -168,15 +168,19 @@ int main(int argc, char** argv) {
 
     // Always verify the measured B, including its zero borders, after timing.
     // The extra host output buffer is N*N*sizeof(float) bytes.
-    float* h_B = (float*)malloc(matSize);
-    if (!h_B) { fprintf(stderr, "Verification allocation failed\n"); return 1; }
-    HIP_CHECK(hipMemcpy(h_B, d_B, matSize, hipMemcpyDeviceToHost));
-    const bool verified = verify_convolution(h_A, h_B, N);
-    free(h_B);
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        float* h_B = (float*)malloc(matSize);
+        if (!h_B) { fprintf(stderr, "Verification allocation failed\n"); return 1; }
+        HIP_CHECK(hipMemcpy(h_B, d_B, matSize, hipMemcpyDeviceToHost));
+        const bool verified = verify_convolution(h_A, h_B, N);
+        free(h_B);
+        passed = verified;
+    }
 
     HIP_CHECK(hipFree(d_A));
     HIP_CHECK(hipFree(d_B));
     free(h_A);
 
-    return verified ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

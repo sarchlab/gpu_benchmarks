@@ -166,7 +166,7 @@ int main()
         if (body.kind != ONE_VALU) {
             code_object = _binary_instruction_cost_other_kernels_hsaco_start;
         }
-        expected = expected_result(body, chained, ops_per_iter, launch.iterations);
+        if (bench_cpu_verify()) expected = expected_result(body, chained, ops_per_iter, launch.iterations);
     }
 
     char workload_params[160];

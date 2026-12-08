@@ -38,7 +38,7 @@ $(foreach op,read write,$(foreach v,$(VARIANTS),$(eval $(call build_object,$(op)
 $(TARGET): $(SHARED)/trace.py $(HOST_BINARIES) $(HSACOS)
 	cp $< $@
 	chmod +x $@
-$(HOST_BINARIES): $(SHARED)/runner.hip $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(HOST_BINARIES): $(SHARED)/runner.hip $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++17 --offload-arch=gfx942 -x hip $< -o $@
 check-isa: $(HSACOS)
 	python3 ../../../tests/vector_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)

@@ -502,7 +502,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification: compare BH forces vs direct O(N^2) on small subset
     // -------------------------------------------------------------------
-    {
+    if (bench_cpu_verify()) {
         // Build tree and compute BH forces for initial configuration
         tree.build(N, h_px.data(), h_py.data(), h_mass.data());
         int num_nodes = 0;

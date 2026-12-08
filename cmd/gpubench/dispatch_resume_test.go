@@ -41,3 +41,29 @@ func TestResumeInterruptedDispatchLog(t *testing.T) {
 		t.Fatalf("unexpected retained log %q: %v", got, err)
 	}
 }
+
+func TestResumeCPUVerificationPolicy(t *testing.T) {
+	dir := t.TempDir()
+	cases := []dispatchCase{{ID: 1, Benchmark: "example"}}
+	if err := writeDispatchJSON(filepath.Join(dir, "plan.json"), cases); err != nil {
+		t.Fatal(err)
+	}
+	platform := &PlatformInfo{Hostname: "node", GPUModel: "gpu"}
+	for _, saved := range []string{"", "on", "off"} {
+		original := map[string]interface{}{"schema_version": 1, "benchmark_revision": "same", "repetitions": 7, "rocprof_version": "same", "platform": platform}
+		if saved != "" {
+			original["cpu_verification"] = saved
+		}
+		if err := writeDispatchJSON(filepath.Join(dir, "collection.json"), original); err != nil {
+			t.Fatal(err)
+		}
+		for _, requested := range []string{"on", "off"} {
+			original["cpu_verification"] = requested
+			err := validateDispatchResume(".", dir, cases, original)
+			compatible := requested == saved || (saved == "" && requested == "on")
+			if (err == nil) != compatible {
+				t.Errorf("saved=%q requested=%q: %v", saved, requested, err)
+			}
+		}
+	}
+}

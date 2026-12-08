@@ -362,9 +362,9 @@ int main(int argc, char** argv) try {
              "\"sequence_length\":%d,\"block_size\":%d,\"penalty\":%d,"
              "\"effective_sequence_length\":%d,\"matrix_cells\":%zu,\"total_cell_updates\":%lld,"
              "\"input_seed\":7,\"algorithm\":\"rodinia31_blosum62_v1\","
-             "\"verification\":\"full_dp_cpu_v1\"",
+             "\"verification\":\"%s\"",
              seq_len, block_size, penalty, padded_len, geometry.cells,
-             static_cast<long long>(padded_len) * padded_len);
+             static_cast<long long>(padded_len) * padded_len, bench_verification_label("full_dp_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -402,14 +402,18 @@ int main(int argc, char** argv) try {
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // Download the actual measured matrix; no second GPU verification run.
-    HIP_CHECK(hipMemcpy(h_matrix.data(), d_matrix, matrix_bytes, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_matrix.data(), d_matrix, matrix_bytes, hipMemcpyDeviceToHost));
+        const size_t errors = nw_verify(h_matrix.data(), row_sequence.data(),
+                                       column_sequence.data(), padded_len, penalty);
+        fprintf(stderr, "%s (verified %zu DP cells including borders, %zu mismatches)\n",
+                errors == 0 ? "PASS" : "FAIL", geometry.cells, errors);
+        passed = errors == 0;
+    }
     HIP_CHECK(hipFree(d_reference));
     HIP_CHECK(hipFree(d_matrix));
-    const size_t errors = nw_verify(h_matrix.data(), row_sequence.data(),
-                                   column_sequence.data(), padded_len, penalty);
-    fprintf(stderr, "%s (verified %zu DP cells including borders, %zu mismatches)\n",
-            errors == 0 ? "PASS" : "FAIL", geometry.cells, errors);
-    return errors == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch (const std::exception& error) {
     fprintf(stderr, "FAIL: NW host/reference storage unavailable: %s\n", error.what());
     return EXIT_FAILURE;

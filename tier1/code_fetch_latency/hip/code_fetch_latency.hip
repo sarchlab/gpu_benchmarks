@@ -346,7 +346,7 @@ int main(int argc, char *argv[])
      * the summary. A mismatch is reported in-band as a fatal error record and
      * no summary follows (docs/output_protocol.md); the kernel record is
      * already out, because the shared timing helper emits it. */
-    const size_t errors = count_mismatches(d_out, total_threads, threads_per_block, chain_ops);
+    const size_t errors = bench_cpu_verify() ? count_mismatches(d_out, total_threads, threads_per_block, chain_ops) : 0;
     HIP_CHECK(hipFree(d_out));
     if (errors > 0) {
         printf("{\"type\":\"error\",\"severity\":\"fatal\","
@@ -355,7 +355,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "FAIL: %zu stored values differ from the host chain\n", errors);
         return EXIT_FAILURE;
     }
-    fprintf(stderr, "PASS: %zu threads match the host chain\n", total_threads);
+    if (bench_cpu_verify()) fprintf(stderr, "PASS: %zu threads match the host chain\n", total_threads);
     bench_emit_summary(total_gpu_ms);
 
     fprintf(stderr, "\nDone.\n");

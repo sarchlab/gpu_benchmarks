@@ -237,22 +237,26 @@ int main(int argc, char** argv)
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // Verify
-    float gpu_result = 0.0f;
-    HIP_CHECK(hipMemcpy(&gpu_result, d_result, sizeof(float),
-                         hipMemcpyDeviceToHost));
-    double cpu_result = reduction_cpu(h_input, N);
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        float gpu_result = 0.0f;
+        HIP_CHECK(hipMemcpy(&gpu_result, d_result, sizeof(float),
+                             hipMemcpyDeviceToHost));
+        double cpu_result = reduction_cpu(h_input, N);
 
-    double rel_err = fabs((double)gpu_result - cpu_result)
-                     / (fabs(cpu_result) + 1e-10);
-    fprintf(stderr, "GPU sum: %f, CPU sum: %f, relative error: %e\n",
-            gpu_result, cpu_result, rel_err);
+        double rel_err = fabs((double)gpu_result - cpu_result)
+                         / (fabs(cpu_result) + 1e-10);
+        fprintf(stderr, "GPU sum: %f, CPU sum: %f, relative error: %e\n",
+                gpu_result, cpu_result, rel_err);
 
-    const bool pass = std::isfinite(gpu_result) && std::isfinite(cpu_result) &&
-                      std::isfinite(rel_err) && rel_err < 1e-3;
-    if (pass) {
-        fprintf(stderr, "PASS\n");
-    } else {
-        fprintf(stderr, "FAIL: relative error too large\n");
+        const bool pass = std::isfinite(gpu_result) && std::isfinite(cpu_result) &&
+                          std::isfinite(rel_err) && rel_err < 1e-3;
+        if (pass) {
+            fprintf(stderr, "PASS\n");
+        } else {
+            fprintf(stderr, "FAIL: relative error too large\n");
+        }
+        passed = pass;
     }
 
     // Cleanup
@@ -262,5 +266,5 @@ int main(int argc, char** argv)
     if (d_temp) HIP_CHECK(hipFree(d_temp));
     free(h_input);
 
-    return pass ? 0 : 1;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

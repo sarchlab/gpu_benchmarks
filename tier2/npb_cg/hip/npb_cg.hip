@@ -161,32 +161,36 @@ int main(int argc, char** argv) try {
             "\"shift\":%.0f,\"rcond\":0.1,\"matrix_nonzeros\":%zu,\"kernel_launches\":%d,"
             "\"spmv_nonzero_products\":%llu,\"input_seed\":314159265,\"input_multiplier\":1220703125,"
             "\"reference_workers\":%u,\"precision\":\"fp64\",\"algorithm\":\"npb_cg_inverse_power_v1\","
-            "\"verification\":\"full_cpu_nas_zeta_v1\"",
+            "\"verification\":\"%s\"",
             n,block,blocks,blocks*block,c.name,c.nonzer,c.iterations,c.shift,matrix.values.size(),launches[kind],
-            kind==SPMV ? static_cast<unsigned long long>(matrix.values.size())*launches[kind] : 0ULL,workers);
+            kind==SPMV ? static_cast<unsigned long long>(matrix.values.size())*launches[kind] : 0ULL,workers, bench_verification_label("full_cpu_nas_zeta_v1"));
         bench_emit_iter(names[kind],0,&laps[kind],params); total+=laps[kind].gpu_ms;
     }
     bench_emit_summary(total); bench_timer_destroy(&timer);
     fprintf(stderr,"Total GPU time: %.3f ms\n",total);
 
     // Download every actual final vector after the complete measured algorithm.
-    HIP_CHECK(hipMemcpy(actual.x.data(),d_x,vector_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.z.data(),d_z,vector_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.p.data(),d_p,vector_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.q.data(),d_q,vector_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.r.data(),d_r,vector_bytes,hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(actual.x.data(),d_x,vector_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.z.data(),d_z,vector_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.p.data(),d_p,vector_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.q.data(),d_q,vector_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.r.data(),d_r,vector_bytes,hipMemcpyDeviceToHost));
+        const nas_cg::Result expected=nas_cg::reference(matrix,c,workers);
+        const size_t errors=nas_cg::compare(actual,expected);
+        const bool nas_ok=nas_cg::published_zeta(actual.zeta.back(),c);
+        fprintf(stderr,"NAS class %c zeta: GPU=%.17g expected=%.17g relative_error=%.9g (%s)\n",
+            c.name,actual.zeta.back(),c.zeta,std::fabs(actual.zeta.back()-c.zeta)/c.zeta,nas_ok?"PASS":"FAIL");
+        const bool ok=errors==0 && nas_ok;
+        fprintf(stderr,"%s (verified %zu vector values and %d outer scalars, %zu mismatches, %u CPU workers)\n",
+            ok?"PASS":"FAIL",static_cast<size_t>(5)*n,2*c.iterations,errors,workers);
+        passed = ok;
+    }
     HIP_CHECK(hipFree(d_offsets)); HIP_CHECK(hipFree(d_columns)); HIP_CHECK(hipFree(d_values));
     HIP_CHECK(hipFree(d_x)); HIP_CHECK(hipFree(d_z)); HIP_CHECK(hipFree(d_p));
     HIP_CHECK(hipFree(d_q)); HIP_CHECK(hipFree(d_r)); HIP_CHECK(hipFree(d_partial));
-    const nas_cg::Result expected=nas_cg::reference(matrix,c,workers);
-    const size_t errors=nas_cg::compare(actual,expected);
-    const bool nas_ok=nas_cg::published_zeta(actual.zeta.back(),c);
-    fprintf(stderr,"NAS class %c zeta: GPU=%.17g expected=%.17g relative_error=%.9g (%s)\n",
-        c.name,actual.zeta.back(),c.zeta,std::fabs(actual.zeta.back()-c.zeta)/c.zeta,nas_ok?"PASS":"FAIL");
-    const bool ok=errors==0 && nas_ok;
-    fprintf(stderr,"%s (verified %zu vector values and %d outer scalars, %zu mismatches, %u CPU workers)\n",
-        ok?"PASS":"FAIL",static_cast<size_t>(5)*n,2*c.iterations,errors,workers);
-    return ok?EXIT_SUCCESS:EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch(const std::exception& error) {
     fprintf(stderr,"FAIL: CG setup/reference/arithmetic unavailable: %s\n",error.what());
     return EXIT_FAILURE;

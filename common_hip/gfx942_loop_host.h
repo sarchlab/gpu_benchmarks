@@ -291,15 +291,17 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
                                         nullptr));
     });
 
-    std::vector<uint64_t> out(total_threads);
-    HIP_CHECK(hipMemcpy(out.data(), d_out, total_threads * sizeof(uint64_t),
-                        hipMemcpyDeviceToHost));
-    for (size_t i = 0; i < total_threads; ++i) {
-        if (out[i] != expected) {
-            fprintf(stderr, "thread %zu stored 0x%016llx, expected 0x%016llx\n", i,
-                    static_cast<unsigned long long>(out[i]),
-                    static_cast<unsigned long long>(expected));
-            lk_fail("Stored result differs from the CPU reference");
+    if (bench_cpu_verify()) {
+        std::vector<uint64_t> out(total_threads);
+        HIP_CHECK(hipMemcpy(out.data(), d_out, total_threads * sizeof(uint64_t),
+                            hipMemcpyDeviceToHost));
+        for (size_t i = 0; i < total_threads; ++i) {
+            if (out[i] != expected) {
+                fprintf(stderr, "thread %zu stored 0x%016llx, expected 0x%016llx\n", i,
+                        static_cast<unsigned long long>(out[i]),
+                        static_cast<unsigned long long>(expected));
+                lk_fail("Stored result differs from the CPU reference");
+            }
         }
     }
 

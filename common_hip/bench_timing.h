@@ -37,9 +37,24 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "hip_cuda_compat.h"
 #include "bench_warmup.h"
+
+/* Ordinary benchmark invocations verify results. The dispatch collector can
+ * explicitly disable CPU output verification for timing campaigns. */
+static inline bool bench_cpu_verify()
+{
+    const char *value = std::getenv("BENCH_PARAM_verify");
+    return !(value && (!std::strcmp(value, "false") || !std::strcmp(value, "0") ||
+                       !std::strcmp(value, "skip")));
+}
+
+static inline const char *bench_verification_label(const char *method)
+{
+    return bench_cpu_verify() ? method : "skipped";
+}
 
 /* One run's measurement. */
 typedef struct {

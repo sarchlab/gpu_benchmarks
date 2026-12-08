@@ -502,20 +502,21 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification: compare BH forces vs direct O(N^2) on small subset
     // -------------------------------------------------------------------
+    // Keep the final force dispatch in the raw trace for both verification modes.
+    // Build tree and compute BH forces for initial configuration
+    tree.build(N, h_px.data(), h_py.data(), h_mass.data());
+    int num_nodes = 0;
+    upload_tree(tree, &d_tcx, &d_tcy, &d_tmass, &d_tbw, &d_tchild, num_nodes);
+
+    HIP_CHECK(hipMemcpy(d_px, h_px.data(), N * sizeof(float), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_py, h_py.data(), N * sizeof(float), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_mass, h_mass.data(), N * sizeof(float), hipMemcpyHostToDevice));
+
+    bh_force_kernel<<<dim3(gridSize), dim3(blockSize)>>>(
+        d_px, d_py, d_mass, d_ax, d_ay, d_tcx, d_tcy, d_tmass, d_tbw, d_tchild, num_nodes, N, theta, eps2);
+    HIP_CHECK(hipDeviceSynchronize());
+
     if (bench_cpu_verify()) {
-        // Build tree and compute BH forces for initial configuration
-        tree.build(N, h_px.data(), h_py.data(), h_mass.data());
-        int num_nodes = 0;
-        upload_tree(tree, &d_tcx, &d_tcy, &d_tmass, &d_tbw, &d_tchild, num_nodes);
-
-        HIP_CHECK(hipMemcpy(d_px, h_px.data(), N * sizeof(float), hipMemcpyHostToDevice));
-        HIP_CHECK(hipMemcpy(d_py, h_py.data(), N * sizeof(float), hipMemcpyHostToDevice));
-        HIP_CHECK(hipMemcpy(d_mass, h_mass.data(), N * sizeof(float), hipMemcpyHostToDevice));
-
-        bh_force_kernel<<<dim3(gridSize), dim3(blockSize)>>>(
-            d_px, d_py, d_mass, d_ax, d_ay, d_tcx, d_tcy, d_tmass, d_tbw, d_tchild, num_nodes, N, theta, eps2);
-        HIP_CHECK(hipDeviceSynchronize());
-
         std::vector<float> gpu_ax(N), gpu_ay(N);
         HIP_CHECK(hipMemcpy(gpu_ax.data(), d_ax, N * sizeof(float), hipMemcpyDeviceToHost));
         HIP_CHECK(hipMemcpy(gpu_ay.data(), d_ay, N * sizeof(float), hipMemcpyDeviceToHost));

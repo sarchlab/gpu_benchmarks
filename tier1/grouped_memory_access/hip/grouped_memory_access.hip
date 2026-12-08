@@ -92,17 +92,19 @@ int main()
     bench_timer_destroy(&timer);
 
     if (load) {
-        BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output.size() * sizeof(uint32_t),
-                                     hipMemcpyDeviceToHost));
-        for (uint32_t lane = 0; lane < lanes; ++lane) {
-            for (uint32_t j = 0; j < k; ++j) {
-                const auto want = data[word_index(groups - 1, j, group_stride, instruction_stride)];
-                if (output[lane * k + j] != want) fail("Read result mismatch at lane " +
-                    std::to_string(lane) + ", slot " + std::to_string(j));
+        if (bench_cpu_verify()) {
+            BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output.size() * sizeof(uint32_t),
+                                         hipMemcpyDeviceToHost));
+            for (uint32_t lane = 0; lane < lanes; ++lane) {
+                for (uint32_t j = 0; j < k; ++j) {
+                    const auto want = data[word_index(groups - 1, j, group_stride, instruction_stride)];
+                    if (output[lane * k + j] != want) fail("Read result mismatch at lane " +
+                        std::to_string(lane) + ", slot " + std::to_string(j));
+                }
             }
         }
         BENCH_TIMING_CHECK(hipFree(d_output));
-    } else {
+    } else if (bench_cpu_verify()) {
         // Simulate the specified address sequence independently of the assembly
         // and check all words, including untouched padding in each line.
         for (uint32_t n = 0; n < groups; ++n) {

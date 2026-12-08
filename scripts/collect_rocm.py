@@ -181,6 +181,7 @@ def main():
     parser.add_argument("--gpu", type=int, help="physical HIP device index (required with multiple GPUs)")
     parser.add_argument("--clock-mhz", type=int, default=1680, help="verified minimum and maximum GFX clock")
     parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="collection directory (automatically resumes an existing campaign)")
+    parser.add_argument("--cpu-verify", choices=("on", "off"), default="off", help="run CPU output verification (default: off)")
     parser.add_argument("--tier", choices=("1", "2"))
     parser.add_argument("--benchmark")
     parser.add_argument("--reps", type=int, default=7)
@@ -197,7 +198,7 @@ def main():
         binary = Path(build) / "gpubench"
         subprocess.run(["go", "build", "-o", str(binary), "./cmd/gpubench"], cwd=ROOT, check=True)
         command = [str(binary), "collect-dispatches", "--calibration", "--output", str(output / "collection"),
-                   "--reps", str(args.reps)]
+                   "--reps", str(args.reps), "--cpu-verify", args.cpu_verify]
         for flag in ("tier", "benchmark", "timeout"):
             if getattr(args, flag) is not None:
                 command.extend(["--" + flag, str(getattr(args, flag))])

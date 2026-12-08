@@ -148,13 +148,15 @@ int main()
     });
     bench_timer_destroy(&timer);
 
-    std::vector<uint32_t> output(threads);
-    BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output_bytes, hipMemcpyDeviceToHost));
-    for (unsigned i = 0; i < threads; ++i) {
-        const uint32_t expected = count * input_at((i % wave_size) * static_cast<size_t>(stride));
-        if (output[i] != expected) {
-            fprintf(stderr, "Thread %u stored %u, expected %u\n", i, output[i], expected);
-            fail("Stored result differs from the CPU reference");
+    if (bench_cpu_verify()) {
+        std::vector<uint32_t> output(threads);
+        BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output_bytes, hipMemcpyDeviceToHost));
+        for (unsigned i = 0; i < threads; ++i) {
+            const uint32_t expected = count * input_at((i % wave_size) * static_cast<size_t>(stride));
+            if (output[i] != expected) {
+                fprintf(stderr, "Thread %u stored %u, expected %u\n", i, output[i], expected);
+                fail("Stored result differs from the CPU reference");
+            }
         }
     }
 
@@ -167,9 +169,9 @@ int main()
              "\"load_mode\":\"%s\",\"cache_swizzle\":\"%s\",\"address_swizzle\":\"%s\","
              "\"cache_policy\":\"%s\",\"load_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
-             "\"verification\":\"full_cpu_v1\",\"vector_add_warmup\":%s",
+             "\"verification\":\"%s\",\"vector_add_warmup\":%s",
              waves, stride, count, buffer ? "buffer" : "global",
-             cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", threads, warm ? "true" : "false");
+             cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", threads, bench_verification_label("full_cpu_v1"), warm ? "true" : "false");
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

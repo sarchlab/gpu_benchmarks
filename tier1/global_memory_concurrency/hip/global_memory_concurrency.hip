@@ -113,15 +113,17 @@ int main()
     });
     bench_timer_destroy(&timer);
 
-    BENCH_TIMING_CHECK(hipMemcpy(payload.data(), data, bytes, hipMemcpyDeviceToHost));
-    BENCH_TIMING_CHECK(hipMemcpy(checks.data(), status, checks.size() * sizeof(uint32_t), hipMemcpyDeviceToHost));
-    for (uint32_t i = 0; i < g.words; ++i) {
-        const uint32_t expected = op.read_path || op.writes_payload ? pattern(i) : untouched;
-        if (payload[i] != expected) fail("Payload mismatch");
-    }
-    for (size_t i = 0; i < checks.size(); ++i) {
-        const uint32_t expected = i % words_per_status_line < waves_per_group ? 0 : untouched;
-        if (checks[i] != expected) fail("Wave read check, completion or status padding mismatch");
+    if (bench_cpu_verify()) {
+        BENCH_TIMING_CHECK(hipMemcpy(payload.data(), data, bytes, hipMemcpyDeviceToHost));
+        BENCH_TIMING_CHECK(hipMemcpy(checks.data(), status, checks.size() * sizeof(uint32_t), hipMemcpyDeviceToHost));
+        for (uint32_t i = 0; i < g.words; ++i) {
+            const uint32_t expected = op.read_path || op.writes_payload ? pattern(i) : untouched;
+            if (payload[i] != expected) fail("Payload mismatch");
+        }
+        for (size_t i = 0; i < checks.size(); ++i) {
+            const uint32_t expected = i % words_per_status_line < waves_per_group ? 0 : untouched;
+            if (checks[i] != expected) fail("Wave read check, completion or status padding mismatch");
+        }
     }
     BENCH_TIMING_CHECK(hipFree(status));
     BENCH_TIMING_CHECK(hipFree(data));
@@ -132,9 +134,9 @@ int main()
                   "\"payload_bytes\":%u,\"grid\":\"%s\",\"operation\":\"%s\","
                   "\"num_blocks\":%u,\"payload_active_blocks\":%u,\"threads_per_block\":%u,"
                   "\"first_limit_words\":%u,\"step_words\":%u,\"issued_payload_bytes\":%u,"
-                  "\"status_bytes_written\":%u,\"verification\":\"full_cpu_and_wave_v1\"",
+                  "\"status_bytes_written\":%u,\"verification\":\"%s\"",
                   bytes, grid, op.name, g.groups, g.active_groups(), threads_per_group, g.first_limit,
-                  g.step_words, op.touches_payload ? bytes : 0, g.groups * waves_per_group * 4);
+                  g.step_words, op.touches_payload ? bytes : 0, g.groups * waves_per_group * 4, bench_verification_label("full_cpu_and_wave_v1"));
     bench_emit_iter(op.symbol, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

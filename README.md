@@ -110,6 +110,13 @@ their intentional chain primers. All algorithm stages and the original trace
 CSVs, including repeated launches, primers and scratch warmers, are preserved.
 The wide and sustained bandwidth wrappers keep their own profiler trace.
 Timing uses dispatch timestamps without performance counters or ATT.
+Full ROCm calibration skips the CPU reference and result comparison by default.
+Pass `--cpu-verify on` to run them. Direct benchmark runs still verify by
+default. Both modes retain the GPU workload, required host computations, HIP
+error checks, and trace validation. The collection records the selected mode
+in `collection/collection.json`. Resume with the same mode and benchmark
+sources. For an interrupted v1.3.1 campaign, finish on that checkout, or use
+a new output directory for a v1.3.2 timing campaign.
 
 On a multi-GPU host, supply `--gpu HIP_INDEX` with device visibility masks
 unset. The script resolves that index to its PCI address, exposes only that
@@ -126,8 +133,9 @@ For a shorter campaign select `--tier` or `--benchmark`, or override
 collector. An empty directory starts a new sweep. An existing campaign skips
 successful repetitions with recorded trace files and reruns failed, incomplete,
 and missing repetitions. The plan, repetition count, host, GPU, clock setting
-and profiler version must match. Interrupted v1.3 campaigns can be continued
-when the original commit is available locally and the benchmark sources match.
+and profiler version must match. Across collector revisions, resuming also
+requires the original commit to be available locally and the benchmark sources
+and CPU verification mode to match.
 Use a different output directory to repeat a campaign from scratch. Individual failures are retained in the run log; remaining cases
 continue and the command exits nonzero if any repetition failed. Send the whole
 **dispatch-collection/** directory, including the clock log and the `collection/`

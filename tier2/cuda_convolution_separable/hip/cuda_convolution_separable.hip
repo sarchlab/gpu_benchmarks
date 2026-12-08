@@ -320,8 +320,8 @@ int main(int argc, char** argv) {
 
     char params[128];
     snprintf(params, sizeof(params),
-             "\"width\":%d,\"height\":%d,\"radius\":%d,\"verification\":\"full_cpu_v1\"",
-             width, height, radius);
+             "\"width\":%d,\"height\":%d,\"radius\":%d,\"verification\":\"%s\"",
+             width, height, radius, bench_verification_label("full_cpu_v1"));
 
     // Per-kernel accumulators: each pass runs the row kernel then the
     // column kernel once, each launch individually bracketed.
@@ -369,38 +369,41 @@ int main(int argc, char** argv) {
     // Verify both measured stages after all timing, using the original
     // full-image CPU arithmetic and tolerance. No GPU rerun or sampled fallback.
     // -------------------------------------------------------------------
-    bool verify_ok = false;
-    try {
-        const size_t count = (size_t)width * height;
-        std::vector<float> row_ref(count), ref(count);
-        conv_separable_cpu(h_input, row_ref.data(), ref.data(), width, height,
-                           h_kernel.data(), radius);
+    bool verify_ok = true;
+    if (bench_cpu_verify()) {
+        try {
+            const size_t count = (size_t)width * height;
+            std::vector<float> row_ref(count), ref(count);
+            conv_separable_cpu(h_input, row_ref.data(), ref.data(), width, height,
+                               h_kernel.data(), radius);
 
-        size_t errors = 0;
-        auto compare = [&](const char* stage, const float* device,
-                           std::vector<float>& ref) {
-            HIP_CHECK(hipMemcpy(h_output, device, imageBytes, hipMemcpyDeviceToHost));
-            for (size_t idx = 0; idx < count; ++idx) {
-                float diff = fabsf(h_output[idx] - ref[idx]);
-                float tol = 1e-3f * fabsf(ref[idx]) + 1e-5f;
-                if (!std::isfinite(h_output[idx]) || !std::isfinite(ref[idx]) ||
-                    diff > tol) {
-                    if (errors < 10) {
-                        fprintf(stderr, "Mismatch %s at (%zu,%zu): GPU=%.6f CPU=%.6f diff=%.6f\n",
-                                stage, idx / width, idx % width,
-                                h_output[idx], ref[idx], diff);
+            size_t errors = 0;
+            auto compare = [&](const char* stage, const float* device,
+                               std::vector<float>& ref) {
+                HIP_CHECK(hipMemcpy(h_output, device, imageBytes, hipMemcpyDeviceToHost));
+                for (size_t idx = 0; idx < count; ++idx) {
+                    float diff = fabsf(h_output[idx] - ref[idx]);
+                    float tol = 1e-3f * fabsf(ref[idx]) + 1e-5f;
+                    if (!std::isfinite(h_output[idx]) || !std::isfinite(ref[idx]) ||
+                        diff > tol) {
+                        if (errors < 10) {
+                            fprintf(stderr, "Mismatch %s at (%zu,%zu): GPU=%.6f CPU=%.6f diff=%.6f\n",
+                                    stage, idx / width, idx % width,
+                                    h_output[idx], ref[idx], diff);
+                        }
+                        ++errors;
                     }
-                    ++errors;
                 }
-            }
-        };
-        compare("row", d_temp, row_ref);
-        compare("column", d_output, ref);
-        verify_ok = errors == 0;
-        fprintf(stderr, "%s: %zu mismatches in %zu values (%zu pixels per stage)\n",
-                verify_ok ? "PASS" : "FAIL", errors, 2 * count, count);
-    } catch (const std::exception& error) {
-        fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
+            };
+            compare("row", d_temp, row_ref);
+            compare("column", d_output, ref);
+            verify_ok = errors == 0;
+            fprintf(stderr, "%s: %zu mismatches in %zu values (%zu pixels per stage)\n",
+                    verify_ok ? "PASS" : "FAIL", errors, 2 * count, count);
+        } catch (const std::exception& error) {
+            verify_ok = false;
+            fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
+        }
     }
 
     HIP_CHECK(hipFree(d_input));

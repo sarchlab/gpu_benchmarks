@@ -19,7 +19,7 @@ import (
 )
 
 func dispatchCommand() *cobra.Command {
-	var tier, benchmark, output, warmer string
+	var tier, benchmark, output, warmer, verify string
 	var reps, timeout int
 	var calibration bool
 	cmd := &cobra.Command{Use: "collect-dispatches", Short: "Compile ROCm benchmarks and collect independent per-dispatch kernel traces", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
@@ -44,17 +44,36 @@ func dispatchCommand() *cobra.Command {
 			}
 			warmer = "true"
 		}
+		mode, err := dispatchVerificationMode(verify, calibration)
+		if err != nil {
+			return err
+		}
 		cmd.SilenceUsage = true
-		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration)
+		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, mode)
 	}}
 	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with an in-process vector-add warmer")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
 	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "Collection directory for raw traces, plan and run log")
 	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "", "Override declared vector-add warmers (true/false; default: per benchmark)")
+	cmd.Flags().StringVar(&verify, "cpu-verify", "", "CPU result verification on or off (default off for calibration, on otherwise)")
 	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
 	return cmd
+}
+
+func dispatchVerificationMode(value string, calibration bool) (string, error) {
+	switch value {
+	case "on", "off":
+		return value, nil
+	case "":
+		if calibration {
+			return "off", nil
+		}
+		return "on", nil
+	default:
+		return "", errors.New("cpu-verify must be on or off")
+	}
 }
 
 type dispatchCase struct {
@@ -84,7 +103,7 @@ func writeDispatchJSON(path string, value interface{}) error {
 	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
-func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool) error {
+func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool, verify string) error {
 	root := findRepoRoot()
 	selected := discoverBenchmarks(root, parseTier(tier), "", benchmark, "rocm")
 	if calibration {
@@ -109,6 +128,13 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	}
 	if len(selected) == 0 {
 		return errors.New("no matching ROCm benchmarks")
+	}
+	if verify == "off" {
+		for _, b := range selected {
+			if b.Tier > 2 {
+				return errors.New("--cpu-verify off supports Tier 1 and Tier 2 ROCm benchmarks")
+			}
+		}
 	}
 	if _, err := exec.LookPath("rocprofv3"); err != nil {
 		return err
@@ -149,7 +175,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("lock collection directory: %w", err)
 	}
-	metadata := map[string]interface{}{"schema_version": 1, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
+	metadata := map[string]interface{}{"schema_version": 1, "cpu_verification": verify, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
 	completed := make(map[[2]int]bool)
 	entries, err := os.ReadDir(dest)
 	if err != nil {
@@ -180,7 +206,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	defer log.Close()
 	enc := json.NewEncoder(log)
 	setupInterruptHandler()
-	eprintf("%d configurations, %d repetitions each; collecting in %s\n", len(cases), reps, dest)
+	eprintf("%d configurations, %d repetitions each; CPU verification %s; collecting in %s\n", len(cases), reps, verify, dest)
 	// Build one benchmark at a time so an unavailable optional dependency does
 	// not prevent collecting the rest or cause a stale binary to be profiled.
 	var last string
@@ -215,7 +241,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 					}
 					run.TraceDir, _ = filepath.Rel(dest, dir)
 				}
-				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout)
+				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout, verify)
 				if e != nil {
 					run.Error = e.Error()
 				} else {
@@ -241,7 +267,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	return nil
 }
 
-func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int) ([]string, error) {
+func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int, verify string) ([]string, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
@@ -256,6 +282,9 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	env = append(env, "BENCH_PARAM_"+c.Axis+"="+formatValue(c.X))
 	for k, v := range c.Params {
 		env = append(env, "BENCH_PARAM_"+k+"="+formatValue(v))
+	}
+	if b.Tier <= 2 {
+		env = append(env, "BENCH_PARAM_verify="+strconv.FormatBool(verify == "on"))
 	}
 	cmd := getBenchCommand(b)
 	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory"

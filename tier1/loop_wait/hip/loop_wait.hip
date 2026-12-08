@@ -87,9 +87,9 @@ int main()
 
     /* A layout moves instructions around but every copy is X = op(X, ...), so
      * X saw every VALU instruction the loop executed, whatever the layout. */
-    const uint64_t expected = lk_reference(
+    const uint64_t expected = bench_cpu_verify() ? lk_reference(
         static_cast<LkValu>(instruction),
-        static_cast<uint64_t>(ops_per_iter) * static_cast<uint64_t>(launch.iterations));
+        static_cast<uint64_t>(ops_per_iter) * static_cast<uint64_t>(launch.iterations)) : 0;
 
     char workload_params[160];
     snprintf(workload_params, sizeof(workload_params),

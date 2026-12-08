@@ -118,15 +118,19 @@ int main(int argc, char **argv)
     });
     bench_timer_destroy(&timer);
 
-    BENCH_TIMING_CHECK(hipMemcpy(results.data(), d_results, result_bytes, hipMemcpyDeviceToHost));
+    if (bench_cpu_verify()) {
+        BENCH_TIMING_CHECK(hipMemcpy(results.data(), d_results, result_bytes, hipMemcpyDeviceToHost));
+    }
     BENCH_TIMING_CHECK(hipFree(d_results));
     BENCH_TIMING_CHECK(hipFree(d_chain));
-    const uint32_t expected_primer = order[primer % nodes] * spacing;
-    for (uint32_t lane = 0; lane < active_lanes; ++lane) {
-        if (results[lane] != expected_primer || results[active_lanes + lane] != expected) {
-            fprintf(stderr, "Lane %u terminal byte offsets: primer %u (expected %u), timed %u (expected %u)\n",
-                    lane, results[lane], expected_primer, results[active_lanes + lane], expected);
-            return EXIT_FAILURE;
+    if (bench_cpu_verify()) {
+        const uint32_t expected_primer = order[primer % nodes] * spacing;
+        for (uint32_t lane = 0; lane < active_lanes; ++lane) {
+            if (results[lane] != expected_primer || results[active_lanes + lane] != expected) {
+                fprintf(stderr, "Lane %u terminal byte offsets: primer %u (expected %u), timed %u (expected %u)\n",
+                        lane, results[lane], expected_primer, results[active_lanes + lane], expected);
+                return EXIT_FAILURE;
+            }
         }
     }
 
@@ -134,8 +138,8 @@ int main(int argc, char **argv)
     snprintf(params, sizeof(params),
              "\"array_bytes\":%zu,\"cacheline_bytes\":%u,\"num_accesses\":%u,"
              "\"active_lanes\":%u,\"measure_laps\":%u,\"rng_seed\":%u,\"warmup_accesses\":%u,\"cache_entry\":\"primed\","
-             "\"vector_add_warmup\":%s,\"primer_launches\":1,\"verification\":\"terminal_offsets_v1\"",
-             bytes, spacing, accesses, active_lanes, laps, seed, primer, bench_vector_add_warmup() ? "true" : "false");
+             "\"vector_add_warmup\":%s,\"primer_launches\":1,\"verification\":\"%s\"",
+             bytes, spacing, accesses, active_lanes, laps, seed, primer, bench_vector_add_warmup() ? "true" : "false", bench_verification_label("terminal_offsets_v1"));
     bench_emit_iter("vector_pointer_chase_kernel", 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

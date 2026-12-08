@@ -192,8 +192,8 @@ int main(int argc, char** argv) {
 
     char params[128];
     snprintf(params, sizeof(params),
-             "\"options\":%d,\"steps\":%d,\"verification\":\"full_cpu_v1\"",
-             numOptions, numSteps);
+             "\"options\":%d,\"steps\":%d,\"verification\":\"%s\"",
+             numOptions, numSteps, bench_verification_label("full_cpu_v1"));
 
     // Single timed launch (bench_run_once: optional cold-cache warmer, then
     // one bracketed launch). The kernel reads only the immutable option data
@@ -211,31 +211,35 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification
     // -------------------------------------------------------------------
-    HIP_CHECK(hipMemcpy(h_prices, d_prices, priceBytes, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_prices, d_prices, priceBytes, hipMemcpyDeviceToHost));
 
-    std::vector<float> reference;
-    bool available = true;
-    try {
-        reference = binomial_reference::prices(h_options, numOptions);
-    } catch (const std::exception& exc) {
-        fprintf(stderr, "Verification unavailable: CPU reference failed (%s)\n", exc.what());
-        available = false;
-    }
-    int errors = 0;
-    if (available) {
-        for (int i = 0; i < numOptions; ++i) {
-            float ref = reference[i];
-            float tol = 1e-2f * fabsf(ref) + 1e-4f;
-            if (!std::isfinite(h_prices[i]) || !std::isfinite(ref) ||
-                fabsf(h_prices[i] - ref) > tol) {
-                if (errors < 10)
-                    fprintf(stderr, "Mismatch at option %d: GPU=%.6f CPU=%.6f (diff=%.6f)\n",
-                            i, h_prices[i], ref, fabsf(h_prices[i] - ref));
-                errors++;
-            }
+        std::vector<float> reference;
+        bool available = true;
+        try {
+            reference = binomial_reference::prices(h_options, numOptions);
+        } catch (const std::exception& exc) {
+            fprintf(stderr, "Verification unavailable: CPU reference failed (%s)\n", exc.what());
+            available = false;
         }
-        fprintf(stderr, "Binomial verification: %s (%d prices, %d mismatches)\n",
-                errors ? "FAIL" : "PASS", numOptions, errors);
+        int errors = 0;
+        if (available) {
+            for (int i = 0; i < numOptions; ++i) {
+                float ref = reference[i];
+                float tol = 1e-2f * fabsf(ref) + 1e-4f;
+                if (!std::isfinite(h_prices[i]) || !std::isfinite(ref) ||
+                    fabsf(h_prices[i] - ref) > tol) {
+                    if (errors < 10)
+                        fprintf(stderr, "Mismatch at option %d: GPU=%.6f CPU=%.6f (diff=%.6f)\n",
+                                i, h_prices[i], ref, fabsf(h_prices[i] - ref));
+                    errors++;
+                }
+            }
+            fprintf(stderr, "Binomial verification: %s (%d prices, %d mismatches)\n",
+                    errors ? "FAIL" : "PASS", numOptions, errors);
+        }
+        passed = available && errors == 0;
     }
 
     HIP_CHECK(hipFree(d_options));
@@ -243,5 +247,5 @@ int main(int argc, char** argv) {
     free(h_options);
     free(h_prices);
 
-    return (!available || errors > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -26,11 +26,12 @@ func validateDispatchResume(root, dest string, cases []dispatchCase, metadata ma
 		return fmt.Errorf("resume plan differs: use the original tier, benchmark and warmup options")
 	}
 	var saved struct {
-		Revision string       `json:"benchmark_revision"`
-		Reps     int          `json:"repetitions"`
-		Version  string       `json:"rocprof_version"`
-		Schema   int          `json:"schema_version"`
-		Platform PlatformInfo `json:"platform"`
+		Verification string       `json:"cpu_verification"`
+		Revision     string       `json:"benchmark_revision"`
+		Reps         int          `json:"repetitions"`
+		Version      string       `json:"rocprof_version"`
+		Schema       int          `json:"schema_version"`
+		Platform     PlatformInfo `json:"platform"`
 	}
 	data, err := os.ReadFile(filepath.Join(dest, "collection.json"))
 	if err != nil {
@@ -38,6 +39,12 @@ func validateDispatchResume(root, dest string, cases []dispatchCase, metadata ma
 	}
 	if err = json.Unmarshal(data, &saved); err != nil {
 		return err
+	}
+	if saved.Verification == "" {
+		saved.Verification = "on"
+	} // Before v1.3.2, collection always used benchmark verification.
+	if saved.Verification != metadata["cpu_verification"] {
+		return fmt.Errorf("resume requires the original --cpu-verify %s; use a new output directory to change it", saved.Verification)
 	}
 	p := metadata["platform"].(*PlatformInfo)
 	if saved.Schema != 1 || saved.Reps != metadata["repetitions"] || saved.Version != metadata["rocprof_version"] || saved.Platform.Hostname != p.Hostname || saved.Platform.GPUModel != p.GPUModel {

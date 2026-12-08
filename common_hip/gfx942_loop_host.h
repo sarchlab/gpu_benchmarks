@@ -280,8 +280,9 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
     char params[384];
     snprintf(params, sizeof(params),
              "\"iterations\":%d,%s,\"num_blocks\":%d,\"threads_per_block\":%d,"
-             "\"verification\":\"full_cpu_v1\"",
-             launch.iterations, workload_params, launch.num_blocks, launch.threads_per_block);
+             "\"verification\":\"%s\"",
+             launch.iterations, workload_params, launch.num_blocks, launch.threads_per_block,
+             bench_verification_label("full_cpu_v1"));
 
     int kernel_iterations = launch.iterations;
     void *kernel_args[] = {&d_out, &kernel_iterations};
@@ -291,15 +292,17 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
                                         nullptr));
     });
 
-    std::vector<uint64_t> out(total_threads);
-    HIP_CHECK(hipMemcpy(out.data(), d_out, total_threads * sizeof(uint64_t),
-                        hipMemcpyDeviceToHost));
-    for (size_t i = 0; i < total_threads; ++i) {
-        if (out[i] != expected) {
-            fprintf(stderr, "thread %zu stored 0x%016llx, expected 0x%016llx\n", i,
-                    static_cast<unsigned long long>(out[i]),
-                    static_cast<unsigned long long>(expected));
-            lk_fail("Stored result differs from the CPU reference");
+    if (bench_cpu_verify()) {
+        std::vector<uint64_t> out(total_threads);
+        HIP_CHECK(hipMemcpy(out.data(), d_out, total_threads * sizeof(uint64_t),
+                            hipMemcpyDeviceToHost));
+        for (size_t i = 0; i < total_threads; ++i) {
+            if (out[i] != expected) {
+                fprintf(stderr, "thread %zu stored 0x%016llx, expected 0x%016llx\n", i,
+                        static_cast<unsigned long long>(out[i]),
+                        static_cast<unsigned long long>(expected));
+                lk_fail("Stored result differs from the CPU reference");
+            }
         }
     }
 

@@ -462,8 +462,8 @@ int main(int argc, char** argv) {
     char params[256];
     snprintf(params, sizeof(params),
              "\"num_atoms\":%d,\"lattice_dim\":%d,\"grid_spacing\":%.2f,"
-             "\"cutoff_radius\":%.1f,\"bin_depth\":%d,\"nbrlist_len\":%d,\"verification\":\"full_cpu_v1\"",
-             num_atoms, lattice_dim, grid_spacing, cutoff, BIN_DEPTH, nbrlistlen);
+             "\"cutoff_radius\":%.1f,\"bin_depth\":%d,\"nbrlist_len\":%d,\"verification\":\"%s\"",
+             num_atoms, lattice_dim, grid_spacing, cutoff, BIN_DEPTH, nbrlistlen, bench_verification_label("full_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -522,34 +522,38 @@ int main(int argc, char** argv) {
     }
 
     // ---- verification: complete actual measured lattice, untimed ----
-    size_t errors = 0;
-    bool reference_failed = false;
-    try {
-        std::vector<float4> binned;
-        binned.reserve(num_atoms);
-        for (long b = 0; b < nbins * BIN_DEPTH; ++b)
-            if (binBaseAddr[b].w != 0.f) binned.push_back(binBaseAddr[b]);
-        const std::vector<float> expected =
-            cutcp_reference::potential(binned, nx, h, cutoff);
-        for (size_t v = 0; v < lattice.size(); ++v) {
-            float ref = expected[v];
-            float got = lattice[v];
-            float tol = 1e-3f * (fabsf(ref) + 1e-4f);
-            if (!std::isfinite(got) || !std::isfinite(ref) ||
-                fabsf(got - ref) > tol) {
-                if (errors < 10)
-                    fprintf(stderr, "Mismatch (%zu,%zu,%zu): got %.5f expected %.5f\n",
-                            v % nx, (v / nx) % ny, v / (size_t(nx) * ny), got, ref);
-                ++errors;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        size_t errors = 0;
+        bool reference_failed = false;
+        try {
+            std::vector<float4> binned;
+            binned.reserve(num_atoms);
+            for (long b = 0; b < nbins * BIN_DEPTH; ++b)
+                if (binBaseAddr[b].w != 0.f) binned.push_back(binBaseAddr[b]);
+            const std::vector<float> expected =
+                cutcp_reference::potential(binned, nx, h, cutoff);
+            for (size_t v = 0; v < lattice.size(); ++v) {
+                float ref = expected[v];
+                float got = lattice[v];
+                float tol = 1e-3f * (fabsf(ref) + 1e-4f);
+                if (!std::isfinite(got) || !std::isfinite(ref) ||
+                    fabsf(got - ref) > tol) {
+                    if (errors < 10)
+                        fprintf(stderr, "Mismatch (%zu,%zu,%zu): got %.5f expected %.5f\n",
+                                v % nx, (v / nx) % ny, v / (size_t(nx) * ny), got, ref);
+                    ++errors;
+                }
             }
+            if (errors)
+                fprintf(stderr, "FAIL: %zu mismatches in %zu points\n", errors, lattice.size());
+            else
+                fprintf(stderr, "PASS (%zu points verified)\n", lattice.size());
+        } catch (const std::exception& error) {
+            fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
+            reference_failed = true;
         }
-        if (errors)
-            fprintf(stderr, "FAIL: %zu mismatches in %zu points\n", errors, lattice.size());
-        else
-            fprintf(stderr, "PASS (%zu points verified)\n", lattice.size());
-    } catch (const std::exception& error) {
-        fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
-        reference_failed = true;
+        passed = errors == 0 && !reference_failed;
     }
 
     HIP_CHECK(hipFree(regionZeroCuda));
@@ -558,5 +562,5 @@ int main(int argc, char** argv) {
     free(binBaseAddr);
     free(bincntBaseAddr);
 
-    return (errors > 0 || reference_failed) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

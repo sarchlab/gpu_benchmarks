@@ -223,7 +223,7 @@ __global__ void gpu_kernel(double* q_global,
 static size_t reduce_and_check_partials(const double* q_host,
         const double* sx_host, const double* sy_host, long long nn,
         int threads_per_block, int blocks_per_grid, double* q,
-        double& sx, double& sy) {
+        double& sx, double& sy, bool verify = true) {
     size_t errors = 0;
     auto invalid = [&](const char* field, int block, int bin, double value) {
         if (errors < 10)
@@ -241,24 +241,24 @@ static size_t reduce_and_check_partials(const double* q_host,
         bool valid_counts = true;
         for (int i = 0; i < NQ; ++i) {
             const double count = q_host[(size_t)block * NQ + i];
-            if (!std::isfinite(count) || count < 0.0 ||
-                    std::floor(count) != count || count > pair_budget) {
+            if (verify && (!std::isfinite(count) || count < 0.0 ||
+                    std::floor(count) != count || count > pair_budget)) {
                 invalid("count", block, i, count);
                 valid_counts = false;
             }
             block_count += count;
             q[i] += count;
         }
-        if (valid_counts && block_count > pair_budget)
+        if (verify && valid_counts && block_count > pair_budget)
             invalid("block count total", block, -1, block_count);
-        if (!std::isfinite(sx_host[block])) invalid("Sx", block, -1, sx_host[block]);
-        if (!std::isfinite(sy_host[block])) invalid("Sy", block, -1, sy_host[block]);
+        if (verify && !std::isfinite(sx_host[block])) invalid("Sx", block, -1, sx_host[block]);
+        if (verify && !std::isfinite(sy_host[block])) invalid("Sy", block, -1, sy_host[block]);
         sx += sx_host[block];
         sy += sy_host[block];
     }
-    if (!std::isfinite(sx)) invalid("reduced Sx", -1, -1, sx);
-    if (!std::isfinite(sy)) invalid("reduced Sy", -1, -1, sy);
-    fprintf(stderr, "Output sanity: %s: %zu errors across %d blocks\n",
+    if (verify && !std::isfinite(sx)) invalid("reduced Sx", -1, -1, sx);
+    if (verify && !std::isfinite(sy)) invalid("reduced Sy", -1, -1, sy);
+    if (verify) fprintf(stderr, "Output sanity: %s: %zu errors across %d blocks\n",
             errors ? "FAIL" : "PASS", errors, blocks_per_grid);
     return errors;
 }
@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
     double q[NQ];
     double sx = 0.0, sy = 0.0;
     const size_t sanity_errors = reduce_and_check_partials(q_host, sx_host,
-            sy_host, nn, threads_per_block, blocks_per_grid, q, sx, sy);
+            sy_host, nn, threads_per_block, blocks_per_grid, q, sx, sy, bench_cpu_verify());
     double gc = 0.0;
     for (int i = 0; i < NQ; ++i) gc += q[i];
 
@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
     else              { have_ref = false; }
 
     bool verified = have_ref;
-    if (have_ref) {
+    if (bench_cpu_verify() && have_ref) {
         double sx_err = fabs((sx - sx_verify) / sx_verify);
         double sy_err = fabs((sy - sy_verify) / sy_verify);
         verified = (sx_err <= EPSILON) && (sy_err <= EPSILON);
@@ -447,7 +447,8 @@ int main(int argc, char** argv) {
     fprintf(stderr, "  Sums = %25.15e %25.15e\n", sx, sy);
     fprintf(stderr, "  Counts:\n");
     for (int i = 0; i < NQ; ++i) fprintf(stderr, "    %3d %15.0f\n", i, q[i]);
-    if (sanity_errors) fprintf(stderr, "  Verification: FAIL (invalid output)\n");
+    if (!bench_cpu_verify()) fprintf(stderr, "  Verification: skipped\n");
+    else if (sanity_errors) fprintf(stderr, "  Verification: FAIL (invalid output)\n");
     else if (!have_ref) fprintf(stderr, "  No reference sums for M=%d (verification skipped)\n", m);
     else if (verified)  fprintf(stderr, "  Verification: PASS\n");
     else                fprintf(stderr, "  Verification: FAIL (sx=%.15e vs %.15e, sy=%.15e vs %.15e)\n",
@@ -461,5 +462,5 @@ int main(int argc, char** argv) {
     HIP_CHECK(hipFree(sy_device));
 
     // Unknown M keeps NAS verification skipped, but invalid outputs still fail.
-    return (sanity_errors == 0 && (!have_ref || verified)) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return (!bench_cpu_verify() || (sanity_errors == 0 && (!have_ref || verified))) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

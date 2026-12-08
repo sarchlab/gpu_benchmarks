@@ -153,8 +153,8 @@ int main(int argc, char** argv)
 
     char params[160];
     snprintf(params, sizeof(params),
-             "\"num_rows\":%d,\"nnz_per_row\":%d,\"verification\":\"full_cpu_v1\"",
-             num_rows, nnz_per_row);
+             "\"num_rows\":%d,\"nnz_per_row\":%d,\"verification\":\"%s\"",
+             num_rows, nnz_per_row, bench_verification_label("full_cpu_v1"));
 
     // Single timed launch (bench_run_once: optional cold-cache warmer, then
     // one bracketed launch). The kernel only reads the matrix and x (never
@@ -167,26 +167,30 @@ int main(int argc, char** argv)
         });
 
     // Copy result back
-    HIP_CHECK(hipMemcpy(h_y, d_y, (size_t)num_rows * sizeof(float), hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_y, d_y, (size_t)num_rows * sizeof(float), hipMemcpyDeviceToHost));
 
-    // CPU reference
-    cpu_spmv(h_row_ptr, h_col_idx, h_values, h_x, h_y_ref, num_rows);
+        // CPU reference
+        cpu_spmv(h_row_ptr, h_col_idx, h_values, h_x, h_y_ref, num_rows);
 
-    int errors = 0;
-    for (int i = 0; i < num_rows; ++i) {
-        float ref = h_y_ref[i];
-        float rel = fabsf(h_y[i] - ref) / (fabsf(ref) + 1e-6f);
-        if (!std::isfinite(h_y[i]) || !std::isfinite(ref) || !std::isfinite(rel) ||
-            rel > 1e-4f) {
-            if (errors < 10)
-                fprintf(stderr, "MISMATCH y[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
-                        i, h_y[i], ref, rel);
-            ++errors;
+        int errors = 0;
+        for (int i = 0; i < num_rows; ++i) {
+            float ref = h_y_ref[i];
+            float rel = fabsf(h_y[i] - ref) / (fabsf(ref) + 1e-6f);
+            if (!std::isfinite(h_y[i]) || !std::isfinite(ref) || !std::isfinite(rel) ||
+                rel > 1e-4f) {
+                if (errors < 10)
+                    fprintf(stderr, "MISMATCH y[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
+                            i, h_y[i], ref, rel);
+                ++errors;
+            }
         }
+        const bool pass = errors == 0;
+        fprintf(stderr, "SpMV verification: %s (%d rows, %d mismatches)\n\n",
+                pass ? "PASS" : "FAIL", num_rows, errors);
+        passed = pass;
     }
-    const bool pass = errors == 0;
-    fprintf(stderr, "SpMV verification: %s (%d rows, %d mismatches)\n\n",
-            pass ? "PASS" : "FAIL", num_rows, errors);
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -204,5 +208,5 @@ int main(int argc, char** argv)
     free(h_y);
     free(h_y_ref);
 
-    return pass ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -338,17 +338,21 @@ int main(int argc, char** argv) {
     bench_timer_destroy(&timer);
 
     // Verify the final row against the CPU DP reference.
-    std::vector<int> gpu_result(cols), cpu_result(cols);
-    HIP_CHECK(hipMemcpy(gpu_result.data(), gpuResult[final_ret], row_bytes, hipMemcpyDeviceToHost));
-    cpu_pathfinder(data, cpu_result.data(), rows, cols);
-    bool ok = true;
-    for (int c = 0; c < cols && ok; c++) {
-        if (cpu_result[c] != gpu_result[c]) {
-            fprintf(stderr, "VERIFY FAIL at col %d: cpu=%d gpu=%d\n", c, cpu_result[c], gpu_result[c]);
-            ok = false;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        std::vector<int> gpu_result(cols), cpu_result(cols);
+        HIP_CHECK(hipMemcpy(gpu_result.data(), gpuResult[final_ret], row_bytes, hipMemcpyDeviceToHost));
+        cpu_pathfinder(data, cpu_result.data(), rows, cols);
+        bool ok = true;
+        for (int c = 0; c < cols && ok; c++) {
+            if (cpu_result[c] != gpu_result[c]) {
+                fprintf(stderr, "VERIFY FAIL at col %d: cpu=%d gpu=%d\n", c, cpu_result[c], gpu_result[c]);
+                ok = false;
+            }
         }
+        if (ok) fprintf(stderr, "Verification PASSED (%d x %d grid)\n", rows, cols);
+        passed = ok;
     }
-    if (ok) fprintf(stderr, "Verification PASSED (%d x %d grid)\n", rows, cols);
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -358,5 +362,5 @@ int main(int argc, char** argv) {
     HIP_CHECK(hipFree(gpuResult[1]));
     free(data);
 
-    return ok ? 0 : 1;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

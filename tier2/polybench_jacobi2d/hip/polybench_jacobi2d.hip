@@ -50,20 +50,24 @@ int main(int argc,char** argv) try {
         "\"threads_per_launch\":%llu,\"interior_cells\":%llu,\"kernel_launches\":%d,\"updated_cells\":%llu,"
         "\"stencil_sweeps_per_step\":1,\"copy_sweeps_per_step\":1,\"precision\":\"fp32\","
         "\"boundary\":\"fixed_initial_values\",\"input\":\"polybench_gpu_jacobi_v1\","
-        "\"algorithm\":\"polybench_gpu_jacobi_copyback_v1\",\"verification\":\"full_cpu_exact_v1\"",
+        "\"algorithm\":\"polybench_gpu_jacobi_copyback_v1\",\"verification\":\"%s\"",
         n,steps,block.x,block.y,grid.x,grid.y,
-        static_cast<unsigned long long>(grid.x)*grid.y*block.x*block.y,interior,steps,interior*steps);
+        static_cast<unsigned long long>(grid.x)*grid.y*block.x*block.y,interior,steps,interior*steps, bench_verification_label("full_cpu_exact_v1"));
     bench_emit_iter("jacobi2d_kernel",0,&stencil,params);
     bench_emit_iter("jacobi2d_copy_kernel",0,&copy,params);
     bench_emit_summary(stencil.gpu_ms+copy.gpu_ms);bench_timer_destroy(&timer);
-    // Verify both complete actual measured grids, including their distinct borders.
-    HIP_CHECK(hipMemcpy(actual.a.data(),d_a,bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.b.data(),d_b,bytes,hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        // Verify both complete actual measured grids, including their distinct borders.
+        HIP_CHECK(hipMemcpy(actual.a.data(),d_a,bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.b.data(),d_b,bytes,hipMemcpyDeviceToHost));
+        const jacobi::Grids expected=jacobi::reference(problem);
+        const size_t errors=jacobi::compare(actual,expected);
+        fprintf(stderr,"%s (verified %zu values across both complete measured grids; %zu mismatches)\n",errors?"FAIL":"PASS",2*cells,errors);
+        passed = errors == 0;
+    }
     HIP_CHECK(hipFree(d_a));HIP_CHECK(hipFree(d_b));
-    const jacobi::Grids expected=jacobi::reference(problem);
-    const size_t errors=jacobi::compare(actual,expected);
-    fprintf(stderr,"%s (verified %zu values across both complete measured grids; %zu mismatches)\n",errors?"FAIL":"PASS",2*cells,errors);
-    return errors?EXIT_FAILURE:EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch(const std::exception& error) {
     fprintf(stderr,"FAIL: Jacobi setup/reference unavailable: %s\n",error.what());return EXIT_FAILURE;
 }

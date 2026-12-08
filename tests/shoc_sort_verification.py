@@ -46,7 +46,7 @@ def instrument(source):
     replacements={
         "    // Correctness check on the last pass's result.": HOOK+"    // Correctness check on the last pass's result.",
         '        for (int bit = 0; bit < SORT_BITS; bit += 4)': '        if (!std::getenv("SORT_TEST_SKIP"))\n        for (int bit = 0; bit < SORT_BITS; bit += 4)',
-        '(uint*)malloc(bytes);\n    bool sorted_ok': '(std::getenv("SORT_TEST_NO_KEYS") ? nullptr : (uint*)malloc(bytes));\n    bool sorted_ok',
+        'uint* hSortedKeys = (uint*)malloc(bytes);': 'uint* hSortedKeys = std::getenv("SORT_TEST_NO_KEYS") ? nullptr : (uint*)malloc(bytes);',
         '(unsigned char*)calloc(size, sizeof(unsigned char));': '(std::getenv("SORT_TEST_NO_SEEN") ? nullptr : (unsigned char*)calloc(size, sizeof(unsigned char)));',
     }
     for old,new in replacements.items():

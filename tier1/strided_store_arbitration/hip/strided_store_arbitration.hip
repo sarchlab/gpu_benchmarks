@@ -142,13 +142,15 @@ int main() {
     bench_lap_t lap = bench_lap_end(&timer, stream);
     bench_timer_destroy(&timer);
 
-    std::vector<uint32_t> readback(layout.bytes() / sizeof(uint32_t));
-    std::vector<uint32_t> expected(readback.size(), UINT32_MAX);
-    for (unsigned w = 0; w < layout.waves; ++w)
-        for (unsigned lane = 0; lane < 64; ++lane)
-            expected[layout.address(w, lane) / 4] = (lane << 16) + writes - 1;
-    BENCH_TIMING_CHECK(hipMemcpy(readback.data(), data, layout.bytes(), hipMemcpyDeviceToHost));
-    if (readback != expected) fail("Stored data or untouched padding differs from CPU reference");
+    if (bench_cpu_verify()) {
+        std::vector<uint32_t> readback(layout.bytes() / sizeof(uint32_t));
+        std::vector<uint32_t> expected(readback.size(), UINT32_MAX);
+        for (unsigned w = 0; w < layout.waves; ++w)
+            for (unsigned lane = 0; lane < 64; ++lane)
+                expected[layout.address(w, lane) / 4] = (lane << 16) + writes - 1;
+        BENCH_TIMING_CHECK(hipMemcpy(readback.data(), data, layout.bytes(), hipMemcpyDeviceToHost));
+        if (readback != expected) fail("Stored data or untouched padding differs from CPU reference");
+    }
 
     std::vector<WaveRecord> observed(layout.waves);
     BENCH_TIMING_CHECK(hipMemcpy(observed.data(), records, layout.waves * sizeof(*records), hipMemcpyDeviceToHost));

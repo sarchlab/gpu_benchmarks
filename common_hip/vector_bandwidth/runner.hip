@@ -1,6 +1,6 @@
 // The surrounding rocprofv3 process timestamps target dispatches. This program
 // launches and verifies one case per stdin row; it never synthesizes a GPU time.
-#include "../bench_warmup.h"
+#include "../bench_timing.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -89,49 +89,51 @@ static void run(const Case &c, bool wide, hipFunction_t kernel) {
     BENCH_WARMUP_CHECK(hipModuleLaunchKernel(kernel, 1, 1, 1, threads, 1, 1, 0, 0, args, nullptr));
     BENCH_WARMUP_CHECK(hipDeviceSynchronize());
 
-    if (read) {
-        for (unsigned tid = 0; tid < threads; ++tid) {
-            const unsigned lane = tid % 64;
-            uint32_t expected = 0;
-            if (wide) {
-                const unsigned i = lane * c.layout / 4;
-                expected = c.count * data[i];
-                for (unsigned j = 1; j < c.variant; ++j)
-                    expected += data[i + j];
-            } else {
-                for (unsigned slot = 0; slot < 32; ++slot) {
-                    const unsigned i =
-                        ((tid / 64) * c.layout + (slot * 1024) % c.layout) / 4 + lane * 4;
-                    for (unsigned j = 0; j < 4; ++j) {
-                        if ((slot == 0 && j >= 2) || (slot == 31 && j < 2))
-                            continue;
+    if (bench_cpu_verify()) {
+        if (read) {
+            for (unsigned tid = 0; tid < threads; ++tid) {
+                const unsigned lane = tid % 64;
+                uint32_t expected = 0;
+                if (wide) {
+                    const unsigned i = lane * c.layout / 4;
+                    expected = c.count * data[i];
+                    for (unsigned j = 1; j < c.variant; ++j)
                         expected += data[i + j];
+                } else {
+                    for (unsigned slot = 0; slot < 32; ++slot) {
+                        const unsigned i =
+                            ((tid / 64) * c.layout + (slot * 1024) % c.layout) / 4 + lane * 4;
+                        for (unsigned j = 0; j < 4; ++j) {
+                            if ((slot == 0 && j >= 2) || (slot == 31 && j < 2))
+                                continue;
+                            expected += data[i + j];
+                        }
                     }
                 }
+                output[tid] = expected;
             }
-            output[tid] = expected;
+        } else if (wide) {
+            for (unsigned lane = 0; lane < 64; ++lane)
+                for (unsigned j = 0; j < c.variant; ++j)
+                    data[lane * c.layout / 4 + j] = (lane << 16) + j;
+        } else {
+            for (size_t i = 0; i < words; ++i) {
+                const unsigned wave = i / (c.layout / 4), lane = (i / 4) % 64;
+                data[i] = ((wave * 64 + lane) << 8) + (i % 4);
+            }
         }
-    } else if (wide) {
-        for (unsigned lane = 0; lane < 64; ++lane)
-            for (unsigned j = 0; j < c.variant; ++j)
-                data[lane * c.layout / 4 + j] = (lane << 16) + j;
-    } else {
-        for (size_t i = 0; i < words; ++i) {
-            const unsigned wave = i / (c.layout / 4), lane = (i / 4) % 64;
-            data[i] = ((wave * 64 + lane) << 8) + (i % 4);
+        for (const auto &range :
+             {std::make_pair(gpu_data, &data), std::make_pair(gpu_output, &output)}) {
+            const auto &expected = *range.second;
+            std::vector<uint32_t> actual(expected.size());
+            BENCH_WARMUP_CHECK(
+                hipMemcpy(actual.data(), range.first, actual.size() * 4, hipMemcpyDeviceToHost));
+            auto mismatch = std::mismatch(expected.begin(), expected.end(), actual.begin());
+            if (mismatch.first != expected.end())
+                throw std::runtime_error(std::string(range.first == gpu_data ? "data" : "checksum") +
+                                         " mismatch at word " +
+                                         std::to_string(mismatch.first - expected.begin()));
         }
-    }
-    for (const auto &range :
-         {std::make_pair(gpu_data, &data), std::make_pair(gpu_output, &output)}) {
-        const auto &expected = *range.second;
-        std::vector<uint32_t> actual(expected.size());
-        BENCH_WARMUP_CHECK(
-            hipMemcpy(actual.data(), range.first, actual.size() * 4, hipMemcpyDeviceToHost));
-        auto mismatch = std::mismatch(expected.begin(), expected.end(), actual.begin());
-        if (mismatch.first != expected.end())
-            throw std::runtime_error(std::string(range.first == gpu_data ? "data" : "checksum") +
-                                     " mismatch at word " +
-                                     std::to_string(mismatch.first - expected.begin()));
     }
     BENCH_WARMUP_CHECK(hipFree(gpu_output));
     BENCH_WARMUP_CHECK(hipFree(gpu_data));

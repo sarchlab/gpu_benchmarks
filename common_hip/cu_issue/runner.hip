@@ -96,22 +96,24 @@ static int run(Case c)
     });
     bench_timer_destroy(&timer);
 
-    if (c.family == "cu_vmem" && c.program == "write") {
-        for (uint32_t g = 0; g < c.groups; ++g) {
-            for (uint32_t r = 0; r < c.rounds; ++r) {
-                const uint32_t start = (r * c.group_stride) % cu_issue::ring_bytes;
-                for (uint32_t j = 0; j < c.k; ++j) {
-                    expected[(g * cu_issue::ring_bytes + start + j*c.instruction_stride)/4] = r+1;
+    if (bench_cpu_verify()) {
+        if (c.family == "cu_vmem" && c.program == "write") {
+            for (uint32_t g = 0; g < c.groups; ++g) {
+                for (uint32_t r = 0; r < c.rounds; ++r) {
+                    const uint32_t start = (r * c.group_stride) % cu_issue::ring_bytes;
+                    for (uint32_t j = 0; j < c.k; ++j) {
+                        expected[(g * cu_issue::ring_bytes + start + j*c.instruction_stride)/4] = r+1;
+                    }
                 }
             }
         }
-    }
-    BENCH_TIMING_CHECK(hipMemcpy(data.data(), d_data, data.size() * 4, hipMemcpyDeviceToHost));
-    BENCH_TIMING_CHECK(hipMemcpy(status.data(), d_status, status.size() * 4, hipMemcpyDeviceToHost));
-    if (data != expected) throw std::runtime_error("payload verification failed");
-    for (uint32_t i=0; i<status.size(); ++i) {
-        const auto word = i%32 < c.waves ? c.wave_result(i/32,i%32) : cu_issue::untouched;
-        if (status[i] != word) throw std::runtime_error("wave result or padding verification failed");
+        BENCH_TIMING_CHECK(hipMemcpy(data.data(), d_data, data.size() * 4, hipMemcpyDeviceToHost));
+        BENCH_TIMING_CHECK(hipMemcpy(status.data(), d_status, status.size() * 4, hipMemcpyDeviceToHost));
+        if (data != expected) throw std::runtime_error("payload verification failed");
+        for (uint32_t i=0; i<status.size(); ++i) {
+            const auto word = i%32 < c.waves ? c.wave_result(i/32,i%32) : cu_issue::untouched;
+            if (status[i] != word) throw std::runtime_error("wave result or padding verification failed");
+        }
     }
     BENCH_TIMING_CHECK(hipFree(d_status));
     BENCH_TIMING_CHECK(hipFree(d_data));

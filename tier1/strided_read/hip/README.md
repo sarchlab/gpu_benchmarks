@@ -1,5 +1,7 @@
 # Strided access on MI300X
 
+Set `BENCH_PARAM_vector_add_warmup=true` to run the untimed vector-add warmer before the target. The default is false.
+
 One workgroup of 1–16 wave64 wavefronts repeatedly loads one 4-byte word per lane.
 Each wave reuses the same 64 logical addresses. Each iteration issues one load,
 updates the scalar loop counter, waits for the load and adds its result. There

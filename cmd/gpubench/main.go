@@ -236,7 +236,7 @@ func main() {
 	exportCmd.Flags().String("format", "json", "Output format (json)")
 	exportCmd.Flags().String("session", "", "Export specific session ID")
 
-	rootCmd.AddCommand(listCmd, compileCmd, runCmd, infoCmd, validateCmd, exportCmd)
+	rootCmd.AddCommand(dispatchCommand(), listCmd, compileCmd, runCmd, infoCmd, validateCmd, exportCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(ExitUsage)

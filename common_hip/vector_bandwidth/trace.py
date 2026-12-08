@@ -29,7 +29,10 @@ def main():
     if params["vector_add_warmup"] not in ("true", "false"):
         raise ValueError("vector_add_warmup must be true or false")
     case = " ".join(str(params[key]) for key in ("operation", variant, "num_waves", layout, scale))
-    with tempfile.TemporaryDirectory() as raw:
+    # The full-suite collector retains this wrapper's own trace instead of
+    # nesting a second profiler around it.
+    with tempfile.TemporaryDirectory() as scratch:
+        raw = os.getenv("GPUBENCH_ROCPROF_OUTPUT") or scratch
         proc = subprocess.run(["rocprofv3", "--kernel-trace", "-f", "csv", "-d", raw, "--", *command],
                               input=case+"\n", text=True, capture_output=True)
         if proc.returncode:

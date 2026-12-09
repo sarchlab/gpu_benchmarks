@@ -1,0 +1,15 @@
+{
+  "benchmark": "h2d_overwrite",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Read the same GPU-written buffer twice after an equal-size pinned H2D copy to it or to a disjoint buffer.",
+  "platforms": ["rocm"],
+  "scaling_param": {"name":"payload_mib","description":"Payload size in MiB.","type":"int","values":[48,56,64,72,80,88,96,104,112]},
+  "non_scaling_params": [
+    {"name":"initial_state","description":"Read after a GPU fill or after filling a separate 768 MiB buffer as well.","type":"enum","default":"gpu_written","values":["gpu_written","swept"]},
+    {"name":"copy_target","description":"Pinned host copy destination relative to the read target.","type":"enum","default":"same","values":["same","other"]},
+    {"name":"grid","description":"Natural five-plane or eight-workgroup read dispatch.","type":"enum","default":"cfd5","values":["cfd5","fixed8"]},
+    {"name":"vector_add_warmup","description":"Run the suite clock warmer before establishing the memory state.","type":"enum","default":"true","values":["true","false"]}
+  ],
+  "kernels":["global_memory_read"]
+}

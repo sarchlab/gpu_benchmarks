@@ -11,6 +11,9 @@ KERNEL:
 	s_load_dwordx4 s[4:7], s[0:1], 0   // data and verification pointers
 	s_load_dwordx2 s[8:9], s[0:1], 16 // payload words and initial index limit
 	s_load_dword s10, s[0:1], 24     // distance between consecutive wave accesses
+	#ifdef SEEDED_FILL
+	s_load_dword s15, s[0:1], 28    // XOR seed for the H2D preconditioning fill
+#endif
 	v_readfirstlane_b32 s11, v0
 	s_lshl_b32 s12, s2, 8
 	s_add_u32 s12, s12, s11         // word index of the first lane
@@ -37,6 +40,9 @@ KERNEL:
 	global_load_dword v\dst, v3, s[4:5]
 #endif
 #elif !defined(CONTROL)
+#ifdef SEEDED_FILL
+	v_xor_b32 v\expected, s15, v\expected
+#endif
 	global_store_dword v3, v\expected, s[4:5]
 #endif
 	s_add_u32 s12, s12, s10
@@ -115,6 +121,9 @@ amdhsa.kernels:
       - { .name: words, .offset: 16, .size: 4, .value_kind: by_value }
       - { .name: first_limit, .offset: 20, .size: 4, .value_kind: by_value }
       - { .name: step_words, .offset: 24, .size: 4, .value_kind: by_value }
+#ifdef SEEDED_FILL
+      - { .name: seed, .offset: 28, .size: 4, .value_kind: by_value }
+#endif
     .kernarg_segment_size: 32
     .kernarg_segment_align: 8
     .group_segment_fixed_size: 0

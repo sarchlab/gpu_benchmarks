@@ -119,16 +119,18 @@ int main() {
         for (unsigned r = 0; r < 2; ++r)
             check_status(checks.data() + fill_n + sweep_n + r * read_n, read_n);
     }
-    for (unsigned r = 0; r < 2; ++r) {
-        char params[320];
-        std::snprintf(params, sizeof(params), "\"payload_mib\":%u,\"initial_state\":\"%s\","
-                      "\"copy_target\":\"%s\",\"grid\":\"%s\",\"read_number\":%u,"
-                      "\"verification\":\"%s\"", size, swept ? "swept" : "gpu_written",
-                      other ? "other" : "same", fixed ? "fixed8" : "cfd5", r + 1,
-                      bench_verification_label("wave_status"));
-        bench_emit_iter("global_memory_read", r, &laps[r], params);
-    }
-    bench_emit_summary(laps[0].gpu_ms + laps[1].gpu_ms);
+    // The suite's stdout format aggregates repeated launches by symbol. Kernel
+    // trace retains the two separate dispatches used for calibration.
+    bench_lap_t total = laps[0];
+    bench_lap_add(&total, laps[1]);
+    char params[320];
+    std::snprintf(params, sizeof(params), "\"payload_mib\":%u,\"initial_state\":\"%s\","
+                  "\"copy_target\":\"%s\",\"grid\":\"%s\",\"reads\":2,"
+                  "\"verification\":\"%s\"", size, swept ? "swept" : "gpu_written",
+                  other ? "other" : "same", fixed ? "fixed8" : "cfd5",
+                  bench_verification_label("wave_status"));
+    bench_emit_iter("global_memory_read", 0, &total, params);
+    bench_emit_summary(total.gpu_ms);
     BENCH_TIMING_CHECK(hipHostFree(pinned));
     BENCH_TIMING_CHECK(hipFree(flags));
     BENCH_TIMING_CHECK(hipFree(scratch));

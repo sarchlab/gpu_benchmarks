@@ -25,7 +25,8 @@ value. No data copies occur between the reads.
 For calibration, sort the ROCm kernel trace by start timestamp. Exclude the
 clock warmer and setup dispatches (`h2d_prepare`). Record both occurrences of
 `global_memory_read` separately as first and second read. Use each dispatch's
-end minus start timestamp. The sweep and matched-copy controls characterize
+end minus start timestamp. The ordinary suite JSON combines the two launches
+into a single timing record for the symbol. The sweep and matched-copy controls characterize
 observable read timing. They do not identify the physical DMA path.
 
 ```sh

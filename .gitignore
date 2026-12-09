@@ -131,3 +131,7 @@ scripts/logs_report/
 /tier1/sustained_memory/hip/sustained_memory
 /tier1/*_memory/hip/*.bin
 /tier1/*_memory/hip/*.hsaco
+
+# H2D overwrite benchmark build products
+/tier1/h2d_overwrite/hip/h2d_overwrite
+/tier1/h2d_overwrite/hip/*.hsaco

@@ -233,6 +233,7 @@ gpu_benchmarks/
 │   ├── natural_workgroup_placement/ # unmasked gfx942 leader-wave placement by grid shape
 │   ├── cu_grid/                    # fixed-work control and empty grid scaling
 │   ├── cu_vmem/                    # grouped VMEM concurrency
+│   ├── h2d_overwrite/              # gfx942 first/second read after host overwrite
 │   ├── global_memory_concurrency/  # gfx942 full-line reads/writes and matched controls
 │   ├── xcd_line_handoff/    # gfx942 workgroups sharing sectors across dispatches
 │   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
@@ -397,6 +398,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 | `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
 | `natural_workgroup_placement` | register IDs/workgroup | [Raw leader-wave hardware and XCC IDs](tier1/natural_workgroup_placement/hip/README.md) for linear and cubic grids |
+| `h2d_overwrite` | µs/dispatch | [First and second GPU reads after a pinned host overwrite](tier1/h2d_overwrite/hip/README.md) with disjoint-copy and sweep controls |
 | `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
 | `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, read or in-place read-write consumers and a separate-buffer control |
 | `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |

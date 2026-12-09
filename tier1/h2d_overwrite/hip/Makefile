@@ -1,4 +1,7 @@
-PLATFORM ?= $(if $(wildcard /opt/rocm),rocm,cuda)
+PLATFORM ?= auto
+ifeq ($(PLATFORM),auto)
+  override PLATFORM := $(if $(wildcard /opt/rocm),rocm,cuda)
+endif
 TARGET := h2d_overwrite
 SHARED := ../../global_memory_concurrency/hip
 COMMON := ../../../common_hip

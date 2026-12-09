@@ -15,8 +15,9 @@ namespace {
 constexpr uint32_t mib = 1u << 20;
 constexpr uint32_t sweep_bytes = 768 * mib;
 
-[[noreturn]] void fail(const char *why) {
-    std::fprintf(stderr, "h2d_overwrite: %s\n", why);
+[[noreturn]] void fail(const std::string &why) {
+    std::fprintf(stderr, "h2d_overwrite: %s\n", why.c_str());
+    std::printf("{\"type\":\"error\",\"severity\":\"fatal\",\"message\":\"%s\"}\n", why.c_str());
     std::exit(EXIT_FAILURE);
 }
 
@@ -37,7 +38,7 @@ bool option(const char *name, const char *first, const char *second) {
     const auto value = setting(name, first);
     if (value == first) return false;
     if (value == second) return true;
-    fail(name);
+    fail(std::string("Unsupported ") + name);
 }
 
 void launch(hipFunction_t kernel, uint32_t *data, uint32_t *status, Geometry g, uint32_t seed) {
@@ -90,6 +91,9 @@ int main() {
     std::vector<uint32_t> checks(fill_n + sweep_n + 2 * read_n, untouched);
     const size_t checks_bytes = checks.size() * sizeof(uint32_t);
     BENCH_TIMING_CHECK(hipMalloc(&flags, checks_bytes));
+    if ((reinterpret_cast<uintptr_t>(a) | reinterpret_cast<uintptr_t>(b) |
+         reinterpret_cast<uintptr_t>(scratch) | reinterpret_cast<uintptr_t>(flags)) % 128 != 0)
+        fail("Device allocations must be 128-byte aligned");
     BENCH_TIMING_CHECK(hipHostMalloc(&pinned, bytes, hipHostMallocDefault));
     for (uint32_t i = 0; i < fill.words; ++i) pinned[i] = pattern(i);
     BENCH_TIMING_CHECK(hipMemcpy(flags, checks.data(), checks_bytes, hipMemcpyHostToDevice));

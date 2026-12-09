@@ -22,7 +22,7 @@ in A. After the two reads, full verification checks the separate per-wave status
 words and their padding for each executed pass. The timed read detects any stale
 value. No data copies occur between the reads.
 
-For calibration, sort the ROCm kernel trace by start timestamp. Exclude the
+For calibration, order dispatches in the ROCm kernel trace by `Dispatch_Id` on the benchmark queue. Exclude the
 clock warmer and setup dispatches (`h2d_prepare`). Record both occurrences of
 `global_memory_read` separately as first and second read. Use each dispatch's
 end minus start timestamp. The ordinary suite JSON combines the two launches

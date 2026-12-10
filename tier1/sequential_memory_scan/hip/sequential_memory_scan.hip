@@ -39,7 +39,12 @@ int main() {
     const uint64_t accesses = bytes / 128;
     const char *arg = std::getenv("BENCH_PARAM_condition");
     const std::string condition = arg ? arg : "after_h2d";
-    if (condition != "after_h2d" && condition != "after_read" && condition != "after_read_write")
+    const bool write_b = condition == "after_read_write_b";
+    const bool copy_a = condition == "after_read_h2d_a";
+    const bool copy_b = condition == "after_read_h2d_b";
+    const bool use_b = write_b || copy_b;
+    if (condition != "after_h2d" && condition != "after_read" && condition != "after_read_write" &&
+        !use_b && !copy_a)
         fail("unsupported condition");
     int dev;
     hipDeviceProp_t prop;
@@ -54,32 +59,52 @@ int main() {
     BENCH_TIMING_CHECK(hipModuleLoadData(&writer, _binary_sequential_scan_write_hsaco_start));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&read_fn, reader, "sequential_scan_read"));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&write_fn, writer, "sequential_scan_write"));
-    uint32_t *a, *result, *host;
+    uint64_t b_bytes = 1u << 20;
+    const uint64_t host_bytes = use_b ? std::max(bytes, b_bytes) : bytes;
+    uint32_t *a, *result, *host, *b = nullptr, *twos = nullptr;
     uint32_t checks[2] = {UINT32_MAX, UINT32_MAX};
     BENCH_TIMING_CHECK(hipMalloc(&a, bytes));
+    if (use_b) BENCH_TIMING_CHECK(hipMalloc(&b, b_bytes));
     BENCH_TIMING_CHECK(hipMalloc(&result, sizeof(checks)));
-    BENCH_TIMING_CHECK(hipHostMalloc(&host, bytes, hipHostMallocDefault));
-    std::fill_n(host, bytes / sizeof(uint32_t), 1u);
+    BENCH_TIMING_CHECK(hipHostMalloc(&host, host_bytes, hipHostMallocDefault));
+    std::fill_n(host, host_bytes / sizeof(uint32_t), 1u);
+    // Prepare the overwrite before warming so no CPU fill separates the reads.
+    if (copy_a || copy_b) {
+        const uint64_t copy_bytes = copy_a ? bytes : b_bytes;
+        BENCH_TIMING_CHECK(hipHostMalloc(&twos, copy_bytes, hipHostMallocDefault));
+        std::fill_n(twos, copy_bytes / sizeof(uint32_t), 2u);
+    }
     BENCH_TIMING_CHECK(hipMemcpy(result, checks, sizeof(checks), hipMemcpyHostToDevice));
     bench_timer_t timer;
     bench_timer_create(&timer);
     bench_pass_warm();
     BENCH_TIMING_CHECK(hipMemcpy(a, host, bytes, hipMemcpyHostToDevice));
 
+    if (use_b) BENCH_TIMING_CHECK(hipMemcpy(b, host, b_bytes, hipMemcpyHostToDevice));
+
     uint32_t *prep_slot = result, *target_slot = result + 1;
     void *prep_args[] = {&a, &prep_slot, &bytes};
     void *target_args[] = {&a, &target_slot, &bytes};
-    void *write_args[] = {&a, &bytes};
+    void *write_args[] = {write_b ? &b : &a, write_b ? &b_bytes : &bytes};
     if (condition != "after_h2d") launch(read_fn, prep_args);
-    if (condition == "after_read_write") launch(write_fn, write_args);
+    if (condition == "after_read_write" || write_b) launch(write_fn, write_args);
+    if (copy_a) BENCH_TIMING_CHECK(hipMemcpy(a, twos, bytes, hipMemcpyHostToDevice));
+    if (copy_b) BENCH_TIMING_CHECK(hipMemcpy(b, twos, b_bytes, hipMemcpyHostToDevice));
     bench_lap_t lap = bench_time_op(&timer, [&] { launch(read_fn, target_args); });
     bench_timer_destroy(&timer);
 
     if (bench_cpu_verify()) {
         BENCH_TIMING_CHECK(hipMemcpy(checks, result, sizeof(checks), hipMemcpyDeviceToHost));
         const uint32_t prep_sum = condition == "after_h2d" ? UINT32_MAX : uint32_t(accesses);
-        const uint32_t target_sum = uint32_t(accesses * (condition == "after_read_write" ? 2 : 1));
+        const uint32_t target_sum = uint32_t(accesses * (condition == "after_read_write" || copy_a ? 2 : 1));
         if (checks[0] != prep_sum || checks[1] != target_sum) fail("incorrect scan checksum");
+        if (use_b) {
+            BENCH_TIMING_CHECK(hipMemcpy(host, b, b_bytes, hipMemcpyDeviceToHost));
+            for (size_t i = 0; i < b_bytes / sizeof(uint32_t); ++i) {
+                const bool written = copy_b || (i * sizeof(uint32_t)) % 128 == 0;
+                if (host[i] != (written ? 2u : 1u)) fail("incorrect control buffer");
+            }
+        }
     }
     char params[384];
     std::snprintf(params, sizeof(params), "\"array_bytes\":%llu,\"num_dwords\":%llu,\"stride_bytes\":128,"
@@ -89,6 +114,8 @@ int main() {
                   bench_verification_label("scan_checksums_v1"));
     bench_emit_iter("sequential_scan_read", 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
+    if (twos) BENCH_TIMING_CHECK(hipHostFree(twos));
+    if (use_b) BENCH_TIMING_CHECK(hipFree(b));
     BENCH_TIMING_CHECK(hipHostFree(host));
     BENCH_TIMING_CHECK(hipFree(result));
     BENCH_TIMING_CHECK(hipFree(a));

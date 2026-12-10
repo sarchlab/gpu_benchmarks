@@ -57,7 +57,10 @@ class DispatchReference(unittest.TestCase):
         path = self.root / run["trace_dir"] / run["traces"][0]
         sig = ["sequential_scan_read", 1, 1, 1, 1, 1, 1]
         for state, setup in [("after_h2d", []), ("after_read", [sig[0]]),
-                             ("after_read_write", [sig[0], "sequential_scan_write"])]:
+                             ("after_read_h2d_a", [sig[0], "__amd_rocclr_copyBuffer"]),
+                             ("after_read_h2d_b", [sig[0]]),
+                             ("after_read_write", [sig[0], "sequential_scan_write"]),
+                             ("after_read_write_b", [sig[0], "sequential_scan_write"])]:
             with path.open("w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(["Agent_Id", "Queue_Id", "Dispatch_Id", "Kernel_Name", *DIMS,

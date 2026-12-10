@@ -42,8 +42,17 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
     measured = expected
     if benchmark == "sequential_memory_scan":
         state = (parameters or {}).get("condition")
-        prefixes = {"after_h2d": [], "after_read": ["sequential_scan_read"],
-                    "after_read_write": ["sequential_scan_read", "sequential_scan_write"]}
+        # Runtime copy kernels are not scan dispatches. Only GPU writes add
+        # a sequential_scan_write between the two reads.
+        read, write = "sequential_scan_read", "sequential_scan_write"
+        prefixes = {
+            "after_h2d": [],
+            "after_read": [read],
+            "after_read_write": [read, write],
+            "after_read_write_b": [read, write],
+            "after_read_h2d_a": [read],
+            "after_read_h2d_b": [read],
+        }
         if state not in prefixes or expected != [["sequential_scan_read", 1, 1, 1, 1, 1, 1]]:
             raise ValueError("invalid sequential scan condition or measured launch signature")
         expected = [[name, *measured[0][1:]] for name in prefixes[state]] + measured

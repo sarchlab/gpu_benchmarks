@@ -2,7 +2,7 @@
   "benchmark": "sequential_memory_scan",
   "tier": 1,
   "suite": "microbench",
-  "description": "Measure a one-lane sequential read immediately after a pinned host copy, a complete GPU read, or a complete GPU read followed by a GPU overwrite.",
+  "description": "Measure a one-lane sequential read immediately after a pinned host copy, a GPU read, or a read followed by a GPU write or host copy to the same buffer or a disjoint 1 MiB buffer.",
   "scaling_param": {
     "name": "array_bytes",
     "description": "Payload in bytes. The GPU accesses one dword per 128-byte line in ascending address order.",
@@ -45,7 +45,10 @@
       "values": [
         "after_h2d",
         "after_read",
-        "after_read_write"
+        "after_read_write",
+        "after_read_write_b",
+        "after_read_h2d_a",
+        "after_read_h2d_b"
       ]
     },
     {

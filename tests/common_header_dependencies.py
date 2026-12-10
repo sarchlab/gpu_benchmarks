@@ -40,8 +40,7 @@ def check(repo):
         for directory in ('tier1', 'tier2', 'tests', 'common_hip'):
             for source in (repo / directory).rglob('*'):
                 if source.is_file() and (source.name in ('Makefile', 'params.json') or
-                                        source.suffix in ('.inc', '.hip', '.h', '.cpp', '.S', '.mk') or
-                                        (directory == 'common_hip' and source.suffix == '.py')):
+                                        source.suffix in ('.inc', '.hip', '.h', '.cpp', '.S', '.mk', '.py')):
                     dest = tree / source.relative_to(repo)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
@@ -53,17 +52,19 @@ def check(repo):
 
         # Some executables embed code objects that Make builds as targets of
         # their own. By convention such a Makefile lists them in HSACOS and the
-        # host objects that embed them in BLOBS. Make expands both, so how the
-        # Makefile spells them does not matter. A Makefile that named them
-        # otherwise would fail the 'unchanged' query below for want of fixtures.
+        # host objects that embed them in BLOBS. GENERATED_INPUTS can list
+        # intermediate files needed before linking those targets. Keep their
+        # timestamps between the source inputs and the code objects.
         # Make prints the lists while it reads the listing, so no shell sees
         # them, and it expands only a list the Makefile itself defines (origin
         # "file"): a value from the environment or the command line is Make
         # text from elsewhere and is never expanded here.
+        fixture_times = {'GENERATED_INPUTS': 1600000003, 'HSACOS': 1600000005,
+                         'BLOBS': 1600000007, 'HOST_BINARIES': 1600000007}
         listing = tree / 'code_objects.mk'
         listing.write_text(''.join(
             '$(info {0} $(if $(filter file,$(origin {0})),$({0})))\n'.format(variable)
-            for variable in ('HSACOS', 'BLOBS', 'HOST_BINARIES')) + 'code-objects: ;\n')
+            for variable in fixture_times) + 'code-objects: ;\n')
         code_objects = []
         for directory, target, supported in targets:
             if target == 'bench_output_test':
@@ -71,14 +72,13 @@ def check(repo):
             command = ['make', '-s', '-C', str(tree / directory), '-f', 'Makefile',
                        '-f', str(listing), 'PLATFORM=rocm', 'code-objects']
             proc = subprocess.run(command, capture_output=True, text=True)
-            listed = dict(re.findall(r'^(HSACOS|BLOBS|HOST_BINARIES)\b(.*)$', proc.stdout, re.M))
-            if proc.returncode or len(listed) != 3:
+            listed = dict(re.findall(r'^(' + '|'.join(fixture_times) + r')\b(.*)$', proc.stdout, re.M))
+            if proc.returncode or listed.keys() != fixture_times.keys():
                 raise RuntimeError('Make listing failed: ' + ' '.join(command) +
                                    '\n' + proc.stdout + proc.stderr)
             # A Makefile may list any path. Fixtures stay in its copied directory.
             home = tree / directory
-            for variable, mtime in (('HSACOS', 1600000005), ('BLOBS', 1600000007),
-                                    ('HOST_BINARIES', 1600000007)):
+            for variable, mtime in fixture_times.items():
                 for name in listed[variable].split():
                     fixture = (home / name).resolve()
                     if home not in fixture.parents:

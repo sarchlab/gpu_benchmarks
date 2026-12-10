@@ -5,7 +5,7 @@
   "description": "Measure a one-lane sequential read immediately after a pinned host copy, a complete GPU read, or a complete GPU read followed by a GPU overwrite.",
   "scaling_param": {
     "name": "array_bytes",
-    "description": "Payload in bytes. Every dword is accessed in ascending address order.",
+    "description": "Payload in bytes. The GPU accesses one dword per 128-byte line in ascending address order.",
     "type": "int",
     "values": [
       4096,

@@ -36,7 +36,7 @@ void launch(hipFunction_t fn, void **args) {
 
 int main() {
     uint64_t bytes = size_bytes();
-    const uint64_t words = bytes / sizeof(uint32_t);
+    const uint64_t accesses = bytes / 128;
     const char *arg = std::getenv("BENCH_PARAM_condition");
     const std::string condition = arg ? arg : "after_h2d";
     if (condition != "after_h2d" && condition != "after_read" && condition != "after_read_write")
@@ -59,7 +59,7 @@ int main() {
     BENCH_TIMING_CHECK(hipMalloc(&a, bytes));
     BENCH_TIMING_CHECK(hipMalloc(&result, sizeof(checks)));
     BENCH_TIMING_CHECK(hipHostMalloc(&host, bytes, hipHostMallocDefault));
-    std::fill_n(host, words, 1u);
+    std::fill_n(host, bytes / sizeof(uint32_t), 1u);
     BENCH_TIMING_CHECK(hipMemcpy(result, checks, sizeof(checks), hipMemcpyHostToDevice));
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -77,14 +77,14 @@ int main() {
 
     if (bench_cpu_verify()) {
         BENCH_TIMING_CHECK(hipMemcpy(checks, result, sizeof(checks), hipMemcpyDeviceToHost));
-        const uint32_t prep_sum = condition == "after_h2d" ? UINT32_MAX : uint32_t(words);
-        const uint32_t target_sum = uint32_t(words * (condition == "after_read_write" ? 2 : 1));
+        const uint32_t prep_sum = condition == "after_h2d" ? UINT32_MAX : uint32_t(accesses);
+        const uint32_t target_sum = uint32_t(accesses * (condition == "after_read_write" ? 2 : 1));
         if (checks[0] != prep_sum || checks[1] != target_sum) fail("incorrect scan checksum");
     }
     char params[384];
-    std::snprintf(params, sizeof(params), "\"array_bytes\":%llu,\"num_dwords\":%llu,"
+    std::snprintf(params, sizeof(params), "\"array_bytes\":%llu,\"num_dwords\":%llu,\"stride_bytes\":128,"
                   "\"condition\":\"%s\",\"vector_add_warmup\":%s,\"verification\":\"%s\"",
-                  static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(words),
+                  static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(accesses),
                   condition.c_str(), bench_vector_add_warmup() ? "true" : "false",
                   bench_verification_label("scan_checksums_v1"));
     bench_emit_iter("sequential_scan_read", 0, &lap, params);

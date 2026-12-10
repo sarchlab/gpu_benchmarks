@@ -1,5 +1,5 @@
-// One active lane. The scalar loop counter counts dwords, and the scalar
-// memory base advances by 4 with carry through bit 32.
+// One active lane. The scalar loop counter counts 128-byte lines, and the scalar
+// memory base advances by 128 with carry through bit 32.
 #ifdef WRITE_SCAN
 #define K sequential_scan_write
 #define KSIZE 16
@@ -26,9 +26,9 @@ K:
 #endif
 	s_waitcnt lgkmcnt(0)
 #ifdef WRITE_SCAN
-	s_lshr_b64 s[8:9], s[6:7], 2
+	s_lshr_b64 s[8:9], s[6:7], 7
 #else
-	s_lshr_b64 s[8:9], s[8:9], 2
+	s_lshr_b64 s[8:9], s[8:9], 7
 #endif
 .Lnext:
 #ifdef WRITE_SCAN
@@ -38,7 +38,7 @@ K:
 	s_waitcnt vmcnt(0)
 	v_add_u32 v2, v1, v2
 #endif
-	s_add_u32 s4, s4, 4
+	s_add_u32 s4, s4, 128
 	s_addc_u32 s5, s5, 0
 	s_sub_u32 s8, s8, 1
 	s_cmp_lg_u32 s8, 0

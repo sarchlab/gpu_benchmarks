@@ -1,0 +1,68 @@
+{
+  "benchmark": "sequential_memory_scan",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure a one-lane sequential read immediately after a pinned host copy, a complete GPU read, or a complete GPU read followed by a GPU overwrite.",
+  "scaling_param": {
+    "name": "array_bytes",
+    "description": "Payload in bytes. Every dword is accessed in ascending address order.",
+    "type": "int",
+    "values": [
+      4096,
+      8192,
+      16384,
+      32768,
+      49152,
+      65536,
+      131072,
+      262144,
+      524288,
+      1048576,
+      2097152,
+      3145728,
+      4194304,
+      6291456,
+      8388608,
+      16777216,
+      33554432,
+      67108864,
+      134217728,
+      201326592,
+      268435456,
+      402653184,
+      536870912,
+      1073741824,
+      2147483648,
+      4294967296
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "condition",
+      "type": "enum",
+      "description": "Data-access history between the pinned host copy and measured read.",
+      "default": "after_h2d",
+      "values": [
+        "after_h2d",
+        "after_read",
+        "after_read_write"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "type": "enum",
+      "description": "Run the clock warmer before copying the payload to the device.",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "sequential_scan_read"
+  ],
+  "platforms": [
+    "rocm"
+  ]
+}

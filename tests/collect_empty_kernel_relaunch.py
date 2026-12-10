@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Check dispatch pairing and signed inter-launch gaps."""
 import csv
+import itertools
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import DIMS, dispatches
+from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, stored_sample
 
 
 class TraceTest(unittest.TestCase):
@@ -53,6 +55,38 @@ class TraceTest(unittest.TestCase):
                 self.row("bench_warmer_kernel()", 3, 25, 26),
                 self.row("empty_kernel()", 4, 27, 29),
             ])
+
+    def test_retain_three_ordered_points_from_verified_five_launch_trace(self):
+        case = dict(self.case, launch_count=3)
+        rows = [self.row("bench_warmer_kernel()", 1, 5, 19)]
+        rows += [self.row("empty_kernel()", i, i * 10, i * 10 + 4) for i in range(2, 7)]
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            trace = directory / "kernel_trace.csv"
+            with trace.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, rows[0])
+                writer.writeheader()
+                writer.writerows(rows)
+            (directory / "receipt.json").write_text(json.dumps(
+                dict(source="reused_five", measured_launch_count=5,
+                     trace_file=trace.name, trace_sha256=checksum(trace))))
+            result, receipt = stored_sample(directory, directory, case, 1)
+            self.assertEqual([r["dispatch_id"] for r in result], [2, 3, 4])
+            self.assertEqual([r["launch_count"] for r in result], [3, 3, 3])
+            self.assertEqual(receipt["measured_launch_count"], 5)
+            trace.write_text(trace.read_text() + "\n")
+            with self.assertRaisesRegex(ValueError, "trace differs"):
+                stored_sample(directory, directory, case, 1)
+
+    def test_plan_covers_all_retained_grid_and_block_combinations(self):
+        cases = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+        original = json.loads((BENCH / "params.json").read_text())
+        grids = [g for g in original["scaling_param"]["values"] if g <= 262144]
+        blocks = original["non_scaling_params"][0]["values"]
+        actual = [(c["num_blocks"], c["block_size"], c["launch_count"], c["sync_mode"])
+                  for c in cases]
+        self.assertEqual(len(actual), 272)
+        self.assertCountEqual(actual, itertools.product(grids, blocks, [3], ["each", "end"]))
 
 
 if __name__ == "__main__":

@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Collect matched MI300X kernel traces for five consecutive empty launches."""
+"""Collect matched MI300X kernel traces for three consecutive empty launches."""
 import argparse
 import csv
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
+import time
 from statistics import median
 import subprocess
 import sys
 
-from collect_rocm import run_clamped, select_gpu
+from collect_rocm import campaign_clock_log, limits, run_clamped, select_gpu
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +24,24 @@ SAMPLE_FIELDS = (*CASE_FIELDS, "repetition", "launch", "dispatch_id", "agent_id"
                  "queue_id", "start_ns", "end_ns", "duration_ns", "gap_ns")
 SUMMARY_FIELDS = ("num_blocks", "block_size", "sync_mode", "launch",
                   "median_ns", "median_gap_ns")
+
+
+LINEAGE_FIELDS = (*CASE_FIELDS, "repetition", "source", "measured_launch_count",
+                  "trace_file", "trace_sha256")
+
+
+def case_dir(case, repetition):
+    return "_".join(str(case[k]) for k in CASE_FIELDS) + f"-r{repetition}"
+
+
+def write_json(path, data):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n")
+    temporary.replace(path)
+
+
+def checksum(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def dispatches(paths, case, repetition):
@@ -70,10 +90,85 @@ def dispatches(paths, case, repetition):
 
 
 def write_csv(path, fields, rows):
-    with path.open("w", newline="") as stream:
+    temp = path.with_suffix(".tmp")
+    with temp.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fields)
         writer.writeheader()
         writer.writerows(rows)
+    temp.replace(path)
+
+
+def validate_donors(donors, metadata, output):
+    """Qualify donor campaigns and preserve their clock logs and metadata."""
+    for index, donor in enumerate(donors):
+        supplied = json.loads((donor / "metadata.json").read_text())
+        for key in ("gpu", "pci", "gfx_limits_mhz", "vector_add_warmup", "binary_sha256"):
+            if supplied.get(key) != metadata[key]:
+                raise ValueError(f"{donor}: incompatible donor {key}")
+        clock_path = donor / "clocks.jsonl"
+        logs = [json.loads(line) for line in clock_path.read_text().splitlines()]
+        samples = [record for record in logs if record["event"] == "sample"]
+        if (not samples or logs[-1]["event"] != "restored" or
+            any(set(r["domains"]) != {f"GFX_{i}" for i in range(8)} or
+                limits(r["domains"]) != (1680, 1680) for r in samples)):
+            raise ValueError(f"{donor}: incomplete or mixed donor clock readback")
+        destination = output / "donors" / str(index)
+        destination.mkdir(parents=True, exist_ok=True)
+        for file in ("metadata.json", "clocks.jsonl"):
+            shutil.copy2(donor / file, destination / file)
+        yield (donor, index, supplied)
+
+
+def find_donor(donors, case, repetition):
+    measured = dict(case, launch_count=5)
+    old_name = case_dir(measured, repetition)
+    for donor, index, metadata in donors:
+        if repetition > metadata["repetitions"] or measured not in metadata["cases"]:
+            continue
+        original = donor / old_name
+        if not original.is_dir() or original.is_symlink():
+            # Prefer the donor that owns the measured data and its clock log.
+            continue
+        paths = sorted(original.glob("*kernel_trace.csv"))
+        log = original / "command.log"
+        if len(paths) != 1 or not log.is_file():
+            continue
+        if not any(line.startswith('{"type":"summary",') for line in log.read_text().splitlines()):
+            continue
+        try:
+            dispatches(paths, measured, repetition)
+        except (ValueError, OSError, KeyError):
+            continue
+        return original, index
+    return None
+
+
+def stored_sample(directory, output, case, repetition):
+    """Validate a finalized sample before using it during resume."""
+    receipt = json.loads((directory / "receipt.json").read_text())
+    measured = dict(case, launch_count=receipt["measured_launch_count"])
+    paths = sorted(directory.glob("*kernel_trace.csv"))
+    if (len(paths) != 1 or checksum(paths[0]) != receipt["trace_sha256"] or
+            paths[0].relative_to(output).as_posix() != receipt["trace_file"]):
+        raise ValueError(f"{directory}: stored trace differs from its receipt")
+    rows = dispatches(paths, measured, repetition)
+    return [dict(row, launch_count=case["launch_count"]) for row in rows[:case["launch_count"]]], receipt
+
+
+def publish(output, rows, lineage, repetitions):
+    write_csv(output / "hardware-samples.csv", SAMPLE_FIELDS, rows)
+    write_csv(output / "lineage.csv", LINEAGE_FIELDS, lineage)
+    groups = {}
+    for row in rows:
+        key = (row["num_blocks"], row["block_size"], row["sync_mode"], row["launch"])
+        groups.setdefault(key, []).append(row)
+    summary = [
+        dict(num_blocks=n, block_size=b, sync_mode=mode, launch=launch,
+             median_ns=median(row["duration_ns"] for row in group),
+             median_gap_ns=median(row["gap_ns"] for row in group) if launch > 1 else None)
+        for (n, b, mode, launch), group in sorted(groups.items()) if len(group) == repetitions
+    ]
+    write_csv(output / "hardware.csv", SUMMARY_FIELDS, summary)
 
 
 def main():
@@ -82,6 +177,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
     parser.add_argument("--reps", type=int, default=7)
+    parser.add_argument("--reuse-five", type=Path, action="append", default=[],
+                        help="validated previous five-launch campaign to reuse by prefix")
     args = parser.parse_args()
     if args.reps < 1:
         parser.error("--reps must be positive")
@@ -90,53 +187,82 @@ def main():
     if "MI300X" not in name.upper():
         parser.error("the relaunch calibration is defined for MI300X")
     output, binary = args.output.resolve(), args.binary.resolve(strict=True)
-    output.mkdir()
-    (output / "metadata.json").write_text(json.dumps({
+    output.mkdir(parents=True, exist_ok=True)
+    metadata = {
         "gpu": name, "pci": bdf, "cases": cases, "repetitions": args.reps,
         "gfx_limits_mhz": [1680, 1680], "vector_add_warmup": True,
-        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "binary_sha256": checksum(binary),
         "rocprofv3": subprocess.check_output(["rocprofv3", "--version"], text=True).strip(),
-    }, indent=2) + "\n")
+        "donors": [str(path.resolve()) for path in args.reuse_five],
+    }
 
     def collect(sample):
-        rows = []
-        # Interleave cases by repetition to reduce bias from drift.
+        rows, lineage = [], []
+        reused = fresh = 0
         for repetition in range(1, args.reps + 1):
             for case in cases:
-                label = "_".join(str(case[k]) for k in CASE_FIELDS)
-                trace = output / f"{label}-r{repetition}"
-                trace.mkdir()
-                env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index),
-                       "BENCH_PARAM_vector_add_warmup": "true",
-                       **{f"BENCH_PARAM_{k}": str(case[k]) for k in CASE_FIELDS}}
-                sample()
-                with (trace / "command.log").open("w") as log:
-                    subprocess.run(["rocprofv3", "--kernel-trace", "--output-format", "csv",
-                                    "--output-directory", str(trace), "--output-file", "trace",
-                                    "--", str(binary)], env=env, check=True, timeout=120,
-                                   stdout=log, stderr=subprocess.STDOUT)
-                rows += dispatches(sorted(trace.glob("*kernel_trace.csv")), case, repetition)
-                sample()
-        return rows
+                destination = output / case_dir(case, repetition)
+                if (destination / "receipt.json").exists():
+                    stored, receipt = stored_sample(destination, output, case, repetition)
+                else:
+                    if destination.exists():
+                        destination.rename(destination.with_name(destination.name + f".incomplete-{time.time_ns()}"))
+                    donor = find_donor(donors, case, repetition)
+                    if donor:
+                        original, donor_index = donor
+                        shutil.copytree(original, destination)
+                        source, count = "reused_five", 5
+                    else:
+                        destination.mkdir()
+                        env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index),
+                               "BENCH_PARAM_vector_add_warmup": "true",
+                               **{f"BENCH_PARAM_{k}": str(case[k]) for k in CASE_FIELDS}}
+                        sample()
+                        with (destination / "command.log").open("w") as log:
+                            subprocess.run(
+                                ["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                                 "--output-directory", str(destination), "--output-file", "trace",
+                                 "--", str(binary)], env=env, check=True, timeout=120,
+                                stdout=log, stderr=subprocess.STDOUT)
+                        sample()
+                        source, count = "native_three", case["launch_count"]
+                    paths = sorted(destination.glob("*kernel_trace.csv"))
+                    if len(paths) != 1:
+                        raise ValueError(f"{destination}: expected one kernel trace")
+                    dispatches(paths, dict(case, launch_count=count), repetition)
+                    receipt = dict(source=source, measured_launch_count=count,
+                                   trace_file=paths[0].relative_to(output).as_posix(),
+                                   trace_sha256=checksum(paths[0]))
+                    if donor:
+                        receipt.update(donor_index=donor_index, donor_sample=original.name)
+                    write_json(destination / "receipt.json", receipt)
+                    stored, receipt = stored_sample(destination, output, case, repetition)
+                rows.extend(stored)
+                lineage.append(dict(**case, repetition=repetition,
+                                    **{field: receipt[field] for field in LINEAGE_FIELDS if field in receipt}))
+                reused += receipt["source"] == "reused_five"
+                fresh += receipt["source"] == "native_three"
+                if (reused + fresh) % 20 == 0 or reused + fresh == args.reps*len(cases):
+                    progress = dict(reused=reused, fresh=fresh,
+                                    complete=reused+fresh, expected=args.reps*len(cases))
+                    write_json(output / "progress.json", progress)
+                    print(progress, flush=True)
+                    if (reused + fresh) % 100 == 0 or reused + fresh == args.reps*len(cases):
+                        publish(output, rows, lineage, args.reps)
+        return rows, lineage
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt
 
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupt)
-    with (output / "clocks.jsonl").open("w") as log:
-        samples = run_clamped(bdf, name, 1680, log, collect)
-    write_csv(output / "hardware-samples.csv", SAMPLE_FIELDS, samples)
-    summary = []
-    for case in cases:
-        for launch in range(1, case["launch_count"] + 1):
-            rows = [r for r in samples if r["launch"] == launch and
-                    all(r[k] == case[k] for k in CASE_FIELDS)]
-            summary.append(dict(num_blocks=case["num_blocks"], block_size=case["block_size"],
-                                sync_mode=case["sync_mode"], launch=launch,
-                                median_ns=median(r["duration_ns"] for r in rows),
-                                median_gap_ns=median(r["gap_ns"] for r in rows) if launch > 1 else None))
-    write_csv(output / "hardware.csv", SUMMARY_FIELDS, summary)
+    with campaign_clock_log(output, bdf, name, 1680) as log:
+        path = output / "metadata.json"
+        if path.exists() and json.loads(path.read_text()) != metadata:
+            raise ValueError("output already contains a different campaign")
+        write_json(path, metadata)
+        donors = list(validate_donors([p.resolve() for p in args.reuse_five], metadata, output))
+        run_clamped(bdf, name, 1680, log, collect)
 
 
 if __name__ == "__main__":

@@ -8,22 +8,22 @@ HIPCC ?= $(ROCM_PATH)/bin/hipcc
 ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
 CHASE := ../../pointer_chasing_vector/hip/chase_kernel.h
 COMMON := ../../../common_hip
+HSACOS := pointer_chase_prepare.hsaco
+BLOBS := $(HSACOS:.hsaco=_blob.o)
 
 .PHONY: all clean check-isa
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
-pointer_chase_prepare.o: pointer_chase_prepare.S
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $@
+$(HSACOS): %.hsaco: %.S
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $*.o
+	$(ROCM_LLVM)/ld.lld -shared $*.o -o $@
 
-pointer_chase_prepare.hsaco: pointer_chase_prepare.o
-	$(ROCM_LLVM)/ld.lld -shared $< -o $@
-
-pointer_chase_prepare_blob.o: pointer_chase_prepare.hsaco
+%_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip $(CHASE) pointer_chase_prepare_blob.o $(wildcard $(COMMON)/*.h)
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,pointer_chase_prepare_blob.o -o $@
+$(TARGET): $(TARGET).hip $(CHASE) $(BLOBS) $(wildcard $(COMMON)/*.h)
+	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
 
 check-isa: $(TARGET)
 	python3 ../../../tests/pointer_chasing_vector_isa.py $(ROCM_LLVM) $(TARGET)
@@ -33,4 +33,4 @@ all:
 endif
 
 clean:
-	$(RM) $(TARGET) pointer_chase_prepare.o pointer_chase_prepare.hsaco pointer_chase_prepare_blob.o
+	$(RM) $(TARGET) $(HSACOS:.hsaco=.o) $(HSACOS) $(BLOBS)

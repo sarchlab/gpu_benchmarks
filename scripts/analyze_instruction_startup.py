@@ -100,6 +100,8 @@ def analyze(capture, conditioner, workgroups):
     if not marker <= begin <= issue <= wave["end"]:
         raise ValueError("target ATT timestamps are out of order")
     finishes = [w["time"] for se, w in setup_waves if se == engine and w["cu"] == cu and not w["start"]]
+    # The earliest observed end only establishes when one conditioner wave
+    # completed on this CU. Other waves in the conditioner can still be live.
     setup_tick = realtime_tick(setup_profile, engine, min(finishes)) if finishes else None
     target_tick = realtime_tick(target_profile, engine, begin)
     completed_first = None
@@ -111,7 +113,7 @@ def analyze(capture, conditioner, workgroups):
         "target_dispatch_id": int(target["Dispatch_Id"]),
         "target_shader_engine": engine, "target_cu": cu,
         "conditioned_on_target_cu": bool(finishes),
-        "conditioner_completed_before_target_wave": completed_first,
+        "conditioning_wave_ended_before_target_start": completed_first,
         "dispatch_to_wave_start_cycles": begin - marker,
         "wave_start_to_issue_cycles": issue - begin,
         "issue_to_wave_end_cycles": wave["end"] - issue,

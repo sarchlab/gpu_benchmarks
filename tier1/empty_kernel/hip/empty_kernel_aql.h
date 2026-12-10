@@ -3,10 +3,15 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <hsa/hsa.h>
 #include <string>
 #include <unistd.h>
+
+#include "../../../common_hip/bench_timing.h"
 
 static inline void aql_check(hsa_status_t result, const char *operation)
 {
@@ -150,7 +155,7 @@ static int run_empty_kernel_aql(const char *program, int num_blocks, int block_s
         packet.completion_signal = record.completion;
 
         // Publish header and dimensional setup as the first 32-bit queue word.
-        // Observe the actual queue bytes before announcing this packet.
+        // Read back the host-published header from the application queue view.
         auto *header_word = reinterpret_cast<uint32_t *>(&packet);
         __atomic_store_n(header_word, expected, __ATOMIC_RELEASE);
         record.published_word = __atomic_load_n(header_word, __ATOMIC_ACQUIRE);

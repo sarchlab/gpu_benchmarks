@@ -23,7 +23,7 @@
  *   BENCH_PARAM_block_size
  *   BENCH_PARAM_launch_count (1–5, default 1)
  *   BENCH_PARAM_sync_mode (each or end, default each)
- *
+ *   BENCH_PARAM_release_fence (none, agent, or system for direct AQL on MI300X)
  * The ordinary single-launch run emits one timing record and a summary.
  * In relaunch runs, use ROCm kernel trace to time individual dispatches.
  * HIP events also report each synchronized launch or the whole queued sequence.

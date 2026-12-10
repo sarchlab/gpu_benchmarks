@@ -41,7 +41,7 @@ else ifeq ($(PLATFORM),rocm)
   SRC     := empty_kernel.hip
   CFLAGS  := -O3 -std=c++14
   ROCM_PATH ?= /opt/rocm
-  ROCM_CLANG ?= $(ROCM_PATH)/llvm/bin/clang
+  ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
   LDLIBS += -L$(ROCM_PATH)/lib -lhsa-runtime64
   AQL_OBJECT := empty_kernel_aql.hsaco
   AQL_HEADER := empty_kernel_aql.h
@@ -62,7 +62,7 @@ $(TARGET): $(SRC) $(AQL_HEADER) ../../../common_hip/bench_timing.h ../../../comm
 
 ifeq ($(PLATFORM),rocm)
 $(AQL_OBJECT): empty_kernel_aql.c
-	$(ROCM_CLANG) --target=amdgcn-amd-amdhsa -mcpu=gfx942 -nogpulib -O3 -shared $< -o $@
+	$(ROCM_LLVM)/clang --target=amdgcn-amd-amdhsa -mcpu=gfx942 -nogpulib -O3 -shared $< -o $@
 endif
 
 clean:

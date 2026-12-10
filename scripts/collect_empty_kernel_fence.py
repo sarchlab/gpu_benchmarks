@@ -48,7 +48,8 @@ def read_sample(path, case, rep):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--gpu", type=int, choices=[0],
+                        help="the host must expose exactly one GPU (index 0)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
     parser.add_argument("--reps", type=int, default=7)
@@ -57,7 +58,10 @@ def main():
         parser.error("--reps must be positive")
     cases = [dict(num_blocks=1, block_size=128, launch_count=3, sync_mode=mode, release_fence=scope)
              for mode, scope in itertools.product(("each", "end"), SCOPES)]
-    index, bdf, name = select_gpu(args.gpu)
+    try:
+        index, bdf, name = select_gpu(None)
+    except ValueError as exc:
+        parser.error(f"the direct AQL sweep requires one visible GPU: {exc}")
     if "MI300X" not in name.upper():
         parser.error("the raw AQL fence sweep is defined for MI300X")
     output = args.output.resolve()

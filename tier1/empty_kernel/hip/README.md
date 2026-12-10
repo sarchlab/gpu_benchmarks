@@ -5,7 +5,7 @@
 Measures an empty kernel over a selected grid. Sweeping `num_blocks` and
 `block_size` shows how the observed timing interval changes with grid geometry.
 
-Each timed run records two times:
+The default timed run records two times:
 
 - **`time_ms`** — GPU event interval around one empty dispatch, including grid
   completion and any delay between the recorded events.
@@ -22,9 +22,9 @@ for timer qualification and handling zero or near-resolution samples.
 This benchmark follows the suite-wide protocol (see the root README
 "Measurement Methodology"):
 
-- Each execution launches the empty kernel **exactly once** and times it with
-  GPU events (`hipEvent`) plus a host chrono bracket. There is no in-program
-  timed-iteration or warm-up loop.
+- By default, each execution launches the empty kernel **exactly once** and
+  times it with GPU events (`hipEvent`) plus a host chrono bracket.
+  See the consecutive-launch mode below for dispatches in the same process.
 - Unless `BENCH_PARAM_vector_add_warmup=false` (default `true`), a vector-add
   warmer runs ~100 ms of sustained load immediately before the timed launch,
   intended to raise clocks and disturb cache state. Qualify the resulting
@@ -38,6 +38,7 @@ This benchmark follows the suite-wide protocol (see the root README
 | `empty_kernel.hip` | HIP implementation (AMD ROCm + NVIDIA HIP-on-CUDA) |
 | `Makefile`         | Build system with platform auto-detection          |
 | `params.json`      | Parameter sweep definition for the harness         |
+| `relaunch_cases.json` | Paired grid geometries and synchronization modes for the ROCm relaunch collector |
 
 ## Building
 
@@ -90,3 +91,74 @@ record for the single timed launch plus a final summary. Illustrative timings:
   includes scheduling effects and timer uncertainty.
 - No external dependencies beyond the GPU runtime (CUDA Toolkit / ROCm); the
   directory is self-contained.
+
+## Consecutive launches on MI300X
+
+The default invocation and geometry sweep still time one dispatch. To measure
+relaunches, set `BENCH_PARAM_launch_count` to 3. The three dispatches use the
+same empty kernel and grid in one process, with one vector-add clock warmer
+before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes after every
+dispatch. `BENCH_PARAM_sync_mode=end` enqueues all three on the default stream
+and waits once at the end. Its HIP event record covers the whole sequence.
+
+Use the ROCm kernel trace to read durations by launch ordinal. Keep the gap
+between consecutive dispatches separate from the duration. The timestamps
+can overlap even for ordered dispatches, so retain negative gaps.
+
+From the repository root on the MI300X:
+
+```sh
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_relaunch.py --gpu 0 --output empty-relaunch
+```
+
+The dedicated collector uses the 272 cases in `relaunch_cases.json`. It covers
+both synchronization modes, all 17 block sizes and the eight existing grid
+sizes through 262,144 workgroups. It runs seven independent processes per case. It checks dispatch count,
+geometry, queue, ordering and the completed clock warmer. It saves raw
+rocprofv3 traces, clock readbacks, per-launch samples and medians. The
+existing `params.json` keeps the independent geometry sweep unchanged.
+
+Rerun the same command to resume from verified traces. The collector also
+accepts `--reuse-five <prior-output-directory>` for compatible earlier
+five-launch captures. It verifies the old clock logs, binary identity, and
+all five dispatches before retaining the first three durations. The output
+distinguishes these prefixes from native three-launch sequences. For queued
+sequences, a prefix can differ from a native sequence because the final
+synchronization follows a different launch. Each `lineage.csv` row links
+one sample to the complete raw trace and its SHA-256 checksum, and the output
+includes the donor campaign clock logs and metadata.
+
+## AQL release-fence sweep on MI300X
+
+The optional direct AQL path uses one workgroup of 128 threads and three
+launches of an empty gfx942 kernel. Set `BENCH_PARAM_release_fence` to
+`none`, `agent`, or `system` to select this path. With the variable unset,
+the executable uses the ordinary HIP launch path. The direct path requires
+ROCm and a host exposing a single HSA GPU. The collector checks the single
+HIP-device prerequisite before changing clocks. Keep `empty_kernel_aql.hsaco`
+next to the executable.
+
+Build and collect the six release-fence and synchronization combinations:
+
+```sh
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_fence.py --output empty-aql-fences
+```
+
+The collector runs seven fresh processes per case and warms the GPU with
+vec-add once before each sequence. The packets use system-scope acquire,
+the same barrier bit, and one completion signal per dispatch. Under
+`sync_mode=each`, the host waits on each packet's completion signal. Under
+`sync_mode=end`, it submits all three packets before waiting on the last
+signal. The collector matches the three readbacks in publication order to
+the three kernel-trace dispatch IDs. Each readback records the host-published
+first word from its application queue before ringing the doorbell. This
+checks the submitted header. The profiler can interpose on the queue, so the
+readback cannot observe the word consumed by the device.
+
+The archive includes the individual ROCprofiler kernel traces, packet
+readbacks, clock settings before and after the experiment, and summary
+medians in ns. A signed interval gap is calculated from the next trace
+start and the previous trace end. Trace windows may overlap, especially
+when packets are queued back-to-back.

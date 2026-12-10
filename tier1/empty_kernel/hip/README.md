@@ -5,7 +5,7 @@
 Measures an empty kernel over a selected grid. Sweeping `num_blocks` and
 `block_size` shows how the observed timing interval changes with grid geometry.
 
-Each timed run records two times:
+The default timed run records two times:
 
 - **`time_ms`** — GPU event interval around one empty dispatch, including grid
   completion and any delay between the recorded events.
@@ -22,9 +22,9 @@ for timer qualification and handling zero or near-resolution samples.
 This benchmark follows the suite-wide protocol (see the root README
 "Measurement Methodology"):
 
-- Each execution launches the empty kernel **exactly once** and times it with
-  GPU events (`hipEvent`) plus a host chrono bracket. There is no in-program
-  timed-iteration or warm-up loop.
+- By default, each execution launches the empty kernel **exactly once** and
+  times it with GPU events (`hipEvent`) plus a host chrono bracket.
+  See the consecutive-launch mode below for dispatches in the same process.
 - Unless `BENCH_PARAM_vector_add_warmup=false` (default `true`), a vector-add
   warmer runs ~100 ms of sustained load immediately before the timed launch,
   intended to raise clocks and disturb cache state. Qualify the resulting
@@ -38,6 +38,7 @@ This benchmark follows the suite-wide protocol (see the root README
 | `empty_kernel.hip` | HIP implementation (AMD ROCm + NVIDIA HIP-on-CUDA) |
 | `Makefile`         | Build system with platform auto-detection          |
 | `params.json`      | Parameter sweep definition for the harness         |
+| `relaunch_cases.json` | Paired grid geometries and synchronization modes for the ROCm relaunch collector |
 
 ## Building
 

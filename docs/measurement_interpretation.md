@@ -97,6 +97,11 @@ recorded events; it is not an isolated host launch API cost. The shared helper's
 recording, and synchronization. Label it **host bracket/round-trip time**, rather
 than pure launch-call latency.
 
+In the HIP relaunch mode, `each` produces one event record per synchronized
+dispatch. `end` produces one `empty_kernel_sequence` event record for the
+entire sequence. Use ROCm kernel trace for individual launch durations in
+both modes, and report gaps between launches separately.
+
 Short intervals are sensitive to event granularity and scheduling noise. NVIDIA
 documents approximately 0.5 microsecond resolution for
 [`cudaEventElapsedTime`](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html).

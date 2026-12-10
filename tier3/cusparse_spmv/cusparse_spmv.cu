@@ -32,6 +32,7 @@
 
 #include <cusparse.h>
 #include <cuda_runtime.h>
+#include "../../common_cuda/bench_timing.h"
 
 #define CUDA_CHECK(x) do {                                                 \
     cudaError_t _e = (x);                                                  \
@@ -197,9 +198,6 @@ int main(int argc, char **argv)
         CUDA_CHECK(cudaMalloc(&d_buffer, buffer_sz));
 
     // Timing events
-    cudaEvent_t ev_start, ev_stop;
-    CUDA_CHECK(cudaEventCreate(&ev_start));
-    CUDA_CHECK(cudaEventCreate(&ev_stop));
 
     // Warmup
     for (int w = 0; w < warmup; w++) {
@@ -214,16 +212,22 @@ int main(int argc, char **argv)
 
     // Timed iteration
     float total_ms_f = 0.0f;
-    CUDA_CHECK(cudaEventRecord(ev_start, 0));
+    /* Timed bracket (common_cuda/bench_timing.h): optional cold-cache clock
+     * warmer, then the single library call inside an NVTX "gpubench_timed"
+     * range so nsys/ncu keep only its kernels. */
+    if (bench_vector_add_warmup()) bench_warmer_run();
+    bench_timer_t bench_timer;
+    bench_timer_create(&bench_timer);
+    bench_lap_begin(&bench_timer, 0);
     SP_CHECK(cusparseSpMV(
         sp_handle,
         CUSPARSE_OPERATION_NON_TRANSPOSE,
         &alpha, mat_A, vec_x, &beta, vec_y,
         CUDA_R_32F, CUSPARSE_SPMV_ALG_DEFAULT,
         d_buffer));
-    CUDA_CHECK(cudaEventRecord(ev_stop, 0));
-    CUDA_CHECK(cudaEventSynchronize(ev_stop));
-    CUDA_CHECK(cudaEventElapsedTime(&total_ms_f, ev_start, ev_stop));
+    bench_lap_t bench_lap = bench_lap_end(&bench_timer, 0);
+    bench_timer_destroy(&bench_timer);
+    total_ms_f = (float)bench_lap.gpu_ms;
 
     // Copy result back
     CUDA_CHECK(cudaMemcpy(h_y, d_y, (size_t)num_rows * sizeof(float),
@@ -270,8 +274,6 @@ int main(int argc, char **argv)
     cusparseDestroySpMat(mat_A);
     cusparseDestroyDnVec(vec_x);
     cusparseDestroyDnVec(vec_y);
-    cudaEventDestroy(ev_start);
-    cudaEventDestroy(ev_stop);
     cusparseDestroy(sp_handle);
     cudaFree(d_row_ptr);
     cudaFree(d_col_idx);

@@ -124,7 +124,7 @@ else
 endif
 endif
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) ../../common_cuda/bench_timing.h ../../common_cuda/bench_warmup.h
 ifeq ($(PLATFORM),cuda)
 ifeq ($(CUDNN_AVAILABLE),1)
 	$(CC) $(CFLAGS) $< $(LDFLAGS) $(LIBS) -o $@

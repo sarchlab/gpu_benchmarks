@@ -189,6 +189,10 @@ def kernel_split(trace_kernels, timed):
             base = re.sub(r'_\d+$', '', t)
             if base in have:
                 timed_in_trace.add(base)
+    if not timed_in_trace:
+        # Library benchmarks (tier3) report the API they time (e.g. cublasSgemm), not the
+        # library's internal kernel names, so nothing matches: every traced kernel is timed.
+        return names, []
     prof = [n for n in names if n in timed_in_trace]
     unprof = [n for n in names if n not in timed_in_trace]
     return prof, unprof

@@ -32,6 +32,7 @@
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
+#include "../../common_cuda/bench_timing.h"
 
 #define GPU_CHECK(x) do {                                                  \
        cudaError_t _e = (x);                                                 \
@@ -171,17 +172,20 @@ int main(void)
     /* ------------------------------------------------------------------ */
     /* Timed iterations (one event pair per iteration)                    */
     /* ------------------------------------------------------------------ */
-    gpu_event_t ev_start, ev_stop;
-    GPU_EVENT_CREATE(ev_start);
-    GPU_EVENT_CREATE(ev_stop);
 
-    GPU_EVENT_RECORD(ev_start);
+    /* Timed bracket (common_cuda/bench_timing.h): optional cold-cache clock
+     * warmer, then the single library call inside an NVTX "gpubench_timed"
+     * range so nsys/ncu keep only its kernels. */
+    if (bench_vector_add_warmup()) bench_warmer_run();
+    bench_timer_t bench_timer;
+    bench_timer_create(&bench_timer);
+    bench_lap_begin(&bench_timer, 0);
     RUN_SGEMV();
-    GPU_EVENT_RECORD(ev_stop);
-    GPU_EVENT_SYNC(ev_stop);
+    bench_lap_t bench_lap = bench_lap_end(&bench_timer, 0);
+    bench_timer_destroy(&bench_timer);
 
     float total_ms = 0.0f;
-    GPU_EVENT_ELAPSED(ev_start, ev_stop, total_ms);
+    total_ms = (float)bench_lap.gpu_ms;
 
     /* ------------------------------------------------------------------ */
     /* Copy result back                                                    */

@@ -336,7 +336,7 @@ class Collector:
                 continue
             c = Config(tier, bench, spn, spv, json.loads(nsp or '{}'))
             if bench not in ranks:
-                p = os.path.join(self.repo, 'tier%d' % c.tier, bench, PLATFORM, 'params.json')
+                p = os.path.join(bench_dir(self.repo, c.tier, bench), 'params.json')
                 with open(p) as f:
                     vals = json.load(f)['scaling_param']['values']
                 ranks[bench] = {fmt_value(v): i for i, v in enumerate(vals)}
@@ -729,10 +729,18 @@ def fmt_ratio(x):
     return '-' if x is None else '%.4f' % x
 
 
+def bench_dir(repo, tier, bench):
+    """Source directory of a benchmark: tierN/<bench>/cuda when the benchmark has one tree per
+    platform (tier1, tier2), else tierN/<bench> (tier3 keeps .cu and .hip side by side)."""
+    d = os.path.join(repo, 'tier%d' % int(tier), bench)
+    sub = os.path.join(d, PLATFORM)
+    return sub if os.path.isdir(sub) else d
+
+
 def scaling_ranks(repo, tier, bench):
     """Position of each scaling value in params.json (the declared size order)."""
     try:
-        with open(os.path.join(repo, 'tier%d' % tier, bench, PLATFORM, 'params.json')) as f:
+        with open(os.path.join(bench_dir(repo, tier, bench), 'params.json')) as f:
             vals = json.load(f)['scaling_param']['values']
     except (OSError, KeyError, ValueError):
         return {}

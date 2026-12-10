@@ -440,7 +440,7 @@ class Simulator:
         """Keep the jobs listed in params_selected.json (written by the select mode)."""
         sel, notes = {}, []
         for key in sorted(set((j.tier, j.bench) for j in jobs)):
-            path = os.path.join(self.repo, 'tier%d' % key[0], key[1], tc.PLATFORM, 'params_selected.json')
+            path = os.path.join(tc.bench_dir(self.repo, key[0], key[1]), 'params_selected.json')
             try:
                 with open(path) as f:
                     doc = json.load(f)
@@ -1149,7 +1149,7 @@ def select_params(a):
     for tier in SELECT_TIERS:
         for bdir in sorted(glob.glob(os.path.join(a.repo, 'tier%d' % tier, '*', ''))):
             bench = os.path.basename(os.path.dirname(bdir))
-            files = [os.path.join(bdir, pf, 'params.json') for pf in ('cuda', 'hip')]
+            files = [os.path.join(bdir, pf, 'params.json') for pf in ('cuda', 'hip', '')]
             files = [f for f in files if os.path.isfile(f)]
             if not files:
                 continue

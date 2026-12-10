@@ -128,3 +128,6 @@ run_ground_truth*.py
 # scripts/simulation_run.py and scripts/report.py working files
 scripts/logs_simulation/
 scripts/logs_report/
+
+# local copies of server traces
+gpu_benchmarks_trace*

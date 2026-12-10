@@ -52,6 +52,23 @@ class DispatchReference(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "signature mismatch"):
             read_dispatches(self.root, self.runs[0], [self.sig], "foo")
 
+    def test_sequential_scan_measures_only_the_final_read(self):
+        run = self.runs[0]
+        path = self.root / run["trace_dir"] / run["traces"][0]
+        sig = ["sequential_scan_read", 1, 1, 1, 1, 1, 1]
+        for state, setup in [("after_h2d", []), ("after_read", [sig[0]]),
+                             ("after_read_write", [sig[0], "sequential_scan_write"])]:
+            with path.open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["Agent_Id", "Queue_Id", "Dispatch_Id", "Kernel_Name", *DIMS,
+                            "Start_Timestamp", "End_Timestamp"])
+                for i, name in enumerate(setup + [sig[0]], 1):
+                    w.writerow([1, 1, i, name, *sig[1:], i * 10, i * 10 + i])
+            self.assertEqual(read_dispatches(self.root, run, [sig], "sequential_memory_scan",
+                                             {"condition": state}), ([len(setup)+1], False))
+        with self.assertRaisesRegex(ValueError, "signature mismatch"):
+            read_dispatches(self.root, run, [sig], "sequential_memory_scan", {"condition":"after_read"})
+
     def test_warmup_conflict_rejects_only_affected_case(self):
         with gzip.open(self.template, "rt") as f:
             template = json.load(f)

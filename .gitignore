@@ -135,3 +135,6 @@ scripts/logs_report/
 # H2D overwrite benchmark build products
 /tier1/h2d_overwrite/hip/h2d_overwrite
 /tier1/h2d_overwrite/hip/*.hsaco
+
+/tier1/sequential_memory_scan/hip/sequential_memory_scan
+/tier1/sequential_memory_scan/hip/*.hsaco

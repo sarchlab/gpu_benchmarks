@@ -36,10 +36,20 @@ def key(name, axis, x, params):
     return name, axis, x, tuple(sorted(params.items()))
 
 
-def read_dispatches(directory, run, expected, benchmark):
+def read_dispatches(directory, run, expected, benchmark, parameters=None):
     # Only target symbols in the simulation template are measured. Copies,
     # warming, setup and all other original events remain available in the CSVs.
+    measured = expected
+    if benchmark == "sequential_memory_scan":
+        state = (parameters or {}).get("condition")
+        prefixes = {"after_h2d": [], "after_read": ["sequential_scan_read"],
+                    "after_read_write": ["sequential_scan_read", "sequential_scan_write"]}
+        if state not in prefixes or expected != [["sequential_scan_read", 1, 1, 1, 1, 1, 1]]:
+            raise ValueError("invalid sequential scan condition or measured launch signature")
+        expected = [[name, *measured[0][1:]] for name in prefixes[state]] + measured
     symbols = {entry[0] for entry in expected}
+    if benchmark == "sequential_memory_scan":
+        symbols.add("sequential_scan_write")  # detect unexpected writes in read-only arms
     events = []
     queues = set()
     warmers = []
@@ -79,7 +89,7 @@ def read_dispatches(directory, run, expected, benchmark):
     first_start = min(starts)
     warmed = any((path, agent) == (target_file, target_agent) and end <= first_start
                  for path, agent, end in warmers)
-    return [e[2] for e in events], warmed
+    return [e[2] for e in events[-len(measured):]], warmed
 
 
 def warmup_settings(*layers):
@@ -143,7 +153,7 @@ def export(collection, templates):
                     if not expected:
                         raise ValueError("no expected launches")
                     modes = warmup_settings(template, s, old, params, config["parameters"])
-                    samples = [read_dispatches(collection, r, expected, k[0]) for r in runs.values()]
+                    samples = [read_dispatches(collection, r, expected, k[0], params) for r in runs.values()]
                     traces, observed = zip(*samples)
                     if len(modes.union(observed)) != 1:
                         raise ValueError("vector-add warmup disagrees between runs, plan or template")

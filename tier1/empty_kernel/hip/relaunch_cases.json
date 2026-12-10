@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "cases": [
+    {"num_blocks": 1, "block_size": 128, "launch_count": 5, "sync_mode": "each"},
+    {"num_blocks": 1, "block_size": 128, "launch_count": 5, "sync_mode": "end"},
+    {"num_blocks": 2, "block_size": 256, "launch_count": 5, "sync_mode": "each"},
+    {"num_blocks": 2, "block_size": 256, "launch_count": 5, "sync_mode": "end"}
+  ]
+}

@@ -90,3 +90,29 @@ record for the single timed launch plus a final summary. Illustrative timings:
   includes scheduling effects and timer uncertainty.
 - No external dependencies beyond the GPU runtime (CUDA Toolkit / ROCm); the
   directory is self-contained.
+
+## Consecutive launches on MI300X
+
+The default invocation and geometry sweep still time one dispatch. To measure
+relaunches, set `BENCH_PARAM_launch_count` to 5. The five dispatches use the
+same empty kernel and grid in one process, with one vector-add clock warmer
+before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes after every
+dispatch. `BENCH_PARAM_sync_mode=end` enqueues all five on the default stream
+and waits once at the end. Its HIP event record covers the whole sequence.
+
+Use the ROCm kernel trace to read durations by launch ordinal. Keep the gap
+between consecutive dispatches separate from the duration. The timestamps
+can overlap even for ordered dispatches, so retain negative gaps.
+
+From the repository root on the MI300X:
+
+```sh
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_relaunch.py --gpu 0 --output empty-relaunch
+```
+
+The dedicated collector uses the four cases in `relaunch_cases.json` and
+runs seven independent processes per case. It checks dispatch count,
+geometry, queue, ordering and the completed clock warmer. It saves raw
+rocprofv3 traces, clock readbacks, per-launch samples and medians. The
+existing `params.json` keeps the independent geometry sweep unchanged.

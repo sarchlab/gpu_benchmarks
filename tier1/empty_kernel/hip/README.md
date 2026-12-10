@@ -128,3 +128,34 @@ sequences, a prefix can differ from a native sequence because the final
 synchronization follows a different launch. Each `lineage.csv` row links
 one sample to the complete raw trace and its SHA-256 checksum, and the output
 includes the donor campaign clock logs and metadata.
+
+## AQL release-fence sweep on MI300X
+
+The optional direct AQL path uses one workgroup of 128 threads and three
+launches of an empty gfx942 kernel. Set `BENCH_PARAM_release_fence` to
+`none`, `agent`, or `system` to select this path. With the variable unset,
+the executable uses the ordinary HIP launch path. The direct path requires
+ROCm and exactly one visible HSA GPU. Keep `empty_kernel_aql.hsaco` next to
+the executable.
+
+Build and collect the six release-fence and synchronization combinations:
+
+```sh
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_fence.py --gpu 0 --output empty-aql-fences
+```
+
+The collector runs seven fresh processes per case and warms the GPU with
+vec-add once before each sequence. The packets use system-scope acquire,
+the same barrier bit, and one completion signal per dispatch. Under
+`sync_mode=each`, the host waits on each packet's completion signal. Under
+`sync_mode=end`, it submits all three packets before waiting on the last
+signal. The collector matches the three readbacks in publication order to
+the three kernel-trace dispatch IDs. Each readback records the first queue
+word after the host publishes it and before it rings the doorbell.
+
+The archive includes the individual ROCprofiler kernel traces, packet
+readbacks, clock settings before and after the experiment, and summary
+medians in ns. A signed interval gap is calculated from the next trace
+start and the previous trace end. Trace windows may overlap, especially
+when packets are queued back-to-back.

@@ -5,6 +5,9 @@ signed inter-dispatch gaps, and rejection of split queues and misplaced
 warmers, validates resumed and reused traces, and checks all 272 relaunch
 configurations in the CI dispatch calibration step. It does not require a GPU.
 
+`python3 tests/collect_empty_kernel_fence.py` checks the raw packet header
+proof, including scope encoding, invariant packet bits, and readback order.
+
 Run `python3 tests/loop_wait_layout_plan.py` to check all 520 loop-head layout and wave-count configurations against the native kernel manifest.
 Run `python3 tests/loop_wait_layout_isa.py <gfx942-objdump-disassembly>` to verify all 65 linked loop offsets and both branch targets.
 

@@ -37,6 +37,10 @@
 
 #define HIP_CHECK(call) BENCH_TIMING_CHECK(call)
 
+#if defined(__HIP_PLATFORM_AMD__)
+#include "empty_kernel_aql.h"
+#endif
+
 static const int DEFAULT_NUM_BLOCKS = 1024;
 static const int DEFAULT_BLOCK_SIZE = 256;
 static const int MAX_LAUNCH_COUNT = 5;
@@ -78,6 +82,16 @@ int main(int argc, char *argv[])
     if (!sync_each && strcmp(sync_mode, "end") != 0) {
         fprintf(stderr, "sync_mode must be each or end\n");
         return EXIT_FAILURE;
+    }
+
+    if (const char *release = getenv("BENCH_PARAM_release_fence")) {
+#if defined(__HIP_PLATFORM_AMD__)
+        return run_empty_kernel_aql(argv[0], num_blocks, block_size, launch_count,
+                                    sync_each, release);
+#else
+        fprintf(stderr, "direct AQL release_fence requires ROCm\n");
+        return EXIT_FAILURE;
+#endif
     }
 
     int device_id = 0;

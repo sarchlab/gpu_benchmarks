@@ -15,6 +15,7 @@ on:
       - 'tier1/natural_workgroup_placement/hip/**'
       - 'tier1/cu_*/hip/**'
       - 'tier1/loop_wait/hip/**'
+      - 'tier1/empty_kernel/hip/**'
       - 'scripts/loop_wait_layout_plan.py'
       - 'tests/loop_wait_layout_*.py'
       - 'scripts/cu_issue_plan.py'
@@ -37,6 +38,8 @@ jobs:
         run: |
           /opt/rocm/bin/hipcc --version
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Build the empty-dispatch host and AQL code object
+        run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
       - name: Build the vector bandwidth hosts and verify each timed instruction stream

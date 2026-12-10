@@ -20,7 +20,9 @@ excluding the common entry and exit code. To estimate steady traversal cost,
 fit duration against target_blocks times passes at fixed footprint and order.
 This gives ns per additional hop including branch execution and amortized
 loop-gate work. The first pass can have different cache state. Use the
-companion probe for first-instruction latency.
+companion [startup benchmark](../../instruction_startup/hip/README.md) for
+first-instruction latency and [page chase](../../instruction_page_chase/hip/README.md)
+to vary the virtual-region footprint at fixed work.
 
 ~~~sh
 make PLATFORM=rocm all check-isa

@@ -1,7 +1,7 @@
 #include "../../../common_hip/bench_timing.h"
 #include "case_parameters.h"
+#include "chase_runner.h"
 
-#include <cstdint>
 #include <string>
 
 extern "C" const unsigned char _binary_instruction_pointer_chase_hsaco_start[];
@@ -65,22 +65,9 @@ void run_first_issue_probe(hipModule_t module, bool invalidate) {
 void run_chase(hipModule_t module, const std::string &symbol, unsigned blocks, unsigned passes,
                const std::string &order) {
     const hipFunction_t chase = find_function(module, symbol.c_str());
-    uint32_t *output;
-    BENCH_TIMING_CHECK(hipMalloc(&output, sizeof(uint32_t)));
-    uint32_t count = 0;
-    BENCH_TIMING_CHECK(hipMemcpy(output, &count, sizeof(count), hipMemcpyHostToDevice));
-
-    bench_timer_t timer;
-    bench_timer_create(&timer);
-    bench_pass_warm();
-    void *args[] = {&output, &passes};
-    const bench_lap_t lap = bench_time_op(&timer, [&] { launch(chase, args); });
-    bench_timer_destroy(&timer);
-
-    if (bench_cpu_verify()) {
-        BENCH_TIMING_CHECK(hipMemcpy(&count, output, sizeof(count), hipMemcpyDeviceToHost));
-        if (count != blocks * passes) fail("chase visited the wrong number of targets");
-    }
+    const instruction_chase_result result = run_instruction_chase(chase, passes);
+    if (bench_cpu_verify() && result.visited != blocks * passes)
+        fail("chase visited the wrong number of targets");
     char params[320];
     std::snprintf(params, sizeof(params),
                   "\"target_blocks\":%u,\"code_span_bytes\":%u,\"target_order\":\"%s\","
@@ -88,9 +75,8 @@ void run_chase(hipModule_t module, const std::string &symbol, unsigned blocks, u
                   blocks, blocks * node_bytes, order.c_str(), passes, blocks * passes,
                   bench_vector_add_warmup() ? "true" : "false",
                   bench_verification_label("visited_targets_v1"));
-    bench_emit_iter(symbol.c_str(), 0, &lap, params);
-    bench_emit_summary(lap.gpu_ms);
-    BENCH_TIMING_CHECK(hipFree(output));
+    bench_emit_iter(symbol.c_str(), 0, &result.lap, params);
+    bench_emit_summary(result.lap.gpu_ms);
 }
 }
 

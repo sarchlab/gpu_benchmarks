@@ -47,8 +47,8 @@ def entry(symbol, alignment=8):
 """
 
 
-def chase_kernel(blocks, order):
-    symbol = f"instruction_pointer_chase_{blocks}_{order}"
+def chase_kernel(blocks, order, *, symbol=None, offsets=None):
+    symbol = symbol or f"instruction_pointer_chase_{blocks}_{order}"
     anchor = f".L{symbol}_base"
     node = f".L{symbol}_node"
     gate = f".L{symbol}_gate"
@@ -65,18 +65,9 @@ def chase_kernel(blocks, order):
     s_getpc_b64 s[4:5]
 {anchor}:
     s_branch {node}0
-    .p2alignl 8, 0xbf800000
 """,
     ]
-    for i in range(blocks):
-        segments.append(f"""{node}{i}:
-    s_add_u32 s11, s11, 1
-    s_add_u32 s6, s4, ({successor[i]} - {anchor})
-    s_addc_u32 s7, s5, 0
-    s_setpc_b64 s[6:7]
-    .p2alignl 6, 0xbf800000
-""")
-    segments.append(f"""{gate}:
+    gate_code = f"""{gate}:
     s_sub_u32 s10, s10, 1
     s_cmp_eq_u32 s10, 0
     s_cbranch_scc1 {done}
@@ -90,8 +81,28 @@ def chase_kernel(blocks, order):
     global_store_dword v0, v1, s[8:9]
     s_waitcnt vmcnt(0)
     s_endpgm
-.size {symbol}, .-{symbol}
+"""
+    if offsets is None:
+        segments.append("    .p2alignl 8, 0xbf800000\n")
+        ordered_nodes = range(blocks)
+    else:
+        # Keep the restart and result store in the entry region. A gap is
+        # never executed, so zero-fill it and keep only each node NOP-padded.
+        segments.extend(("    .p2alignl 8, 0xbf800000\n", gate_code))
+        ordered_nodes = sorted(range(blocks), key=offsets.__getitem__)
+    for i in ordered_nodes:
+        if offsets is not None:
+            segments.append(f"    .org {symbol} + {offsets[i]}\n")
+        segments.append(f"""{node}{i}:
+    s_add_u32 s11, s11, 1
+    s_add_u32 s6, s4, ({successor[i]} - {anchor})
+    s_addc_u32 s7, s5, 0
+    s_setpc_b64 s[6:7]
+    .p2alignl 6, 0xbf800000
 """)
+    if offsets is None:
+        segments.append(gate_code)
+    segments.append(f".size {symbol}, .-{symbol}\n")
     segments.append(descriptor(symbol))
     return symbol, "".join(segments)
 
@@ -131,18 +142,19 @@ def probe_kernels():
     return "".join(result + [descriptor(symbol, False) for symbol in PROBES])
 
 
-def generate_assembly(block_counts, orders):
+def assemble_kernels(cases, include_probes=False):
     assembly = [".amdhsa_code_object_version 6\n"]
     kernels = []
-    for blocks in block_counts:
-        for order in orders:
-            symbol, code = chase_kernel(blocks, order)
-            kernels.append(symbol)
-            assembly.append(code)
+    for symbol, code in cases:
+        kernels.append(symbol)
+        assembly.append(code)
 
-    assembly.extend([probe_kernels(), ".amdgpu_metadata\n---\namdhsa.version: [1, 2]\namdhsa.kernels:\n"])
+    if include_probes:
+        assembly.append(probe_kernels())
+    assembly.append(".amdgpu_metadata\n---\namdhsa.version: [1, 2]\namdhsa.kernels:\n")
     assembly.extend(metadata(symbol, True) for symbol in kernels)
-    assembly.extend(metadata(symbol, False) for symbol in PROBES)
+    if include_probes:
+        assembly.extend(metadata(symbol, False) for symbol in PROBES)
     assembly.append('...\n.end_amdgpu_metadata\n.section ".note.GNU-stack","",@progbits\n')
     return "".join(assembly)
 
@@ -174,7 +186,8 @@ def main():
         defaults = {name: param["default"] for name, param in params.items()}
         result = generate_header(blocks, orders, params["passes"]["values"], defaults)
     else:
-        result = generate_assembly(blocks, orders)
+        cases = (chase_kernel(count, order) for count in blocks for order in orders)
+        result = assemble_kernels(cases, include_probes=True)
     args.output.write_text(result)
 
 

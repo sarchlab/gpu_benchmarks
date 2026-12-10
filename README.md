@@ -218,6 +218,9 @@ gpu_benchmarks/
 │   ├── int32_throughput/
 │   ├── pointer_chasing_scalar/
 │   ├── pointer_chasing_vector/       # gfx942 dependent VMEM pointer chase
+│   ├── instruction_pointer_chase/   # gfx942 dependent branch chain
+│   ├── instruction_startup/         # gfx942 empty dispatch with a PC conditioner
+│   ├── instruction_page_chase/      # gfx942 fixed-work virtual-region sweep
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -385,6 +388,9 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
 | `pointer_chasing_scalar` | ns | L1/L2/global cache latency via pointer-chasing |
 | `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md) |
+| `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |
+| `instruction_startup` | ns, cycles | [Empty-dispatch first issue with matched PC conditioners](tier1/instruction_startup/hip/README.md) |
+| `instruction_page_chase` | ns/traversal | [Fixed-work branch chain distributed across virtual code regions](tier1/instruction_page_chase/hip/README.md) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |

@@ -31,7 +31,7 @@ $(HSACOS): $(TARGET).o
 $(BLOBS): $(HSACOS)
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip $(BLOBS) case_parameters.h $(wildcard $(COMMON)/*.h)
+$(TARGET): $(TARGET).hip $(BLOBS) case_parameters.h chase_runner.h $(wildcard $(COMMON)/*.h)
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,$(BLOBS) -o $@
 
 check-isa: $(HSACOS)

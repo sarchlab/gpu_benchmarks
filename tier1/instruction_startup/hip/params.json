@@ -1,0 +1,36 @@
+{
+  "benchmark": "instruction_startup",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure first instruction issue of a one-wave gfx942 dispatch after identical empty code at different entry addresses.",
+  "scaling_param": {
+    "name": "conditioner",
+    "description": "Location of the preceding empty kernel relative to the target PC.",
+    "type": "enum",
+    "values": [
+      "same_pc",
+      "same_region",
+      "different_region"
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "vector_add_warmup",
+      "description": "Apply vector-add clock warmup before any conditioning or measured dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "instruction_startup_pair",
+    "instruction_startup_target",
+    "instruction_startup_same_region",
+    "instruction_startup_different_region"
+  ],
+  "platforms": [
+    "rocm"
+  ]
+}

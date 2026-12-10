@@ -16,7 +16,7 @@ ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
-$(TARGET): $(TARGET).hip $(wildcard ../../../common_hip/*.h)
+$(TARGET): $(TARGET).hip chase_kernel.h $(wildcard ../../../common_hip/*.h)
 	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -o $@
 
 check-isa: $(TARGET)

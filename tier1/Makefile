@@ -9,7 +9,7 @@
 BENCHMARKS := memory_bandwidth fp32_throughput fp64_throughput fp16_throughput int32_throughput pointer_chasing_scalar code_fetch_latency cache_bandwidth pcie_bandwidth mixbench shared_mem_bandwidth atomic_operations warp_shuffle empty_kernel
 
 # ROCm-only benchmarks. Their hip/ Makefile builds nothing for PLATFORM=cuda.
-BENCHMARKS += natural_workgroup_placement pointer_chasing_vector cu_loop cu_grid cu_vmem
+BENCHMARKS += natural_workgroup_placement pointer_chasing_vector pointer_chasing_vector_overwrite cu_loop cu_grid cu_vmem
 BENCHMARKS += instruction_cost loop_wait strided_read strided_write strided_store_arbitration global_memory_concurrency h2d_overwrite grouped_memory_access xcd_line_handoff
 
 PLATFORM ?= auto

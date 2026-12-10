@@ -3,6 +3,7 @@ on:
   pull_request:
     paths: &inputs
       - 'tier1/pointer_chasing_vector/hip/**'
+      - 'tier1/pointer_chasing_vector_overwrite/hip/**'
       - 'tier1/pointer_chasing_scalar/hip/**'
       - 'common_hip/**'
       - 'tests/pointer_chasing_vector_isa.py'
@@ -26,6 +27,7 @@ jobs:
         run: |
           make -C tier1/pointer_chasing_scalar/hip PLATFORM=rocm CC=/opt/rocm/bin/hipcc CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
           make -C tier1/pointer_chasing_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../pointer_chasing_scalar/hip/pointer_chasing_scalar
+          make -C tier1/pointer_chasing_vector_overwrite/hip PLATFORM=rocm check-isa
       - name: Reject a zero-trip timed loop before device setup
         run: |
           if BENCH_PARAM_num_accesses=0 tier1/pointer_chasing_vector/hip/pointer_chasing_vector 4096 > /tmp/vector-zero.log 2>&1; then

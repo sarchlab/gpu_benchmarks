@@ -135,3 +135,6 @@ scripts/logs_report/
 # H2D overwrite benchmark build products
 /tier1/h2d_overwrite/hip/h2d_overwrite
 /tier1/h2d_overwrite/hip/*.hsaco
+
+/tier1/pointer_chasing_vector_overwrite/hip/pointer_chasing_vector_overwrite
+/tier1/pointer_chasing_vector_overwrite/hip/*.hsaco

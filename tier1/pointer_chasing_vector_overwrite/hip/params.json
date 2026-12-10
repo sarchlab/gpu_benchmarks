@@ -1,0 +1,55 @@
+{
+  "benchmark": "pointer_chasing_vector_overwrite",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Compare first and second one-lane dependent probes of an 80 MiB ring after a pinned H2D overwrite.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "num_accesses",
+    "description": "Number of dependent loads in each probe.",
+    "type": "int",
+    "values": [
+      65536,
+      163840,
+      327680,
+      655360
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "initial_state",
+      "description": "Read after a GPU fill or after filling a separate 768 MiB buffer as well.",
+      "type": "enum",
+      "default": "gpu_written",
+      "values": [
+        "gpu_written",
+        "swept"
+      ]
+    },
+    {
+      "name": "copy_target",
+      "description": "Pinned host copy destination relative to the read target.",
+      "type": "enum",
+      "default": "same",
+      "values": [
+        "same",
+        "other"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the suite clock warmer before establishing the memory state.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "vector_pointer_chase_kernel"
+  ]
+}

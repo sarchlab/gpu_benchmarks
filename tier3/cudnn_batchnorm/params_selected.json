@@ -1,0 +1,75 @@
+{
+  "benchmark": "cudnn_batchnorm",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "Batch Normalization forward + backward benchmark using cuDNN (NVIDIA) or MIOpen (AMD). Spatial mode: per-channel normalization. Default: N=64, C=256, H=W=56 (NCHW, FP32). Reports effective bandwidth in GB/s.",
+  "scaling_param": {
+    "name": "spatial_dim",
+    "description": "Spatial dimension of the input tensor (H=W); controls total element count N*C*H*W",
+    "type": "int",
+    "values": [
+      7,
+      14,
+      16,
+      28,
+      32,
+      48
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "batch_n",
+      "description": "Batch size (number of samples)",
+      "type": "int",
+      "default": 64,
+      "values": [
+        64
+      ]
+    },
+    {
+      "name": "channels",
+      "description": "Number of channels",
+      "type": "int",
+      "default": 256,
+      "values": [
+        256
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cudnnBatchNormalizationForwardTraining",
+    "cudnnBatchNormalizationBackward",
+    "miopenBatchNormalizationForwardTraining",
+    "miopenBatchNormalizationBackward"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 20,
+    "non_scaling_combination": {
+      "batch_n": 64,
+      "channels": 256
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

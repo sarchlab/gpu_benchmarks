@@ -1,0 +1,93 @@
+{
+  "benchmark": "cudnn_conv",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "Forward 2D convolution benchmark using cuDNN (NVIDIA) or MIOpen (AMD). Default: Input N=32, C=3, H=W=224; Filter K=64, R=S=7, stride=2, pad=3; Output N=32, K=64, 112\u00d7112. Algorithm auto-tuned. Reports GFLOPS.",
+  "scaling_param": {
+    "name": "input_hw",
+    "description": "Spatial dimension of the input tensor (H=W); output size scales accordingly via stride/padding",
+    "type": "int",
+    "values": [
+      28,
+      32,
+      56,
+      64,
+      96,
+      112
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "batch_n",
+      "description": "Batch size (number of images)",
+      "type": "int",
+      "default": 32,
+      "values": [
+        32
+      ]
+    },
+    {
+      "name": "in_channels",
+      "description": "Number of input channels",
+      "type": "int",
+      "default": 3,
+      "values": [
+        3
+      ]
+    },
+    {
+      "name": "out_channels",
+      "description": "Number of output channels (filters)",
+      "type": "int",
+      "default": 64,
+      "values": [
+        64
+      ]
+    },
+    {
+      "name": "filter_size",
+      "description": "Convolution filter spatial dimension (R=S)",
+      "type": "int",
+      "default": 7,
+      "values": [
+        7
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cudnnConvolutionForward",
+    "miopenConvolutionForward"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 20,
+    "non_scaling_combination": {
+      "batch_n": 32,
+      "in_channels": 3,
+      "out_channels": 64,
+      "filter_size": 7
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

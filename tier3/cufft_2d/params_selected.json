@@ -1,0 +1,63 @@
+{
+  "benchmark": "cufft_2d",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "2D complex single-precision FFT benchmark using cuFFT (NVIDIA) or hipFFT (AMD). Performs forward complex-to-complex FFT on an NX\u00d7NY grid. Reports effective GB/s based on input+output data movement.",
+  "scaling_param": {
+    "name": "grid_dim",
+    "description": "Square grid dimension NX=NY for the 2D FFT; should be a power of 2 for optimal performance",
+    "type": "int",
+    "values": [
+      32,
+      64,
+      128,
+      192,
+      256,
+      384
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "direction",
+      "description": "FFT direction",
+      "type": "enum",
+      "default": "forward",
+      "values": [
+        "forward"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cufftExecC2C",
+    "hipfftExecC2C"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 20,
+    "non_scaling_combination": {
+      "direction": "forward"
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

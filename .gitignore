@@ -53,6 +53,8 @@ tier3/*/*
 !tier3/*/*.h
 !tier3/*/*.metal
 !tier3/*/*.mm
+!tier3/*/params.json
+!tier3/*/params_selected.json
 tier4/babelstream/babelstream
 
 # Python cache

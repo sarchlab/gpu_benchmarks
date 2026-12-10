@@ -1,0 +1,63 @@
+{
+  "benchmark": "cublas_batched_gemm",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "Batched FP32 GEMM using cuBLAS (NVIDIA) or rocBLAS (AMD). Computes C[i] = alpha * A[i] * B[i] + beta * C[i] for i in [0, batch_count). Each matrix is M\u00d7K * K\u00d7N (row-major, FP32). Reports aggregate GFLOPS.",
+  "scaling_param": {
+    "name": "matrix_dim",
+    "description": "Square matrix dimension M=N=K for each batch element",
+    "type": "int",
+    "values": [
+      32,
+      64,
+      96,
+      128,
+      160,
+      192
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "batch_count",
+      "description": "Number of independent GEMM operations in the batch",
+      "type": "int",
+      "default": 64,
+      "values": [
+        64
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cublasSgemmBatched",
+    "rocblas_sgemm_batched"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 20,
+    "non_scaling_combination": {
+      "batch_count": 64
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

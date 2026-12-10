@@ -1,0 +1,99 @@
+{
+  "benchmark": "instruction_pointer_chase",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure exposed instruction fetch on gfx942 with one wave following a ring of indirect jumps. Each 64-byte node has the same instructions and embeds its successor as a code offset.",
+  "scaling_param": {
+    "name": "target_blocks",
+    "description": "Number of distinct, 64-byte-spaced jump targets. The nominal code span is 64 bytes times this value.",
+    "type": "int",
+    "values": [
+      16,
+      32,
+      64,
+      128,
+      256,
+      512,
+      768,
+      896,
+      960,
+      1024,
+      1088,
+      1152,
+      1280,
+      1536,
+      2048,
+      4096
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "target_order",
+      "description": "Visit the same relative code locations in ascending order or in a deterministic permutation.",
+      "type": "enum",
+      "default": "sequential",
+      "values": [
+        "sequential",
+        "shuffled"
+      ]
+    },
+    {
+      "name": "passes",
+      "description": "Number of complete traversals in the timed kernel.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the default vector-add clock warmer before the chase.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "instruction_pointer_chase_16_sequential",
+    "instruction_pointer_chase_16_shuffled",
+    "instruction_pointer_chase_32_sequential",
+    "instruction_pointer_chase_32_shuffled",
+    "instruction_pointer_chase_64_sequential",
+    "instruction_pointer_chase_64_shuffled",
+    "instruction_pointer_chase_128_sequential",
+    "instruction_pointer_chase_128_shuffled",
+    "instruction_pointer_chase_256_sequential",
+    "instruction_pointer_chase_256_shuffled",
+    "instruction_pointer_chase_512_sequential",
+    "instruction_pointer_chase_512_shuffled",
+    "instruction_pointer_chase_768_sequential",
+    "instruction_pointer_chase_768_shuffled",
+    "instruction_pointer_chase_896_sequential",
+    "instruction_pointer_chase_896_shuffled",
+    "instruction_pointer_chase_960_sequential",
+    "instruction_pointer_chase_960_shuffled",
+    "instruction_pointer_chase_1024_sequential",
+    "instruction_pointer_chase_1024_shuffled",
+    "instruction_pointer_chase_1088_sequential",
+    "instruction_pointer_chase_1088_shuffled",
+    "instruction_pointer_chase_1152_sequential",
+    "instruction_pointer_chase_1152_shuffled",
+    "instruction_pointer_chase_1280_sequential",
+    "instruction_pointer_chase_1280_shuffled",
+    "instruction_pointer_chase_1536_sequential",
+    "instruction_pointer_chase_1536_shuffled",
+    "instruction_pointer_chase_2048_sequential",
+    "instruction_pointer_chase_2048_shuffled",
+    "instruction_pointer_chase_4096_sequential",
+    "instruction_pointer_chase_4096_shuffled"
+  ],
+  "platforms": [
+    "rocm"
+  ]
+}

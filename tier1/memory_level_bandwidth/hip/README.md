@@ -8,9 +8,11 @@ working-set size.
 
 Each workgroup has four waves (256 work-items). It declares the full 64 KiB of
 LDS, so at most one workgroup fits on a CU. The `workgroups` values 8, 32, 64,
-152 and 304 therefore set the number of active CUs. Dispatch spreads
-workgroups round-robin across the eight XCDs, so 8 workgroups place one CU on
-each XCD.
+152 and 304 therefore set the number of active CUs. The even split across
+XCDs assumes the default round-robin workgroup dispatch of an unpartitioned
+(SPX) 8-XCD MI300X, under which 8 workgroups place one CU on each XCD. The
+kernel does not read its XCD ID, so this placement is not verified here. The
+per-XCD L2 share below depends on it.
 
 The working set is divided into 1 KiB slabs, and the slabs are split across
 the `workgroups × 4` waves in contiguous ranges. The first
@@ -45,7 +47,8 @@ only the kernel launch.
 
 ## Analysis
 
-Pass 1 includes the cold fill. Steady-state bandwidth comes from the
+The warmer is meant to leave the working set out of cache, so pass 1
+includes a cold fill. A marginal logical bandwidth comes from the
 difference between 4 and 2 passes:
 
 ```
@@ -53,7 +56,14 @@ BW = W × (4 − 2) / (t(4) − t(2))
 ```
 
 where `W` is the working set in bytes and `t(n)` is the kernel time for
-`n` passes.
+`n` passes. The bytes are instruction payload, counted whether they hit or
+miss. The difference cancels costs common to both runs, such as the launch
+and the cold first pass, to the extent they really are equal. Two
+differences are not cancelled exactly. The `passes × slabs` instructions per
+wave rarely divide by `burst`, so the guarded tail after the last full tile
+can differ in length between 2 and 4 passes. And write-back of dirty lines
+after the last store is not verified to cost the same in both runs; any
+write-back that outlasts the kernel is outside the measured time.
 
 The working sets were chosen to land in these levels:
 

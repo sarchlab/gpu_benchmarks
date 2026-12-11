@@ -39,6 +39,14 @@ def verify(objdump, path):
     drain = tail.index("s_waitcnt")
     if tail[:drain] != (["s_cmp_le_u32", "s_cbranch_scc1", opcode] + ADVANCE) * (burst - 1):
         raise ValueError(f"{name}: tail is not up to {burst - 1} guarded accesses")
+    # Every tail guard exits to the final drain; zero full tiles enter at the first guard.
+    final_drain = rows[stop + 1 + drain][2]
+    guards = [row for row in rows[stop + 1:stop + 1 + drain] if row[0] == "s_cbranch_scc1"]
+    if any(row[3] != final_drain for row in guards):
+        raise ValueError(f"{name}: a tail guard does not branch to the final drain")
+    skip = [row for row in rows[:start] if row[0] == "s_cbranch_scc1"]
+    if len(skip) != 1 or skip[0][3] != rows[stop + 1][2]:
+        raise ValueError(f"{name}: the zero-tile branch does not enter the first tail guard")
     memory = [op for op in ops if op.startswith(("global_", "buffer_", "flat_", "scratch_"))]
     extra = ["global_store_dword"] if operation == "read" else []
     if memory != [opcode] * (2 * burst - 1) + extra:

@@ -1,0 +1,26 @@
+{
+  "benchmark": "memory_level_bandwidth",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Stream dwordx4 reads or writes over a working set split across one workgroup per CU, to measure the bandwidth each memory level sustains as the number of active CUs grows.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "passes",
+    "description": "Times each wave sweeps its private slab range in one dispatch. Fit time against passes for steady-state bandwidth.",
+    "type": "int",
+    "values": [1, 2, 4]
+  },
+  "non_scaling_params": [
+    {"name": "operation", "description": "Temporal global dwordx4 loads or stores.", "type": "enum", "default": "read", "values": ["read", "write"]},
+    {"name": "workgroups", "description": "Workgroups launched; the 64 KiB LDS allocation places at most one per CU.", "type": "int", "default": 8, "values": [8, 32, 64, 152, 304]},
+    {"name": "working_set_mib", "description": "Total bytes swept by all waves, split evenly in 1 KiB slabs.", "type": "int", "default": 24, "values": [24, 64, 128, 192, 384, 512]},
+    {"name": "burst", "description": "dwordx4 instructions issued between vmcnt(0) waits.", "type": "int", "default": 8, "values": [8, 32]},
+    {"name": "vector_add_warmup", "description": "Use the suite vector-add clock and cache warmer before the timed dispatch.", "type": "enum", "default": "true", "values": ["true"]}
+  ],
+  "kernels": [
+    "memory_level_bandwidth_read_k8",
+    "memory_level_bandwidth_read_k32",
+    "memory_level_bandwidth_write_k8",
+    "memory_level_bandwidth_write_k32"
+  ]
+}

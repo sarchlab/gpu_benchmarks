@@ -10,7 +10,7 @@ ADVANCE = ["s_add_u32", "s_addc_u32", "s_cmp_eq_u64", "s_cselect_b64"]
 
 def verify(objdump, path):
     name = path.stem
-    match = re.fullmatch(r"memory_level_bandwidth_(read|write)_k(\d+)_(default|bypass_l1)", name)
+    match = re.fullmatch(r"memory_level_bandwidth_(read|write)_k(\d+)_(default|device_scope)", name)
     operation, burst, policy = match[1], int(match[2]), match[3]
     opcode = "global_load_dwordx4" if operation == "read" else "global_store_dwordx4"
     text = subprocess.check_output([objdump, "-d", "--mcpu=gfx942", str(path)], text=True)
@@ -56,7 +56,7 @@ def verify(objdump, path):
     if waits != ["lgkmcnt(0)"] + ["vmcnt(0)"] * (3 if operation == "read" else 2):
         raise ValueError(f"{name}: unexpected waits {waits}")
     # Payload accesses carry exactly the variant's scope bits; the checksum store carries none.
-    want = {"default": set(), "bypass_l1": {"sc1"}}[policy]
+    want = {"default": set(), "device_scope": {"sc1"}}[policy]
     for op, args, _, _ in rows:
         if op.startswith("global_"):
             bits = set(re.findall(r"\b(sc0|sc1|nt)\b", args))

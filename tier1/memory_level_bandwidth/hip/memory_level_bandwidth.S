@@ -2,9 +2,9 @@
 // accesses over a private contiguous range of 1 KiB slabs; one instruction
 // covers one slab. The address advances by one slab per instruction and wraps
 // at the range end. BURST instructions form a tile followed by s_waitcnt
-// vmcnt(0). With BYPASS_L1 the payload accesses carry sc1 (device scope), so
-// they are not served by the CU's vector L1.
-#ifdef BYPASS_L1
+// vmcnt(0). With DEVICE_SCOPE the payload accesses carry sc1 (device scope):
+// loads then miss the CU's vector L1, and stores write through L2.
+#ifdef DEVICE_SCOPE
 #define POLICY sc1
 #else
 #define POLICY

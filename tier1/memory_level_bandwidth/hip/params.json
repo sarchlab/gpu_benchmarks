@@ -12,7 +12,7 @@
   },
   "non_scaling_params": [
     {"name": "operation", "description": "Global dwordx4 loads or stores.", "type": "enum", "default": "read", "values": ["read", "write"]},
-    {"name": "cache_policy", "description": "default: temporal accesses that may hit the CU's vector L1. bypass_l1: device-scope (sc1) accesses that are not served by the vector L1.", "type": "enum", "default": "default", "values": ["default", "bypass_l1"]},
+    {"name": "cache_policy", "description": "default: payload accesses without cache bits; loads may hit the CU's vector L1. device_scope: payload accesses with sc1; loads miss the vector L1 and stores write through L2.", "type": "enum", "default": "default", "values": ["default", "device_scope"]},
     {"name": "workgroups", "description": "Workgroups launched; the 64 KiB LDS allocation places at most one per CU.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
     {"name": "working_set_mib", "description": "Total bytes swept by all waves, split evenly in 1 KiB slabs.", "type": "int", "default": 24, "values": [2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512]},
     {"name": "burst", "description": "dwordx4 instructions issued between vmcnt(0) waits.", "type": "int", "default": 8, "values": [8, 32]},
@@ -20,12 +20,12 @@
   ],
   "kernels": [
     "memory_level_bandwidth_read_k8_default",
-    "memory_level_bandwidth_read_k8_bypass_l1",
+    "memory_level_bandwidth_read_k8_device_scope",
     "memory_level_bandwidth_read_k32_default",
-    "memory_level_bandwidth_read_k32_bypass_l1",
+    "memory_level_bandwidth_read_k32_device_scope",
     "memory_level_bandwidth_write_k8_default",
-    "memory_level_bandwidth_write_k8_bypass_l1",
+    "memory_level_bandwidth_write_k8_device_scope",
     "memory_level_bandwidth_write_k32_default",
-    "memory_level_bandwidth_write_k32_bypass_l1"
+    "memory_level_bandwidth_write_k32_device_scope"
   ]
 }

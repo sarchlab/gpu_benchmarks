@@ -10,10 +10,11 @@
 #include <utility>
 #include <vector>
 
-#define MLB_IMAGES(X)                                                            \
-    X(read, 8, default) X(read, 8, bypass_l1) X(read, 32, default)               \
-    X(read, 32, bypass_l1) X(write, 8, default) X(write, 8, bypass_l1)           \
-    X(write, 32, default) X(write, 32, bypass_l1)
+#define MLB_IMAGES(X)                                          \
+    X(read, 8, default) X(read, 8, device_scope)               \
+    X(read, 32, default) X(read, 32, device_scope)             \
+    X(write, 8, default) X(write, 8, device_scope)             \
+    X(write, 32, default) X(write, 32, device_scope)
 #define MLB_DECLARE(op, k, policy) \
     extern const unsigned char _binary_memory_level_bandwidth_##op##_k##k##_##policy##_hsaco_start[];
 extern "C" {
@@ -61,7 +62,7 @@ static const unsigned char *code_object(const std::string &symbol)
 int main()
 {
     const std::string op = setting("operation", "read", {"read", "write"});
-    const std::string policy = setting("cache_policy", "default", {"default", "bypass_l1"});
+    const std::string policy = setting("cache_policy", "default", {"default", "device_scope"});
     const uint32_t groups = std::stoul(setting("workgroups", "8",
         {"1", "8", "32", "64", "96", "128", "160", "224", "304"}));
     const uint32_t mib = std::stoul(setting("working_set_mib", "24",

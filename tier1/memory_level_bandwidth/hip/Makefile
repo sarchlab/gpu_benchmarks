@@ -9,7 +9,7 @@ endif
 
 TARGET := memory_level_bandwidth
 BURSTS := 8 32
-POLICIES := default bypass_l1
+POLICIES := default device_scope
 KERNELS := $(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(TARGET)_$(op)_k$(k)_$(p))))
 HSACOS := $(KERNELS:=.hsaco)
 BLOBS := $(KERNELS:=_blob.o)
@@ -31,7 +31,7 @@ $(TARGET)_$(1)_k$(2)_$(3).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 \
 	  -DKERNEL=$(TARGET)_$(1)_k$(2)_$(3) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
 	  -DVGPRS=$(call vgprs,$(1),$(2)) $(if $(filter write,$(1)),-DSTORE) \
-	  $(if $(filter bypass_l1,$(3)),-DBYPASS_L1) -c $$< -o $$(@:.hsaco=.o)
+	  $(if $(filter device_scope,$(3)),-DDEVICE_SCOPE) -c $$< -o $$(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $$(@:.hsaco=.o) -o $$@
 endef
 $(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(eval $(call build_object,$(op),$(k),$(p))))))

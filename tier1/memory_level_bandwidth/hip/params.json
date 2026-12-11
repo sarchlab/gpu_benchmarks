@@ -2,19 +2,19 @@
   "benchmark": "memory_level_bandwidth",
   "tier": 1,
   "suite": "microbench",
-  "description": "Stream dwordx4 reads or writes over a working set split across one workgroup per CU, to measure the bandwidth each memory level sustains as the number of active CUs grows.",
+  "description": "Stream dwordx4 reads or writes over a working set split across one workgroup per CU, sweeping logical bandwidth across the expected L2, MALL and HBM capacity transitions as the number of launched CUs grows. The level that serves a configuration depends on the configuration and is not measured here.",
   "platforms": ["rocm"],
   "scaling_param": {
     "name": "passes",
-    "description": "Passes per dispatch. One pass is ceil(128 MiB / working set) sweeps of each wave's private slab range, so every pass moves at least 128 MiB. Fit time against passes for steady-state bandwidth.",
+    "description": "Passes per dispatch. One pass is ceil(128 MiB / working set) sweeps of each wave's private slab range, so every pass moves at least 128 MiB. The time difference between passes gives a marginal logical bandwidth.",
     "type": "int",
     "values": [1, 2, 4]
   },
   "non_scaling_params": [
     {"name": "operation", "description": "Global dwordx4 loads or stores.", "type": "enum", "default": "read", "values": ["read", "write"]},
     {"name": "cache_policy", "description": "default: payload accesses without cache bits; loads may hit the CU's vector L1. device_scope: payload accesses with sc1; loads miss the vector L1 and stores write through L2.", "type": "enum", "default": "default", "values": ["default", "device_scope"]},
-    {"name": "workgroups", "description": "Workgroups launched; the 64 KiB LDS allocation places at most one per CU.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
-    {"name": "working_set_mib", "description": "Total bytes swept by all waves, split evenly in 1 KiB slabs.", "type": "int", "default": 24, "values": [2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512]},
+    {"name": "workgroups", "description": "Workgroups launched, one per CU at most because of the 64 KiB LDS allocation; the number of CUs offered work.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
+    {"name": "working_set_mib", "description": "Total bytes swept by all waves, in 1 KiB slabs; each wave owns q or q+1 contiguous slabs.", "type": "int", "default": 24, "values": [2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512]},
     {"name": "burst", "description": "dwordx4 instructions issued between vmcnt(0) waits.", "type": "int", "default": 8, "values": [8, 32]},
     {"name": "vector_add_warmup", "description": "Use the suite vector-add clock and cache warmer before the timed dispatch.", "type": "enum", "default": "true", "values": ["true"]}
   ],

@@ -241,7 +241,7 @@ gpu_benchmarks/
 │   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
 │   ├── wide_memory/                # gfx942 vector width and matched single-workgroup writes
 │   ├── sustained_memory/           # gfx942 packed bandwidth versus interval between drains
-│   ├── memory_level_bandwidth/     # gfx942 bandwidth per cache level versus active CUs
+│   ├── memory_level_bandwidth/     # gfx942 bandwidth across cache capacities versus CUs
 │   └── grouped_memory_access/       # One-wave gfx942 read and write group timing
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)

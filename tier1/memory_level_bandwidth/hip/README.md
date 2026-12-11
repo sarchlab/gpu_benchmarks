@@ -1,18 +1,28 @@
 # Memory-level bandwidth on MI300X
 
-This benchmark measures how much read or write bandwidth a memory level
-sustains as the number of active CUs grows. The level is selected by the
-working-set size. For reads with `cache_policy=device_scope`, the working set
-alone decides whether L2, MALL or HBM serves the data, at every CU count. The
-per-CU vector L1 (32 KiB) is measured only through the default policy, when a
+This benchmark sweeps logical read and write bandwidth across working sets
+chosen to straddle the expected cache-capacity transitions of MI300X (L2,
+MALL, HBM), at launched CU counts from 1 to 304. Which level serves a
+configuration depends on the configuration, not on the working set alone:
+
+- L2 attribution comes from measured hit rates (see the counter check). The
+  transitions are not sharp: at 32 MiB, reads hit L2 88% of the time with 8
+  workgroups and 72% with 304, so that point is served by a mix of levels.
+- MALL versus HBM can be told apart only from timing. No counter on the
+  measured VF separates MALL hits from HBM reads.
+- `write` with `cache_policy=device_scope` writes through L2 at every working
+  set (see below), so it does not measure L2 bandwidth.
+
+The per-CU vector L1 (32 KiB) is reached only with the default policy, when a
 CU's share fits in it; single-CU L1 bandwidth is covered by
 [`sustained_memory`](../../sustained_memory/hip/README.md).
 
 ## Kernel
 
 Each workgroup has four waves (256 work-items). It declares the full 64 KiB of
-LDS, so at most one workgroup fits on a CU. The `workgroups` value therefore
-sets the number of active CUs. The even split across XCDs assumes the default
+LDS, so at most one workgroup fits on a CU. The `workgroups` value is
+therefore the number of CUs offered work at launch; how many stay busy is
+discussed below. The even split across XCDs assumes the default
 round-robin workgroup dispatch of an unpartitioned (SPX) 8-XCD MI300X, under
 which 8 workgroups place one CU on each XCD. A single workgroup runs on one
 XCD, so only that XCD's 4 MiB L2 holds its data. The kernel does not read its
@@ -21,7 +31,11 @@ depends on it.
 
 The working set is divided into 1 KiB slabs, and the slabs are split across
 the `workgroups × 4` waves in contiguous ranges. The first
-`slabs mod waves` waves take one extra slab. Each `global_load_dwordx4` or
+`slabs mod waves` waves take one extra slab, so ranges differ by at most one
+slab per sweep. At small working sets and high CU counts this difference is a
+large share of each range: at 2 MiB and 304 workgroups, 832 waves own 2 slabs
+and 384 own 1. Waves with fewer slabs finish first, so fewer CUs stay busy
+late in the dispatch. Each `global_load_dwordx4` or
 `global_store_dwordx4` covers one slab (64 lanes × 16 B). The wave then
 advances one slab and wraps at the end of its own range. One sweep visits each
 slab of the range once. A wave issues `sweeps × its slab count` instructions,
@@ -67,15 +81,16 @@ bandwidth. The kernel receives `sweeps = passes × k`. The output reports
 Every combination is valid: at 2 MiB and 304 workgroups each wave still owns
 at least one slab. The sweep has 3240 configurations.
 
-The suite's vector-add warmer runs before the timed dispatch. Its last pass
-evicts the last-level cache, so pass 1 starts cold. The timed bracket contains
-only the kernel launch.
+When `vector_add_warmup` is on (the declared value, but a globally
+overridable measurement control), the suite's vector-add warmer runs before the
+timed dispatch. It is intended to raise the clock and evict prior data, so that
+pass 1 starts cold; this benchmark does not verify the cache state it leaves.
+The timed bracket contains only the kernel launch.
 
 ## Analysis
 
-The warmer is meant to leave the working set out of cache, so pass 1
-includes a cold fill. A marginal logical bandwidth comes from the
-difference between 4 and 2 passes:
+When the warmer runs, pass 1 is intended to include a cold fill. A marginal
+logical bandwidth comes from the difference between 4 and 2 passes:
 
 ```
 BW = k × W × (4 − 2) / (t(4) − t(2))
@@ -84,8 +99,8 @@ BW = k × W × (4 − 2) / (t(4) − t(2))
 where `W` is the working set in bytes, `k` is the sweeps per pass and `t(n)`
 is the kernel time for `n` passes. The bytes are instruction payload, counted
 whether they hit or miss. The difference cancels costs common to both runs,
-such as the launch and the cold first pass, to the extent they really are
-equal. Two differences are not cancelled exactly. The `sweeps × slabs`
+such as the launch and any initial transient (a cold first pass), only to the
+extent that those costs are equal in the 2-pass and 4-pass runs. Two differences are not cancelled exactly. The `sweeps × slabs`
 instructions per wave need not divide by `burst`, so the guarded tail after
 the last full tile can differ in length between 2 and 4 passes. And write-back
 of dirty lines after the last store is not verified to cost the same in both

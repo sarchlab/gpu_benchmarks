@@ -163,7 +163,7 @@ medians in ns. A signed interval gap is calculated from the next trace
 start and the previous trace end. Trace windows may overlap, especially
 when packets are queued back-to-back.
 
-### Comparing entry points across launches
+## Comparing entry points across launches
 
 Set `BENCH_PARAM_launch_count=3` and `BENCH_PARAM_launch_sequence` to `AAA`, `ABA`, or
 `BAA`. A and B run the same empty instruction body at separate entry points.

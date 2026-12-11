@@ -1,7 +1,14 @@
-// Built once per operation and burst. Each wave streams dwordx4 accesses over
-// a private contiguous range of 1 KiB slabs; one instruction covers one slab.
-// The address advances by one slab per instruction and wraps at the range end.
-// BURST instructions form a tile followed by s_waitcnt vmcnt(0).
+// Built once per operation, burst and cache policy. Each wave streams dwordx4
+// accesses over a private contiguous range of 1 KiB slabs; one instruction
+// covers one slab. The address advances by one slab per instruction and wraps
+// at the range end. BURST instructions form a tile followed by s_waitcnt
+// vmcnt(0). With BYPASS_L1 the payload accesses carry sc1 (device scope), so
+// they are not served by the CU's vector L1.
+#ifdef BYPASS_L1
+#define POLICY sc1
+#else
+#define POLICY
+#endif
 .amdhsa_code_object_version 6
 .text
 .protected KERNEL
@@ -11,7 +18,7 @@
 KERNEL:
     // s[0:1] kernargs, s2 workgroup ID, v0 local work-item ID.
     s_load_dwordx4 s[4:7], s[0:1], 0       // data, checksum
-    s_load_dwordx4 s[8:11], s[0:1], 16      // q (slabs per wave), r (waves with q+1), passes, pad
+    s_load_dwordx4 s[8:11], s[0:1], 16      // q (slabs per wave), r (waves with q+1), sweeps, pad
     v_readfirstlane_b32 s12, v0
     s_lshr_b32 s12, s12, 6                 // wave within workgroup
     s_lshl_b32 s13, s2, 2
@@ -46,7 +53,7 @@ KERNEL:
     s_add_u32 s22, s24, s16
     s_addc_u32 s23, s25, 0                 // range end address
     s_mov_b64 s[20:21], s[24:25]           // current slab address
-    s_mul_i32 s17, s14, s10                // instructions = passes * count
+    s_mul_i32 s17, s14, s10                // instructions = sweeps * count
     s_lshr_b32 s18, s17, LOG2_BURST        // full tiles
     s_and_b32 s19, s17, BURST-1            // tail instructions
     s_cmp_eq_u32 s18, 0
@@ -54,9 +61,9 @@ KERNEL:
 
     .macro access slot
 #ifdef STORE
-        global_store_dwordx4 v1, v[4:7], s[20:21]
+        global_store_dwordx4 v1, v[4:7], s[20:21] POLICY
 #else
-        global_load_dwordx4 v[4+4*\slot:7+4*\slot], v1, s[20:21]
+        global_load_dwordx4 v[4+4*\slot:7+4*\slot], v1, s[20:21] POLICY
 #endif
         s_add_u32 s20, s20, 0x400
         s_addc_u32 s21, s21, 0
@@ -134,7 +141,7 @@ amdhsa.kernels:
       - { .name: checksum, .offset: 8, .size: 8, .value_kind: global_buffer, .address_space: global }
       - { .name: slabs_per_wave, .offset: 16, .size: 4, .value_kind: by_value }
       - { .name: waves_with_extra_slab, .offset: 20, .size: 4, .value_kind: by_value }
-      - { .name: passes, .offset: 24, .size: 4, .value_kind: by_value }
+      - { .name: sweeps, .offset: 24, .size: 4, .value_kind: by_value }
       - { .name: unused, .offset: 28, .size: 4, .value_kind: by_value }
     .kernarg_segment_size: 32
     .kernarg_segment_align: 8

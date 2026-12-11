@@ -10,7 +10,8 @@ ADVANCE = ["s_add_u32", "s_addc_u32", "s_cmp_eq_u64", "s_cselect_b64"]
 
 def verify(objdump, path):
     name = path.stem
-    operation, burst = name.split("_")[-2], int(name.split("_k")[-1])
+    match = re.fullmatch(r"memory_level_bandwidth_(read|write)_k(\d+)_(default|bypass_l1)", name)
+    operation, burst, policy = match[1], int(match[2]), match[3]
     opcode = "global_load_dwordx4" if operation == "read" else "global_store_dwordx4"
     text = subprocess.check_output([objdump, "-d", "--mcpu=gfx942", str(path)], text=True)
     entry = int(re.search(r"^([a-f\d]+) <" + name + r">:", text, re.M)[1], 16)
@@ -54,9 +55,14 @@ def verify(objdump, path):
     waits = [args.strip() for op, args, _, _ in rows if op == "s_waitcnt"]
     if waits != ["lgkmcnt(0)"] + ["vmcnt(0)"] * (3 if operation == "read" else 2):
         raise ValueError(f"{name}: unexpected waits {waits}")
-    if any(re.search(r"\b(sc0|sc1|nt)\b", args) for op, args, _, _ in rows if op.startswith("global_")):
-        raise ValueError(f"{name}: payload accesses must use default cache policy")
-    print(f"{name}: tile of {burst} {opcode}, guarded tail, drains verified")
+    # Payload accesses carry exactly the variant's scope bits; the checksum store carries none.
+    want = {"default": set(), "bypass_l1": {"sc1"}}[policy]
+    for op, args, _, _ in rows:
+        if op.startswith("global_"):
+            bits = set(re.findall(r"\b(sc0|sc1|nt)\b", args))
+            if bits != (want if op == opcode else set()):
+                raise ValueError(f"{name}: {op} has cache bits {sorted(bits)}")
+    print(f"{name}: tile of {burst} {opcode}, guarded tail, drains and {policy} policy verified")
 
 
 if __name__ == "__main__":

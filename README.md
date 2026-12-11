@@ -405,7 +405,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
 | `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, read or in-place read-write consumers and a separate-buffer control |
 | `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |
-| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) across working sets sized for L2, MALL and HBM, with one workgroup per CU from 8 to 304 CUs |
+| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and an L1-bypassing policy |
 | `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
 | `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits |

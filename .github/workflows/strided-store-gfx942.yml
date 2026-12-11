@@ -53,7 +53,7 @@ jobs:
         run: |
           make -C tier1/memory_level_bandwidth/hip PLATFORM=rocm all check-isa
           cd tier1/memory_level_bandwidth/hip
-          for setting in operation=copy workgroups=16 working_set_mib=256 burst=16 passes=3; do
+          for setting in operation=copy cache_policy=nt workgroups=16 working_set_mib=1000 burst=16 passes=3; do
             if env "BENCH_PARAM_$setting" ./memory_level_bandwidth >/tmp/mlb-reject.json 2>/dev/null; then
               exit 1
             fi

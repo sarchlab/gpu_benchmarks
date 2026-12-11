@@ -10,11 +10,14 @@
 #include <utility>
 #include <vector>
 
+#define MLB_IMAGES(X)                                                            \
+    X(read, 8, default) X(read, 8, bypass_l1) X(read, 32, default)               \
+    X(read, 32, bypass_l1) X(write, 8, default) X(write, 8, bypass_l1)           \
+    X(write, 32, default) X(write, 32, bypass_l1)
+#define MLB_DECLARE(op, k, policy) \
+    extern const unsigned char _binary_memory_level_bandwidth_##op##_k##k##_##policy##_hsaco_start[];
 extern "C" {
-extern const unsigned char _binary_memory_level_bandwidth_read_k8_hsaco_start[];
-extern const unsigned char _binary_memory_level_bandwidth_read_k32_hsaco_start[];
-extern const unsigned char _binary_memory_level_bandwidth_write_k8_hsaco_start[];
-extern const unsigned char _binary_memory_level_bandwidth_write_k32_hsaco_start[];
+MLB_IMAGES(MLB_DECLARE)
 }
 
 constexpr uint32_t waves_per_group = 4;
@@ -44,14 +47,31 @@ static std::string setting(const char *name, const char *fallback,
 static uint32_t input_word(size_t i) { return 0x9e3779b9u ^ static_cast<uint32_t>(i); }
 static uint32_t store_word(uint32_t lane, uint32_t j) { return (0x5a5a0000u ^ (lane << 2)) | j; }
 
+// The image embedded for one operation, burst and cache policy.
+static const unsigned char *code_object(const std::string &symbol)
+{
+#define MLB_MATCH(op, k, policy)                                            \
+    if (symbol == "memory_level_bandwidth_" #op "_k" #k "_" #policy)        \
+        return _binary_memory_level_bandwidth_##op##_k##k##_##policy##_hsaco_start;
+    MLB_IMAGES(MLB_MATCH)
+#undef MLB_MATCH
+    fail("No code object for " + symbol);
+}
+
 int main()
 {
     const std::string op = setting("operation", "read", {"read", "write"});
-    const uint32_t groups = std::stoul(setting("workgroups", "8", {"8", "32", "64", "152", "304"}));
-    const uint32_t mib = std::stoul(setting("working_set_mib", "24", {"24", "64", "128", "192", "384", "512"}));
+    const std::string policy = setting("cache_policy", "default", {"default", "bypass_l1"});
+    const uint32_t groups = std::stoul(setting("workgroups", "8",
+        {"1", "8", "32", "64", "96", "128", "160", "224", "304"}));
+    const uint32_t mib = std::stoul(setting("working_set_mib", "24",
+        {"2", "4", "8", "16", "24", "32", "48", "64", "96", "128", "192", "256", "320", "384", "512"}));
     const uint32_t burst = std::stoul(setting("burst", "8", {"8", "32"}));
-    uint32_t passes = std::stoul(setting("passes", "1", {"1", "2", "4"}));
+    const uint32_t passes = std::stoul(setting("passes", "1", {"1", "2", "4"}));
     const bool read = op == "read";
+    // One pass is k sweeps of every wave's range, so each pass moves at least 128 MiB.
+    const uint32_t k = (128 + mib - 1) / mib;
+    uint32_t sweeps = passes * k;
 
     const uint32_t waves = groups * waves_per_group;
     const uint32_t slabs = mib * 1024;  // 1 KiB slabs in mib MiB
@@ -68,11 +88,8 @@ int main()
     if (static_cast<uint32_t>(prop.multiProcessorCount) < groups)
         fail("memory_level_bandwidth needs one CU per workgroup");
 
-    const std::string symbol = "memory_level_bandwidth_" + op + "_k" + std::to_string(burst);
-    const unsigned char *image = read ? (burst == 8 ? _binary_memory_level_bandwidth_read_k8_hsaco_start
-                                                    : _binary_memory_level_bandwidth_read_k32_hsaco_start)
-                                      : (burst == 8 ? _binary_memory_level_bandwidth_write_k8_hsaco_start
-                                                    : _binary_memory_level_bandwidth_write_k32_hsaco_start);
+    const std::string symbol = "memory_level_bandwidth_" + op + "_k" + std::to_string(burst) + "_" + policy;
+    const unsigned char *image = code_object(symbol);
     hipModule_t module;
     hipFunction_t kernel;
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, image));
@@ -91,7 +108,7 @@ int main()
     BENCH_TIMING_CHECK(hipMemcpy(gpu_sums, sums.data(), sums.size() * 4, hipMemcpyHostToDevice));
 
     uint32_t unused = 0;
-    void *args[] = {&gpu_data, &gpu_sums, &q, &r, &passes, &unused};
+    void *args[] = {&gpu_data, &gpu_sums, &q, &r, &sweeps, &unused};
     bench_timer_t timer;
     bench_timer_create(&timer);
     bench_pass_warm();
@@ -105,7 +122,7 @@ int main()
         std::vector<uint32_t> expected_data = data, expected_sums = sums;
         for (uint32_t g = 0; g < waves; ++g) {
             const uint32_t count = q + (g < r), start = g * q + std::min(g, r);
-            const uint32_t n = passes * count;
+            const uint32_t n = sweeps * count;
             for (uint32_t lane = 0; lane < 64; ++lane) {
                 if (!read) {
                     for (uint32_t s = 0; s < count; ++s)
@@ -136,11 +153,12 @@ int main()
 
     char params[512];
     std::snprintf(params, sizeof(params),
-                  "\"operation\":\"%s\",\"workgroups\":%u,\"working_set_mib\":%u,\"burst\":%u,"
-                  "\"passes\":%u,\"threads_per_block\":%u,\"slabs_per_wave\":%u,"
+                  "\"operation\":\"%s\",\"cache_policy\":\"%s\",\"workgroups\":%u,\"working_set_mib\":%u,"
+                  "\"burst\":%u,\"passes\":%u,\"sweeps_per_pass\":%u,\"sweeps\":%u,"
+                  "\"threads_per_block\":%u,\"slabs_per_wave\":%u,"
                   "\"waves_with_extra_slab\":%u,\"payload_bytes_moved\":%llu,\"verification\":\"%s\"",
-                  op.c_str(), groups, mib, burst, passes, waves_per_group * 64, q, r,
-                  static_cast<unsigned long long>(passes) * slabs * slab_bytes,
+                  op.c_str(), policy.c_str(), groups, mib, burst, passes, k, sweeps, waves_per_group * 64, q, r,
+                  static_cast<unsigned long long>(sweeps) * slabs * slab_bytes,
                   bench_verification_label("full_cpu_v1"));
     bench_emit_iter(symbol.c_str(), 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);

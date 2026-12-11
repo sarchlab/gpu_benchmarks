@@ -9,7 +9,8 @@ endif
 
 TARGET := memory_level_bandwidth
 BURSTS := 8 32
-KERNELS := $(foreach op,read write,$(foreach k,$(BURSTS),$(TARGET)_$(op)_k$(k)))
+POLICIES := default bypass_l1
+KERNELS := $(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(TARGET)_$(op)_k$(k)_$(p))))
 HSACOS := $(KERNELS:=.hsaco)
 BLOBS := $(KERNELS:=_blob.o)
 ROCM_PATH ?= /opt/rocm
@@ -26,13 +27,14 @@ ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
 define build_object
-$(TARGET)_$(1)_k$(2).hsaco: $(TARGET).S
+$(TARGET)_$(1)_k$(2)_$(3).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 \
-	  -DKERNEL=$(TARGET)_$(1)_k$(2) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
-	  -DVGPRS=$(call vgprs,$(1),$(2)) $(if $(filter write,$(1)),-DSTORE) -c $$< -o $$(@:.hsaco=.o)
+	  -DKERNEL=$(TARGET)_$(1)_k$(2)_$(3) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
+	  -DVGPRS=$(call vgprs,$(1),$(2)) $(if $(filter write,$(1)),-DSTORE) \
+	  $(if $(filter bypass_l1,$(3)),-DBYPASS_L1) -c $$< -o $$(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $$(@:.hsaco=.o) -o $$@
 endef
-$(foreach op,read write,$(foreach k,$(BURSTS),$(eval $(call build_object,$(op),$(k)))))
+$(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(eval $(call build_object,$(op),$(k),$(p))))))
 
 %_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@

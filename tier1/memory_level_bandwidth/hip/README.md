@@ -2,26 +2,44 @@
 
 This benchmark measures how much read or write bandwidth a memory level
 sustains as the number of active CUs grows. The level is selected by the
-working-set size.
+working-set size. For reads with `cache_policy=bypass_l1`, the working set
+alone decides whether L2, MALL or HBM serves the data, at every CU count. The per-CU vector
+L1 (32 KiB) is measured only through the default policy, when a CU's share
+fits in it; single-CU L1 bandwidth is covered by
+[`sustained_memory`](../../sustained_memory/hip/README.md).
 
 ## Kernel
 
 Each workgroup has four waves (256 work-items). It declares the full 64 KiB of
-LDS, so at most one workgroup fits on a CU. The `workgroups` values 8, 32, 64,
-152 and 304 therefore set the number of active CUs. The even split across
-XCDs assumes the default round-robin workgroup dispatch of an unpartitioned
-(SPX) 8-XCD MI300X, under which 8 workgroups place one CU on each XCD. The
-kernel does not read its XCD ID, so this placement is not verified here. The
-per-XCD L2 share below depends on it.
+LDS, so at most one workgroup fits on a CU. The `workgroups` value therefore
+sets the number of active CUs. The even split across XCDs assumes the default
+round-robin workgroup dispatch of an unpartitioned (SPX) 8-XCD MI300X, under
+which 8 workgroups place one CU on each XCD. A single workgroup runs on one
+XCD, so only that XCD's 4 MiB L2 holds its data. The kernel does not read its
+XCD ID, so this placement is not verified here. The per-XCD L2 share below
+depends on it.
 
 The working set is divided into 1 KiB slabs, and the slabs are split across
 the `workgroups × 4` waves in contiguous ranges. The first
 `slabs mod waves` waves take one extra slab. Each `global_load_dwordx4` or
 `global_store_dwordx4` covers one slab (64 lanes × 16 B). The wave then
-advances one slab and wraps at the end of its own range. A wave issues
-`passes × its slab count` instructions, with `s_waitcnt vmcnt(0)` after every
-`burst` instructions and once more at the end. Accesses use the default
-(temporal) cache policy.
+advances one slab and wraps at the end of its own range. One sweep visits each
+slab of the range once. A wave issues `sweeps × its slab count` instructions,
+with `s_waitcnt vmcnt(0)` after every `burst` instructions and once more at the
+end.
+
+The `default` policy issues the payload accesses with no cache bits (temporal,
+wave scope), so loads may hit the CU's vector L1. The `bypass_l1` policy sets
+`sc1`, which on gfx942 makes the access device scope. The two operations
+respond differently:
+
+- Loads miss the vector L1 and are served from L2 or beyond.
+- Stores write through the vector L1 under either policy, so `sc1` does not
+  change L1 for them. It makes them write through L2 instead: every store
+  reaches the fabric, whatever the working set. `write` with `bypass_l1`
+  therefore measures write-through bandwidth to MALL/HBM, not L2.
+
+The checksum store always uses the default policy.
 
 Loads keep one destination register group per in-flight instruction. Each
 lane's checksum adds the last value loaded into each group, and is stored
@@ -33,13 +51,20 @@ after both buffers.
 
 | Parameter | Values | Meaning |
 |---|---|---|
-| `passes` (scaling) | 1, 2, 4 | Sweeps of each wave's range in one dispatch |
+| `passes` (scaling) | 1, 2, 4 | Passes in one dispatch; each pass is `k` sweeps |
 | `operation` | read, write | dwordx4 loads or stores |
-| `workgroups` | 8, 32, 64, 152, 304 | Active CUs |
-| `working_set_mib` | 24, 64, 128, 192, 384, 512 | Total bytes swept by all waves |
+| `cache_policy` | default, bypass_l1 | Payload accesses without cache bits, or with `sc1` |
+| `workgroups` | 1, 8, 32, 64, 96, 128, 160, 224, 304 | Active CUs |
+| `working_set_mib` | 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512 | Total bytes swept by all waves |
 | `burst` | 8, 32 | Instructions between `vmcnt(0)` waits |
 
-Every combination is valid; the sweep has 360 configurations.
+One pass is `k = ceil(128 MiB / W)` sweeps, so every pass moves at least
+128 MiB in total and `t(4) − t(2)` stays well above launch noise even at L2
+bandwidth. The kernel receives `sweeps = passes × k`. The output reports
+`sweeps_per_pass` (k), `sweeps` and `payload_bytes_moved` (`sweeps × W`).
+
+Every combination is valid: at 2 MiB and 304 workgroups each wave still owns
+at least one slab. The sweep has 3240 configurations.
 
 The suite's vector-add warmer runs before the timed dispatch. Its last pass
 evicts the last-level cache, so pass 1 starts cold. The timed bracket contains
@@ -52,42 +77,63 @@ includes a cold fill. A marginal logical bandwidth comes from the
 difference between 4 and 2 passes:
 
 ```
-BW = W × (4 − 2) / (t(4) − t(2))
+BW = k × W × (4 − 2) / (t(4) − t(2))
 ```
 
-where `W` is the working set in bytes and `t(n)` is the kernel time for
-`n` passes. The bytes are instruction payload, counted whether they hit or
-miss. The difference cancels costs common to both runs, such as the launch
+where `W` is the working set in bytes, `k` is the sweeps per pass and `t(n)`
+is the kernel time for `n` passes. The bytes are instruction payload,
+counted whether they hit or miss. The difference cancels costs common to both runs, such as the launch
 and the cold first pass, to the extent they really are equal. Two
-differences are not cancelled exactly. The `passes × slabs` instructions per
-wave rarely divide by `burst`, so the guarded tail after the last full tile
+differences are not cancelled exactly. The `sweeps × slabs` instructions per
+wave need not divide by `burst`, so the guarded tail after the last full tile
 can differ in length between 2 and 4 passes. And write-back of dirty lines
 after the last store is not verified to cost the same in both runs; any
 write-back that outlasts the kernel is outside the measured time.
 
-The working sets were chosen to land in these levels:
+The working sets span these capacities:
 
-| Working set | Intended level |
-|---|---|
-| 24 MiB | L2 (8 × 4 MiB; each XCD's workgroups own about 3 MiB) |
-| 64, 128, 192 MiB | MALL (256 MiB Infinity Cache) |
-| 384, 512 MiB | HBM |
+| Level | Capacity | Notes |
+|---|---|---|
+| Vector L1 | 32 KiB per CU | Reached only with `default`, when `W / workgroups` fits |
+| L2 | 4 MiB per XCD, 32 MiB in total | With 8 or more workgroups each XCD holds `W / 8`; one workgroup uses one XCD's 4 MiB |
+| MALL (Infinity Cache) | 256 MiB | Shared by all XCDs |
+| HBM | | Beyond 256 MiB |
 
-These levels are what the sizes were chosen for, not something this benchmark
-measures. In particular, 24 MiB fits in L2 only if each XCD's share stays below
-4 MiB, and the MALL point where data spills depends on address interleaving.
-Confirm the level that actually serves each configuration with hardware
-counters (for example L2 hit rate and MALL/HBM traffic from `rocprofv3
---pmc`) before reading a bandwidth as that level's.
+These levels are what the sizes were chosen to straddle, not something this
+benchmark measures. Where each knee falls depends on placement, replacement
+and address interleaving.
+
+## Counter check
+
+A `rocprofv3 --pmc` sweep on an MI300X VF (read, burst 32, 2 passes; 1, 8 and
+304 workgroups; 2–512 MiB; both policies; plus a write subset) showed:
+
+- The vector L1 forwards to L2 per 128-byte line (`TCP_TCC_READ_REQ` is half
+  the 64-byte `TCP_TOTAL_CACHE_ACCESSES` when nothing hits). With `default`,
+  304 workgroups and up to 8 MiB (at most 27 KiB per CU), about 1% of lines go
+  to L2. With `bypass_l1`, every line goes to L2 at every size.
+- L2 hit rate (`TCC_HIT / (TCC_HIT + TCC_MISS)`) for reads: one workgroup hits
+  at 4 MiB (98%) and not at 8 MiB (0%); 8 workgroups hit at 32 MiB (88%) and
+  not at 64 MiB (0%); 304 workgroups hit 72% at 32 MiB and under 1% at 64 MiB.
+- `write` with `bypass_l1` has an L2 hit rate of 0% and sends every store to
+  the fabric (`TCC_EA0_WRREQ`), even at 2 MiB. With `default`, writes at 2 MiB
+  hit L2 at 99.6%.
+- This VF exposes no MALL counter. `TCC_EA0_RDREQ_DRAM` equals
+  `TCC_EA0_RDREQ` in every configuration, so it does not separate MALL hits
+  from HBM reads. The MALL knee is visible only in timing.
+
+These results come from one VF and one ROCm version. Re-check the level that
+serves each configuration with hardware counters before reading a bandwidth
+as that level's.
 
 ## Running
 
 ```bash
 make PLATFORM=rocm
-BENCH_PARAM_operation=read BENCH_PARAM_workgroups=304 \
-BENCH_PARAM_working_set_mib=512 BENCH_PARAM_burst=32 BENCH_PARAM_passes=4 \
-  ./memory_level_bandwidth
+BENCH_PARAM_operation=read BENCH_PARAM_cache_policy=bypass_l1 \
+BENCH_PARAM_workgroups=304 BENCH_PARAM_working_set_mib=512 \
+BENCH_PARAM_burst=32 BENCH_PARAM_passes=4 ./memory_level_bandwidth
 ```
 
-`make check-isa` checks each code object's timed tile, guarded tail, drains
-and cache policy.
+`make check-isa` checks each of the eight code objects' timed tile, guarded
+tail, drains and exact cache bits.

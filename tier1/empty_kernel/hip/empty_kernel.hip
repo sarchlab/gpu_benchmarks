@@ -67,7 +67,8 @@ int main(int argc, char *argv[])
     else if (argc >= 3) block_size = atoi(argv[2]);
     if (block_size <= 0 || block_size > 1024) { fprintf(stderr, "Invalid block_size\n"); return EXIT_FAILURE; }
 
-    int launch_count = 1;
+    const char *sequence = getenv("BENCH_PARAM_launch_sequence");
+    int launch_count = sequence ? 3 : 1;
     if (const char *count = getenv("BENCH_PARAM_launch_count")) {
         char *end = nullptr;
         const long parsed = strtol(count, &end, 10);
@@ -86,7 +87,6 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    const char *sequence = getenv("BENCH_PARAM_launch_sequence");
     if (sequence && (launch_count != 3 ||
                      (strcmp(sequence, "AAA") && strcmp(sequence, "ABA") && strcmp(sequence, "BAA")))) {
         fprintf(stderr, "launch_sequence must be AAA, ABA, or BAA and requires launch_count=3\n");
@@ -128,12 +128,14 @@ int main(int argc, char *argv[])
                  num_blocks, block_size);
         total_gpu_ms = bench_run_once("empty_kernel", params, [&]() { launch(0); });
     } else {
-        snprintf(params, sizeof(params),
-                 "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
-                 num_blocks, block_size, launch_count, sync_mode);
         if (sequence) {
-            const auto used = strlen(params);
-            snprintf(params + used, sizeof(params) - used, ",\"launch_sequence\":\"%s\"", sequence);
+            snprintf(params, sizeof(params),
+                     "\"num_blocks\":%d,\"block_size\":%d,\"sync_mode\":\"%s\",\"launch_sequence\":\"%s\"",
+                     num_blocks, block_size, sync_mode, sequence);
+        } else {
+            snprintf(params, sizeof(params),
+                     "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
+                     num_blocks, block_size, launch_count, sync_mode);
         }
         bench_pass_warm();
         bench_timer_t timer;

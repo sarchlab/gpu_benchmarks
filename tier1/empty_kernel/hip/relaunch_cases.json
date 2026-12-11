@@ -271,11 +271,4 @@
   {"num_blocks": 262144, "block_size": 960, "launch_count": 3, "sync_mode": "end"},
   {"num_blocks": 262144, "block_size": 1024, "launch_count": 3, "sync_mode": "each"},
   {"num_blocks": 262144, "block_size": 1024, "launch_count": 3, "sync_mode": "end"}
-], "sequence_cases": [
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "each", "launch_sequence": "AAA"},
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "end", "launch_sequence": "AAA"},
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "each", "launch_sequence": "ABA"},
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "end", "launch_sequence": "ABA"},
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "each", "launch_sequence": "BAA"},
-  {"num_blocks": 1, "block_size": 64, "launch_count": 3, "sync_mode": "end", "launch_sequence": "BAA"}
 ]}

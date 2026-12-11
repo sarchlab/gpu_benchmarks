@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, stored_sample
+from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
 
 
 class TraceTest(unittest.TestCase):
@@ -53,13 +53,28 @@ class TraceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected sequence BAA, got ABA"):
             self.parse(rows, dict(case, launch_sequence="BAA"))
 
-    def test_sequence_campaign_includes_fresh_control_in_both_sync_modes(self):
-        cases = json.loads((BENCH / "relaunch_cases.json").read_text())["sequence_cases"]
+    def test_sequence_campaign_crosses_both_scopes_with_every_grid_and_mode(self):
+        relaunch = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+        cases = sequence_cases(relaunch, ("agent", "system"))
+        self.assertEqual(len(cases), 1632)
+        self.assertFalse(any("launch_count" in case for case in cases))
         self.assertCountEqual(
-            [(c["num_blocks"], c["block_size"], c["launch_count"], c["sync_mode"], c["launch_sequence"])
+            [(c["num_blocks"], c["block_size"], c["sync_mode"], c["launch_sequence"], c["fence_scope"])
              for c in cases],
-            itertools.product([1], [64], [3], ["each", "end"], ["AAA", "ABA", "BAA"]),
+            itertools.product(sorted({c["num_blocks"] for c in relaunch}),
+                              sorted({c["block_size"] for c in relaunch}),
+                              ["each", "end"], ["AAA", "ABA", "BAA"], ["agent", "system"]),
         )
+
+    def test_hip_scope_is_set_before_launch_and_verified_by_packet_header(self):
+        case = dict(num_blocks=1, block_size=64, sync_mode="end", launch_sequence="ABA")
+        for scope, setting, header in (("agent", "1", 0x0B02), ("system", "0", 0x1502)):
+            self.assertEqual(case_env(0, dict(case, fence_scope=scope))["AMD_OPT_FLUSH"], setting)
+            log = f"Dispatch Header = 0x1502\nBarrierValue Header = 0x1500\n" + (f"Dispatch Header = {header:#x}\n" * 3)
+            self.assertEqual(verify_headers(log, header), [header] * 3)
+            with self.assertRaisesRegex(ValueError, "unexpected HIP target"):
+                verify_headers(log, 0x1502 if scope == "agent" else 0x0B02)
+        self.assertNotIn("AMD_OPT_FLUSH", case_env(0, case))
 
     def test_reject_split_queue(self):
         with self.assertRaisesRegex(ValueError, "multiple trace files, GPUs or queues"):

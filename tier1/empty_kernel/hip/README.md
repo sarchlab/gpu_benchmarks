@@ -162,3 +162,19 @@ readbacks, clock settings before and after the experiment, and summary
 medians in ns. A signed interval gap is calculated from the next trace
 start and the previous trace end. Trace windows may overlap, especially
 when packets are queued back-to-back.
+
+### Comparing entry points across launches
+
+Set `BENCH_PARAM_launch_count=3` and `BENCH_PARAM_launch_sequence` to `AAA`, `ABA`, or
+`BAA`. A and B run the same empty instruction body at separate entry points.
+Use either `BENCH_PARAM_sync_mode=each` or `end`. This option uses ordinary HIP launches.
+The default launch and explicit direct-AQL fence paths use only `empty_kernel`.
+
+From the repository root, the sequence campaign measures one 64-thread workgroup
+for each order and synchronization mode. It includes a fresh AAA control in
+the same executable and captures all three dispatches by kernel name and ordinal.
+
+```bash
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_relaunch.py --launch-sequences --output empty-kernel-sequences
+```

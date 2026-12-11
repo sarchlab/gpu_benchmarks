@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "tier1/empty_kernel/hip"
 DIMS = [f"{kind}_Size_{axis}" for kind in ("Grid", "Workgroup") for axis in "XYZ"]
 CASE_FIELDS = ("num_blocks", "block_size", "launch_count", "sync_mode")
+SYMBOLS = {
+    "empty_kernel": "A",
+    "_Z12empty_kernelv": "A",
+    "empty_kernel_b": "B",
+}
 SAMPLE_FIELDS = (*CASE_FIELDS, "repetition", "launch", "dispatch_id", "agent_id",
                  "queue_id", "start_ns", "end_ns", "duration_ns", "gap_ns")
 SUMMARY_FIELDS = ("num_blocks", "block_size", "sync_mode", "launch",
@@ -31,7 +36,8 @@ LINEAGE_FIELDS = (*CASE_FIELDS, "repetition", "source", "measured_launch_count",
 
 
 def case_dir(case, repetition):
-    return "_".join(str(case[k]) for k in CASE_FIELDS) + f"-r{repetition}"
+    fields = (*CASE_FIELDS, "launch_sequence") if "launch_sequence" in case else CASE_FIELDS
+    return "_".join(str(case[k]) for k in fields) + f"-r{repetition}"
 
 
 def write_json(path, data):
@@ -51,7 +57,7 @@ def dispatches(paths, case, repetition):
         with path.open(newline="") as stream:
             for row in csv.DictReader(stream):
                 name = row["Kernel_Name"].partition("(")[0]
-                if name in ("empty_kernel", "_Z12empty_kernelv"):
+                if name in SYMBOLS:
                     targets.append((path, row))
                 if name == "bench_warmer_kernel":
                     warmers.append((path, row))
@@ -62,6 +68,10 @@ def dispatches(paths, case, repetition):
         raise ValueError("empty dispatches spanned multiple trace files, GPUs or queues")
     trace, agent, queue = identities.pop()
     targets.sort(key=lambda pair: int(pair[1]["Dispatch_Id"]))
+    sequence = case.get("launch_sequence", "A" * case["launch_count"])
+    observed = "".join(SYMBOLS[r["Kernel_Name"].partition("(")[0]] for _, r in targets)
+    if observed != sequence:
+        raise ValueError(f"expected sequence {sequence}, got {observed}")
     ids = [int(r["Dispatch_Id"]) for _, r in targets]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate empty dispatch IDs")
@@ -85,6 +95,8 @@ def dispatches(paths, case, repetition):
                             queue_id=queue, start_ns=start, end_ns=end,
                             duration_ns=end - start,
                             gap_ns=None if previous_end is None else start - previous_end))
+        if "launch_sequence" in case:
+            samples[-1]["kernel"] = {"A": "empty_kernel", "B": "empty_kernel_b"}[observed[launch - 1]]
         previous_end = end
     return samples
 
@@ -155,20 +167,27 @@ def stored_sample(directory, output, case, repetition):
     return [dict(row, launch_count=case["launch_count"]) for row in rows[:case["launch_count"]]], receipt
 
 
-def publish(output, rows, lineage, repetitions):
-    write_csv(output / "hardware-samples.csv", SAMPLE_FIELDS, rows)
-    write_csv(output / "lineage.csv", LINEAGE_FIELDS, lineage)
+def publish(output, rows, lineage, repetitions, sequence_campaign=False):
+    sample_fields, lineage_fields, summary_fields = SAMPLE_FIELDS, LINEAGE_FIELDS, SUMMARY_FIELDS
+    group_fields = ("num_blocks", "block_size", "sync_mode", "launch")
+    if sequence_campaign:
+        sample_fields = (*sample_fields, "launch_sequence", "kernel")
+        lineage_fields = (*lineage_fields, "launch_sequence")
+        summary_fields = (*summary_fields, "launch_sequence", "kernel")
+        group_fields = (*group_fields, "launch_sequence", "kernel")
+    write_csv(output / "hardware-samples.csv", sample_fields, rows)
+    write_csv(output / "lineage.csv", lineage_fields, lineage)
     groups = {}
     for row in rows:
-        key = (row["num_blocks"], row["block_size"], row["sync_mode"], row["launch"])
+        key = tuple(row[field] for field in group_fields)
         groups.setdefault(key, []).append(row)
     summary = [
-        dict(num_blocks=n, block_size=b, sync_mode=mode, launch=launch,
+        dict(zip(group_fields, key),
              median_ns=median(row["duration_ns"] for row in group),
-             median_gap_ns=median(row["gap_ns"] for row in group) if launch > 1 else None)
-        for (n, b, mode, launch), group in sorted(groups.items()) if len(group) == repetitions
+             median_gap_ns=median(row["gap_ns"] for row in group) if key[3] > 1 else None)
+        for key, group in sorted(groups.items()) if len(group) == repetitions
     ]
-    write_csv(output / "hardware.csv", SUMMARY_FIELDS, summary)
+    write_csv(output / "hardware.csv", summary_fields, summary)
 
 
 def main():
@@ -179,10 +198,15 @@ def main():
     parser.add_argument("--reps", type=int, default=7)
     parser.add_argument("--reuse-five", type=Path, action="append", default=[],
                         help="validated previous five-launch campaign to reuse by prefix")
+    parser.add_argument("--launch-sequences", action="store_true",
+                        help="collect the six 1x64 AAA, ABA and BAA comparison cases")
     args = parser.parse_args()
     if args.reps < 1:
         parser.error("--reps must be positive")
-    cases = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+    if args.launch_sequences and args.reuse_five:
+        parser.error("the launch-sequence comparison requires fresh measurements")
+    case_set = "sequence_cases" if args.launch_sequences else "cases"
+    cases = json.loads((BENCH / "relaunch_cases.json").read_text())[case_set]
     index, bdf, name = select_gpu(args.gpu)
     if "MI300X" not in name.upper():
         parser.error("the relaunch calibration is defined for MI300X")
@@ -216,7 +240,7 @@ def main():
                         destination.mkdir()
                         env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index),
                                "BENCH_PARAM_vector_add_warmup": "true",
-                               **{f"BENCH_PARAM_{k}": str(case[k]) for k in CASE_FIELDS}}
+                               **{f"BENCH_PARAM_{k}": str(v) for k, v in case.items()}}
                         sample()
                         with (destination / "command.log").open("w") as log:
                             subprocess.run(
@@ -248,7 +272,7 @@ def main():
                     write_json(output / "progress.json", progress)
                     print(progress, flush=True)
                     if (reused + fresh) % 100 == 0 or reused + fresh == args.reps*len(cases):
-                        publish(output, rows, lineage, args.reps)
+                        publish(output, rows, lineage, args.reps, args.launch_sequences)
         return rows, lineage
 
     def interrupt(_signum, _frame):

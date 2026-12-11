@@ -100,11 +100,12 @@ where `W` is the working set in bytes, `k` is the sweeps per pass and `t(n)`
 is the kernel time for `n` passes. The bytes are instruction payload, counted
 whether they hit or miss. The difference cancels costs common to both runs,
 such as the launch and any initial transient (a cold first pass), only to the
-extent that those costs are equal in the 2-pass and 4-pass runs. Two differences are not cancelled exactly. The `sweeps × slabs`
-instructions per wave need not divide by `burst`, so the guarded tail after
-the last full tile can differ in length between 2 and 4 passes. And write-back
-of dirty lines after the last store is not verified to cost the same in both
-runs; any write-back that outlasts the kernel is outside the measured time.
+extent that those costs are equal in the 2-pass and 4-pass runs. Two
+differences are not cancelled exactly. The `sweeps × slabs` instructions per
+wave need not divide by `burst`, so the guarded tail after the last full tile
+can differ in length between 2 and 4 passes. And write-back of dirty lines
+after the last store is not verified to cost the same in both runs; any
+write-back that outlasts the kernel is outside the measured time.
 
 The working sets span these capacities:
 

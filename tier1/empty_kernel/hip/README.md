@@ -162,3 +162,24 @@ readbacks, clock settings before and after the experiment, and summary
 medians in ns. A signed interval gap is calculated from the next trace
 start and the previous trace end. Trace windows may overlap, especially
 when packets are queued back-to-back.
+
+## Comparing entry points across launches
+
+Set `BENCH_PARAM_launch_sequence` to `AAA`, `ABA`, or `BAA` for three HIP launches.
+A and B run the same empty instruction body at separate entry points.
+Use either `BENCH_PARAM_sync_mode=each` or `end`. The sequence collector
+sets `AMD_OPT_FLUSH=1` for agent scope and `AMD_OPT_FLUSH=0` for system scope
+before starting each process, controlling both dispatch fence fields.
+
+From the repository root, the sequence campaign runs all 272 launch geometries
+and synchronization combinations in `relaunch_cases.json` for each of the three
+orders and both HIP fence scopes. It includes a fresh AAA control in the same
+executable and captures all three dispatches by kernel name and ordinal.
+The collector verifies the two scope settings in separate runtime-log
+diagnostics before timing. Use `--fence-scope agent` or `--fence-scope system`
+to collect one scope in its own output directory.
+
+```bash
+make -C tier1/empty_kernel/hip PLATFORM=rocm
+python3 scripts/collect_empty_kernel_relaunch.py --launch-sequences --output empty-kernel-sequences
+```

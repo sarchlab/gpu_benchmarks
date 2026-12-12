@@ -23,6 +23,7 @@
  *   BENCH_PARAM_block_size
  *   BENCH_PARAM_launch_count (1–5, default 1)
  *   BENCH_PARAM_sync_mode (each or end, default each)
+ *   BENCH_PARAM_launch_sequence (AAA, ABA, or BAA for three HIP launches)
  *   BENCH_PARAM_release_fence (none, agent, or system for direct AQL on MI300X)
  * The ordinary single-launch run emits one timing record and a summary.
  * In relaunch runs, use ROCm kernel trace to time individual dispatches.
@@ -46,6 +47,7 @@ static const int DEFAULT_BLOCK_SIZE = 256;
 static const int MAX_LAUNCH_COUNT = 5;
 
 __global__ void empty_kernel() {}
+extern "C" __global__ void empty_kernel_b() {}
 
 int main(int argc, char *argv[])
 {
@@ -65,7 +67,8 @@ int main(int argc, char *argv[])
     else if (argc >= 3) block_size = atoi(argv[2]);
     if (block_size <= 0 || block_size > 1024) { fprintf(stderr, "Invalid block_size\n"); return EXIT_FAILURE; }
 
-    int launch_count = 1;
+    const char *sequence = getenv("BENCH_PARAM_launch_sequence");
+    int launch_count = sequence ? 3 : 1;
     if (const char *count = getenv("BENCH_PARAM_launch_count")) {
         char *end = nullptr;
         const long parsed = strtol(count, &end, 10);
@@ -84,7 +87,16 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
+    if (sequence && (launch_count != 3 ||
+                     (strcmp(sequence, "AAA") && strcmp(sequence, "ABA") && strcmp(sequence, "BAA")))) {
+        fprintf(stderr, "launch_sequence must be AAA, ABA, or BAA and requires launch_count=3\n");
+        return EXIT_FAILURE;
+    }
     if (const char *release = getenv("BENCH_PARAM_release_fence")) {
+        if (sequence) {
+            fprintf(stderr, "launch_sequence requires the HIP launch path\n");
+            return EXIT_FAILURE;
+        }
 #if defined(__HIP_PLATFORM_AMD__)
         return run_empty_kernel_aql(argv[0], num_blocks, block_size, launch_count,
                                     sync_each, release);
@@ -103,26 +115,35 @@ int main(int argc, char *argv[])
     fprintf(stderr, "Device : %s (id=%d, %d CUs)\n", prop.name, device_id, prop.multiProcessorCount);
     fprintf(stderr, "Grid   : %d blocks x %d threads\n", num_blocks, block_size);
 
-    auto launch = [&]() {
-        empty_kernel<<<dim3(num_blocks), dim3(block_size)>>>();
+    auto launch = [&](int i) {
+        if (sequence && sequence[i] == 'B')
+            empty_kernel_b<<<dim3(num_blocks), dim3(block_size)>>>();
+        else
+            empty_kernel<<<dim3(num_blocks), dim3(block_size)>>>();
     };
-    char params[160];
+    char params[192];
     double total_gpu_ms = 0;
     if (launch_count == 1 && sync_each) {
         snprintf(params, sizeof(params), "\"num_blocks\":%d,\"block_size\":%d",
                  num_blocks, block_size);
-        total_gpu_ms = bench_run_once("empty_kernel", params, launch);
+        total_gpu_ms = bench_run_once("empty_kernel", params, [&]() { launch(0); });
     } else {
-        snprintf(params, sizeof(params),
-                 "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
-                 num_blocks, block_size, launch_count, sync_mode);
+        if (sequence) {
+            snprintf(params, sizeof(params),
+                     "\"num_blocks\":%d,\"block_size\":%d,\"sync_mode\":\"%s\",\"launch_sequence\":\"%s\"",
+                     num_blocks, block_size, sync_mode, sequence);
+        } else {
+            snprintf(params, sizeof(params),
+                     "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
+                     num_blocks, block_size, launch_count, sync_mode);
+        }
         bench_pass_warm();
         bench_timer_t timer;
         bench_timer_create(&timer);
         if (sync_each) {
             bench_lap_t laps[MAX_LAUNCH_COUNT];
             for (int i = 0; i < launch_count; i++)
-                laps[i] = bench_time_op(&timer, launch);
+                laps[i] = bench_time_op(&timer, [&]() { launch(i); });
             for (int i = 0; i < launch_count; i++) {
                 bench_emit_iter("empty_kernel", i, &laps[i], params);
                 total_gpu_ms += laps[i].gpu_ms;
@@ -130,7 +151,7 @@ int main(int argc, char *argv[])
         } else {
             const bench_lap_t lap = bench_time_op(&timer, [&]() {
                 for (int i = 0; i < launch_count; i++) {
-                    launch();
+                    launch(i);
                     HIP_CHECK(hipGetLastError());
                 }
             });

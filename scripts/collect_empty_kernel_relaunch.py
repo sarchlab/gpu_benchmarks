@@ -6,12 +6,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import time
 from statistics import median
 import subprocess
 import sys
+import tempfile
 
 from collect_rocm import campaign_clock_log, limits, run_clamped, select_gpu
 
@@ -20,6 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "tier1/empty_kernel/hip"
 DIMS = [f"{kind}_Size_{axis}" for kind in ("Grid", "Workgroup") for axis in "XYZ"]
 CASE_FIELDS = ("num_blocks", "block_size", "launch_count", "sync_mode")
+SEQUENCE_FIELDS = ("num_blocks", "block_size", "sync_mode", "launch_sequence", "fence_scope")
+SCOPE_SETTINGS = {"agent": "1", "system": "0"}
+SCOPE_HEADERS = {"agent": 0x0B02, "system": 0x1502}
+SYMBOLS = {
+    "empty_kernel": "A",
+    "_Z12empty_kernelv": "A",
+    "empty_kernel_b": "B",
+}
 SAMPLE_FIELDS = (*CASE_FIELDS, "repetition", "launch", "dispatch_id", "agent_id",
                  "queue_id", "start_ns", "end_ns", "duration_ns", "gap_ns")
 SUMMARY_FIELDS = ("num_blocks", "block_size", "sync_mode", "launch",
@@ -30,8 +40,21 @@ LINEAGE_FIELDS = (*CASE_FIELDS, "repetition", "source", "measured_launch_count",
                   "trace_file", "trace_sha256")
 
 
+def sequence_cases(cases, scopes):
+    return [dict(num_blocks=case["num_blocks"], block_size=case["block_size"], sync_mode=case["sync_mode"],
+                 launch_sequence=sequence, fence_scope=scope)
+            for scope in scopes for sequence in ("ABA", "BAA", "AAA") for case in cases]
+
+
+def launch_count(case):
+    if "launch_sequence" in case:
+        return len(case["launch_sequence"])
+    return case["launch_count"]
+
+
 def case_dir(case, repetition):
-    return "_".join(str(case[k]) for k in CASE_FIELDS) + f"-r{repetition}"
+    fields = SEQUENCE_FIELDS if "launch_sequence" in case else CASE_FIELDS
+    return "_".join(str(case[k]) for k in fields) + f"-r{repetition}"
 
 
 def write_json(path, data):
@@ -51,17 +74,22 @@ def dispatches(paths, case, repetition):
         with path.open(newline="") as stream:
             for row in csv.DictReader(stream):
                 name = row["Kernel_Name"].partition("(")[0]
-                if name in ("empty_kernel", "_Z12empty_kernelv"):
+                if name in SYMBOLS:
                     targets.append((path, row))
                 if name == "bench_warmer_kernel":
                     warmers.append((path, row))
-    if len(targets) != case["launch_count"]:
-        raise ValueError(f"expected {case['launch_count']} empty dispatches, got {len(targets)}")
+    count = launch_count(case)
+    if len(targets) != count:
+        raise ValueError(f"expected {count} empty dispatches, got {len(targets)}")
     identities = {(path, r["Agent_Id"], r["Queue_Id"]) for path, r in targets}
     if len(identities) != 1:
         raise ValueError("empty dispatches spanned multiple trace files, GPUs or queues")
     trace, agent, queue = identities.pop()
     targets.sort(key=lambda pair: int(pair[1]["Dispatch_Id"]))
+    sequence = case.get("launch_sequence", "A" * count)
+    observed = "".join(SYMBOLS[r["Kernel_Name"].partition("(")[0]] for _, r in targets)
+    if observed != sequence:
+        raise ValueError(f"expected sequence {sequence}, got {observed}")
     ids = [int(r["Dispatch_Id"]) for _, r in targets]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate empty dispatch IDs")
@@ -85,6 +113,8 @@ def dispatches(paths, case, repetition):
                             queue_id=queue, start_ns=start, end_ns=end,
                             duration_ns=end - start,
                             gap_ns=None if previous_end is None else start - previous_end))
+        if "launch_sequence" in case:
+            samples[-1]["kernel"] = {"A": "empty_kernel", "B": "empty_kernel_b"}[observed[launch - 1]]
         previous_end = end
     return samples
 
@@ -146,29 +176,99 @@ def find_donor(donors, case, repetition):
 def stored_sample(directory, output, case, repetition):
     """Validate a finalized sample before using it during resume."""
     receipt = json.loads((directory / "receipt.json").read_text())
-    measured = dict(case, launch_count=receipt["measured_launch_count"])
+    measured = case if "launch_sequence" in case else dict(case, launch_count=receipt["measured_launch_count"])
+    if "launch_sequence" in case and receipt["measured_launch_count"] != launch_count(case):
+        raise ValueError(f"{directory}: stored sequence has a different launch count")
     paths = sorted(directory.glob("*kernel_trace.csv"))
     if (len(paths) != 1 or checksum(paths[0]) != receipt["trace_sha256"] or
             paths[0].relative_to(output).as_posix() != receipt["trace_file"]):
         raise ValueError(f"{directory}: stored trace differs from its receipt")
     rows = dispatches(paths, measured, repetition)
+    if "launch_sequence" in case:
+        return rows, receipt
     return [dict(row, launch_count=case["launch_count"]) for row in rows[:case["launch_count"]]], receipt
 
 
-def publish(output, rows, lineage, repetitions):
-    write_csv(output / "hardware-samples.csv", SAMPLE_FIELDS, rows)
-    write_csv(output / "lineage.csv", LINEAGE_FIELDS, lineage)
+def publish(output, rows, lineage, repetitions, sequence_campaign=False):
+    sample_fields, lineage_fields, summary_fields = SAMPLE_FIELDS, LINEAGE_FIELDS, SUMMARY_FIELDS
+    group_fields = ("num_blocks", "block_size", "sync_mode", "launch")
+    if sequence_campaign:
+        sample_fields = tuple(field for field in sample_fields if field != "launch_count")
+        sample_fields += ("launch_sequence", "fence_scope", "kernel")
+        lineage_fields = tuple(field for field in lineage_fields if field != "launch_count")
+        lineage_fields += ("launch_sequence", "fence_scope")
+        summary_fields += ("launch_sequence", "fence_scope", "kernel")
+        group_fields += ("launch_sequence", "fence_scope", "kernel")
+    write_csv(output / "hardware-samples.csv", sample_fields, rows)
+    write_csv(output / "lineage.csv", lineage_fields, lineage)
     groups = {}
     for row in rows:
-        key = (row["num_blocks"], row["block_size"], row["sync_mode"], row["launch"])
+        key = tuple(row[field] for field in group_fields)
         groups.setdefault(key, []).append(row)
     summary = [
-        dict(num_blocks=n, block_size=b, sync_mode=mode, launch=launch,
+        dict(zip(group_fields, key),
              median_ns=median(row["duration_ns"] for row in group),
-             median_gap_ns=median(row["gap_ns"] for row in group) if launch > 1 else None)
-        for (n, b, mode, launch), group in sorted(groups.items()) if len(group) == repetitions
+             median_gap_ns=median(row["gap_ns"] for row in group) if key[3] > 1 else None)
+        for key, group in sorted(groups.items()) if len(group) == repetitions
     ]
-    write_csv(output / "hardware.csv", SUMMARY_FIELDS, summary)
+    write_csv(output / "hardware.csv", summary_fields, summary)
+
+
+def case_env(index, case):
+    env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index), "BENCH_PARAM_vector_add_warmup": "true",
+           **{f"BENCH_PARAM_{k}": str(v) for k, v in case.items() if k != "fence_scope"}}
+    if "launch_sequence" in case:
+        # Also runs the earlier A/B executable, which requires this fixed value.
+        env["BENCH_PARAM_launch_count"] = str(launch_count(case))
+        env.pop("BENCH_PARAM_release_fence", None)
+        env.pop("AMD_LOG_LEVEL", None)
+        scope = case.get("fence_scope")
+        if scope is None:
+            env.pop("AMD_OPT_FLUSH", None)
+        else:
+            env["AMD_OPT_FLUSH"] = SCOPE_SETTINGS[scope]
+    return env
+
+
+def verify_headers(text, expected):
+    # Initialization and the warmer can issue their own dispatches.
+    headers = [int(h, 16) for h in re.findall(r"Dispatch Header = 0x([0-9a-fA-F]+)", text)]
+    tail = headers[-3:]
+    if tail != [expected] * 3:
+        raise ValueError(f"unexpected HIP target dispatch headers {tail}; expected {expected:#06x}")
+    return tail
+
+
+def verify_scopes(binary, index, output, scopes, sample):
+    """Run separate runtime-log diagnostics outside the timing collection."""
+    evidence = output / "fence-packet-check"
+    evidence.mkdir(exist_ok=True)
+    verified = []
+    for scope in (*scopes, None):
+        for mode in ("each", "end"):
+            for sequence in ("AAA", "ABA", "BAA"):
+                case = dict(num_blocks=1, block_size=64, sync_mode=mode, launch_sequence=sequence)
+                if scope:
+                    case["fence_scope"] = scope
+                env = {**case_env(index, case), "AMD_LOG_LEVEL": "5", "AMD_LOG_ASYNC": "0"}
+                env.pop("AMD_LOG_LEVEL_FILE", None)
+                label = f"{scope or 'default'}-{mode}-{sequence}"
+                log = evidence / f"{label}.log"
+                diagnostic_trace = Path(tempfile.mkdtemp(prefix=f"{label}-", dir=evidence))
+                sample()
+                with log.open("w") as stream:
+                    subprocess.run(
+                        ["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                         "--output-directory", str(diagnostic_trace), "--output-file", "trace",
+                         "--", str(binary)], env=env, check=True, timeout=120,
+                        stdout=stream, stderr=subprocess.STDOUT)
+                scope_case = dict(case, fence_scope=scope or "agent")
+                dispatches(sorted(diagnostic_trace.glob("*kernel_trace.csv")), scope_case, 1)
+                sample()
+                headers = verify_headers(log.read_text(), SCOPE_HEADERS[scope or "agent"])
+                verified.append(dict(scope=scope or "default", sync_mode=mode, launch_sequence=sequence,
+                                     headers=headers, log=log.name, sha256=checksum(log)))
+    write_json(evidence / "verified.json", dict(binary_sha256=checksum(binary), checks=verified))
 
 
 def main():
@@ -179,10 +279,23 @@ def main():
     parser.add_argument("--reps", type=int, default=7)
     parser.add_argument("--reuse-five", type=Path, action="append", default=[],
                         help="validated previous five-launch campaign to reuse by prefix")
+    parser.add_argument("--launch-sequences", action="store_true",
+                        help="collect AAA, ABA and BAA across the full relaunch grid")
+    parser.add_argument("--fence-scope", choices=("agent", "system", "both"), default="both",
+                        help="HIP acquire/release scope for the launch-sequence sweep")
+    parser.add_argument("--scope-check-only", action="store_true",
+                        help="verify HIP packet scopes without recording timed dispatches")
     args = parser.parse_args()
     if args.reps < 1:
         parser.error("--reps must be positive")
+    if args.scope_check_only and not args.launch_sequences:
+        parser.error("--scope-check-only requires --launch-sequences")
+    if args.launch_sequences and args.reuse_five:
+        parser.error("the launch-sequence comparison requires fresh measurements")
     cases = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+    scopes = tuple(SCOPE_SETTINGS) if args.fence_scope == "both" else (args.fence_scope,)
+    if args.launch_sequences:
+        cases = sequence_cases(cases, scopes)
     index, bdf, name = select_gpu(args.gpu)
     if "MI300X" not in name.upper():
         parser.error("the relaunch calibration is defined for MI300X")
@@ -197,6 +310,10 @@ def main():
     }
 
     def collect(sample):
+        if args.launch_sequences:
+            verify_scopes(binary, index, output, tuple(SCOPE_SETTINGS), sample)
+        if args.scope_check_only:
+            return
         rows, lineage = [], []
         reused = fresh = 0
         for repetition in range(1, args.reps + 1):
@@ -214,9 +331,7 @@ def main():
                         source, count = "reused_five", 5
                     else:
                         destination.mkdir()
-                        env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index),
-                               "BENCH_PARAM_vector_add_warmup": "true",
-                               **{f"BENCH_PARAM_{k}": str(case[k]) for k in CASE_FIELDS}}
+                        env = case_env(index, case)
                         sample()
                         with (destination / "command.log").open("w") as log:
                             subprocess.run(
@@ -225,11 +340,11 @@ def main():
                                  "--", str(binary)], env=env, check=True, timeout=120,
                                 stdout=log, stderr=subprocess.STDOUT)
                         sample()
-                        source, count = "native_three", case["launch_count"]
+                        source, count = "native_three", launch_count(case)
                     paths = sorted(destination.glob("*kernel_trace.csv"))
                     if len(paths) != 1:
                         raise ValueError(f"{destination}: expected one kernel trace")
-                    dispatches(paths, dict(case, launch_count=count), repetition)
+                    dispatches(paths, case if "launch_sequence" in case else dict(case, launch_count=count), repetition)
                     receipt = dict(source=source, measured_launch_count=count,
                                    trace_file=paths[0].relative_to(output).as_posix(),
                                    trace_sha256=checksum(paths[0]))
@@ -248,7 +363,7 @@ def main():
                     write_json(output / "progress.json", progress)
                     print(progress, flush=True)
                     if (reused + fresh) % 100 == 0 or reused + fresh == args.reps*len(cases):
-                        publish(output, rows, lineage, args.reps)
+                        publish(output, rows, lineage, args.reps, args.launch_sequences)
         return rows, lineage
 
     def interrupt(_signum, _frame):

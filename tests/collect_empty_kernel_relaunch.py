@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, stored_sample
+from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
 
 
 class TraceTest(unittest.TestCase):
@@ -20,14 +20,14 @@ class TraceTest(unittest.TestCase):
                     Queue_Id=queue, Start_Timestamp=start, End_Timestamp=end,
                     **dict(zip(DIMS, [512, 1, 1, 256, 1, 1])))
 
-    def parse(self, rows):
+    def parse(self, rows, case=None):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "kernel_trace.csv"
             with path.open("w", newline="") as stream:
                 writer = csv.DictWriter(stream, rows[0])
                 writer.writeheader()
                 writer.writerows(rows)
-            return dispatches([path], self.case, 1)
+            return dispatches([path], self.case if case is None else case, 1)
 
     def test_dispatch_id_order_and_negative_gap(self):
         samples = self.parse([
@@ -38,6 +38,43 @@ class TraceTest(unittest.TestCase):
         self.assertEqual([s["dispatch_id"] for s in samples], [2, 3])
         self.assertEqual([s["duration_ns"] for s in samples], [4, 4])
         self.assertEqual([s["gap_ns"] for s in samples], [None, -1])
+
+    def test_mixed_sequence_requires_kernel_names_in_dispatch_order(self):
+        case = dict(self.case, launch_count=3, launch_sequence="ABA")
+        rows = [
+            self.row("bench_warmer_kernel()", 1, 5, 19),
+            self.row("empty_kernel_b", 3, 25, 29),
+            self.row("_Z12empty_kernelv", 2, 20, 24),
+            self.row("empty_kernel()", 4, 30, 34),
+        ]
+        samples = self.parse(rows, case)
+        self.assertEqual([s["kernel"] for s in samples],
+                         ["empty_kernel", "empty_kernel_b", "empty_kernel"])
+        with self.assertRaisesRegex(ValueError, "expected sequence BAA, got ABA"):
+            self.parse(rows, dict(case, launch_sequence="BAA"))
+
+    def test_sequence_campaign_crosses_both_scopes_with_every_grid_and_mode(self):
+        relaunch = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+        cases = sequence_cases(relaunch, ("agent", "system"))
+        self.assertEqual(len(cases), 1632)
+        self.assertFalse(any("launch_count" in case for case in cases))
+        self.assertCountEqual(
+            [(c["num_blocks"], c["block_size"], c["sync_mode"], c["launch_sequence"], c["fence_scope"])
+             for c in cases],
+            itertools.product(sorted({c["num_blocks"] for c in relaunch}),
+                              sorted({c["block_size"] for c in relaunch}),
+                              ["each", "end"], ["AAA", "ABA", "BAA"], ["agent", "system"]),
+        )
+
+    def test_hip_scope_is_set_before_launch_and_verified_by_packet_header(self):
+        case = dict(num_blocks=1, block_size=64, sync_mode="end", launch_sequence="ABA")
+        for scope, setting, header in (("agent", "1", 0x0B02), ("system", "0", 0x1502)):
+            self.assertEqual(case_env(0, dict(case, fence_scope=scope))["AMD_OPT_FLUSH"], setting)
+            log = f"Dispatch Header = 0x1502\nBarrierValue Header = 0x1500\n" + (f"Dispatch Header = {header:#x}\n" * 3)
+            self.assertEqual(verify_headers(log, header), [header] * 3)
+            with self.assertRaisesRegex(ValueError, "unexpected HIP target"):
+                verify_headers(log, 0x1502 if scope == "agent" else 0x0B02)
+        self.assertNotIn("AMD_OPT_FLUSH", case_env(0, case))
 
     def test_reject_split_queue(self):
         with self.assertRaisesRegex(ValueError, "multiple trace files, GPUs or queues"):

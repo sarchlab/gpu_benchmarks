@@ -5,6 +5,11 @@ on:
       - 'tier1/pointer_chasing_vector/hip/**'
       - 'tier1/sequential_memory_scan/hip/**'
       - 'tests/sequential_scan_isa.py'
+      - 'tier1/instruction_pointer_chase/hip/**'
+      - 'tests/instruction_pointer_chase_isa.py'
+      - 'tier1/instruction_startup/hip/**'
+      - 'tier1/instruction_page_chase/hip/**'
+      - 'tests/instruction_startup_controls_isa.py'
       - 'tier1/pointer_chasing_scalar/hip/**'
       - 'common_hip/**'
       - 'tests/pointer_chasing_vector_isa.py'
@@ -30,6 +35,12 @@ jobs:
           make -C tier1/pointer_chasing_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../pointer_chasing_scalar/hip/pointer_chasing_scalar
       - name: Build and inspect single-lane sequential scan
         run: make -C tier1/sequential_memory_scan/hip PLATFORM=rocm all check-isa
+      - name: Build and inspect the gfx942 instruction chase
+        run: make -C tier1/instruction_pointer_chase/hip PLATFORM=rocm all check-isa
+      - name: Build and inspect the instruction startup controls
+        run: |
+          make -C tier1/instruction_startup/hip PLATFORM=rocm all check-isa
+          make -C tier1/instruction_page_chase/hip PLATFORM=rocm all check-isa
       - name: Reject a zero-trip timed loop before device setup
         run: |
           if BENCH_PARAM_num_accesses=0 tier1/pointer_chasing_vector/hip/pointer_chasing_vector 4096 > /tmp/vector-zero.log 2>&1; then

@@ -1,0 +1,37 @@
+{
+  "benchmark": "l2_index_probe",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Probe candidate L2 set mappings with a one-lane ring of dependent non-temporal reads.",
+  "scaling_param": {
+    "name": "base_count",
+    "description": "Number of sparse bases in the ring.",
+    "type": "int",
+    "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+  },
+  "non_scaling_params": [
+    {
+      "name": "pattern",
+      "type": "enum",
+      "description": "Candidate collision pattern or distributed control.",
+      "default": "modulo",
+      "values": ["modulo", "xor", "spread"]
+    },
+    {
+      "name": "layout",
+      "type": "enum",
+      "description": "One line or a full 4 KiB tile per base with optional 128 KiB shift.",
+      "default": "single",
+      "values": ["single", "tile", "tile_shifted"]
+    },
+    {
+      "name": "vector_add_warmup",
+      "type": "enum",
+      "description": "Run the clock warmer before copying the ring to the device.",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["l2_index_probe"],
+  "platforms": ["rocm"]
+}

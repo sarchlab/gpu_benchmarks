@@ -5,6 +5,8 @@ on:
       - 'tier1/pointer_chasing_vector/hip/**'
       - 'tier1/sequential_memory_scan/hip/**'
       - 'tests/sequential_scan_isa.py'
+      - 'tier1/l2_index_probe/hip/**'
+      - 'tests/l2_index_probe_isa.py'
       - 'tier1/instruction_pointer_chase/hip/**'
       - 'tests/instruction_pointer_chase_isa.py'
       - 'tier1/instruction_startup/hip/**'
@@ -33,6 +35,8 @@ jobs:
         run: |
           make -C tier1/pointer_chasing_scalar/hip PLATFORM=rocm CC=/opt/rocm/bin/hipcc CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
           make -C tier1/pointer_chasing_vector/hip PLATFORM=rocm check-isa LEGACY_BINARY=../../pointer_chasing_scalar/hip/pointer_chasing_scalar
+      - name: Build and inspect the L2 index probe
+        run: make -C tier1/l2_index_probe/hip PLATFORM=rocm all check-isa
       - name: Build and inspect single-lane sequential scan
         run: make -C tier1/sequential_memory_scan/hip PLATFORM=rocm all check-isa
       - name: Build and inspect the gfx942 instruction chase

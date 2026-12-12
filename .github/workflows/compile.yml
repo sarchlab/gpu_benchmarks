@@ -81,6 +81,8 @@ jobs:
         run: |
           python3 tests/export_dispatch_reference.py
           python3 tests/collect_rocm.py
+          python3 tests/collect_empty_kernel_relaunch.py
+          python3 tests/collect_empty_kernel_fence.py
 
       - name: Check loop-head layout sweep
         run: python3 tests/loop_wait_layout_plan.py

@@ -10,11 +10,14 @@ on:
       - 'tests/xcd_line_handoff_isa.py'
       - 'tier1/wide_memory/hip/**'
       - 'tier1/sustained_memory/hip/**'
+      - 'tier1/memory_level_bandwidth/hip/**'
+      - 'tests/memory_level_bandwidth_isa.py'
       - 'tests/vector_bandwidth_*.py'
       - 'tests/global_memory_concurrency_*'
       - 'tier1/natural_workgroup_placement/hip/**'
       - 'tier1/cu_*/hip/**'
       - 'tier1/loop_wait/hip/**'
+      - 'tier1/empty_kernel/hip/**'
       - 'scripts/loop_wait_layout_plan.py'
       - 'tests/loop_wait_layout_*.py'
       - 'scripts/cu_issue_plan.py'
@@ -37,6 +40,8 @@ jobs:
         run: |
           /opt/rocm/bin/hipcc --version
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Build the empty-dispatch host and AQL code object
+        run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
       - name: Build the vector bandwidth hosts and verify each timed instruction stream
@@ -44,6 +49,16 @@ jobs:
           make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
           make -C tier1/sustained_memory/hip PLATFORM=rocm all check-isa
           python3 tests/vector_bandwidth_trace.py
+      - name: Build the memory-level bandwidth host, verify its code objects and reject unsupported sweeps
+        run: |
+          make -C tier1/memory_level_bandwidth/hip PLATFORM=rocm all check-isa
+          cd tier1/memory_level_bandwidth/hip
+          for setting in operation=copy cache_policy=nt workgroups=16 working_set_mib=1000 burst=16 passes=3; do
+            if env "BENCH_PARAM_$setting" ./memory_level_bandwidth >/tmp/mlb-reject.json 2>/dev/null; then
+              exit 1
+            fi
+            python3 -c 'import json, sys; assert json.load(open("/tmp/mlb-reject.json")) == {"type": "error", "severity": "fatal", "message": "Unsupported value for BENCH_PARAM_" + sys.argv[1]}' "${setting%%=*}"
+          done
       - name: Reject unsupported parameters before device setup
         run: |
           cd tier1/strided_write/hip

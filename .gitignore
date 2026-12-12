@@ -132,6 +132,8 @@ scripts/logs_report/
 # gfx942 bandwidth benchmark build products
 /tier1/wide_memory/hip/wide_memory
 /tier1/sustained_memory/hip/sustained_memory
+/tier1/memory_level_bandwidth/hip/memory_level_bandwidth
+/tier1/memory_level_bandwidth/hip/*.hsaco
 /tier1/*_memory/hip/*.bin
 /tier1/*_memory/hip/*.hsaco
 

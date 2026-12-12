@@ -1,0 +1,87 @@
+{
+  "benchmark": "instruction_page_chase",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Spread the same 64 dependent-branch nodes over different numbers of nominal code regions on gfx942.",
+  "scaling_param": {
+    "name": "code_regions",
+    "description": "Number of distinct nominal 4 KiB instruction regions occupied by 64 fixed branch nodes, excluding the entry and exit.",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48,
+      64
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "passes",
+      "description": "Number of complete traversals.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8
+      ]
+    },
+    {
+      "name": "region_spacing_bytes",
+      "description": "Virtual spacing between occupied regions. This does not specify the mapped executable page size.",
+      "type": "int",
+      "default": 4096,
+      "values": [
+        4096,
+        65536
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Apply vector-add clock warmup before any conditioning or measured dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "instruction_page_chase_1_4096",
+    "instruction_page_chase_2_4096",
+    "instruction_page_chase_3_4096",
+    "instruction_page_chase_4_4096",
+    "instruction_page_chase_6_4096",
+    "instruction_page_chase_8_4096",
+    "instruction_page_chase_12_4096",
+    "instruction_page_chase_16_4096",
+    "instruction_page_chase_24_4096",
+    "instruction_page_chase_32_4096",
+    "instruction_page_chase_48_4096",
+    "instruction_page_chase_64_4096",
+    "instruction_page_chase_1_65536",
+    "instruction_page_chase_2_65536",
+    "instruction_page_chase_3_65536",
+    "instruction_page_chase_4_65536",
+    "instruction_page_chase_6_65536",
+    "instruction_page_chase_8_65536",
+    "instruction_page_chase_12_65536",
+    "instruction_page_chase_16_65536",
+    "instruction_page_chase_24_65536",
+    "instruction_page_chase_32_65536",
+    "instruction_page_chase_48_65536",
+    "instruction_page_chase_64_65536"
+  ],
+  "platforms": [
+    "rocm"
+  ]
+}

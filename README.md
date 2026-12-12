@@ -236,6 +236,7 @@ gpu_benchmarks/
 │   ├── natural_workgroup_placement/ # unmasked gfx942 leader-wave placement by grid shape
 │   ├── cu_grid/                    # fixed-work control and empty grid scaling
 │   ├── cu_vmem/                    # grouped VMEM concurrency
+│   ├── l2_index_placement/         # fixed-VA fast and slow XOR rings
 │   ├── l2_index_probe/             # gfx942 one-lane L2 index probe
 │   ├── sequential_memory_scan/     # gfx942 one-lane sequential reads after H2D
 │   ├── h2d_overwrite/              # gfx942 first/second read after host overwrite
@@ -407,6 +408,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
 | `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
 | `natural_workgroup_placement` | register IDs/workgroup | [Raw leader-wave hardware and XCC IDs](tier1/natural_workgroup_placement/hip/README.md) for linear and cubic grids |
+| `l2_index_placement` | ns/load | [XOR tile ring with independently selected backing windows](tier1/l2_index_placement/hip/README.md) |
 | `l2_index_probe` | ns/load | [Dependent reads with contrasting candidate L2 index patterns](tier1/l2_index_probe/hip/README.md) |
 | `sequential_memory_scan` | ns/dword | [One-lane sequential reads at 128-byte intervals after a host copy or GPU read/write](tier1/sequential_memory_scan/hip/README.md) |
 | `h2d_overwrite` | µs/dispatch | [First and second GPU reads after a pinned host overwrite](tier1/h2d_overwrite/hip/README.md) with disjoint-copy and sweep controls |

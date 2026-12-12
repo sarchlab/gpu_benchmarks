@@ -6,6 +6,8 @@ on:
       - 'tier1/sequential_memory_scan/hip/**'
       - 'tests/sequential_scan_isa.py'
       - 'tier1/l2_index_probe/hip/**'
+      - 'tier1/l2_index_placement/hip/**'
+      - 'tests/l2_index_placement.cpp'
       - 'tests/l2_index_probe_isa.py'
       - 'tests/l2_index_probe_ring.cpp'
       - 'tier1/instruction_pointer_chase/hip/**'
@@ -41,6 +43,17 @@ jobs:
           c++ -std=c++14 tests/l2_index_probe_ring.cpp -o /tmp/l2_index_probe_ring
           /tmp/l2_index_probe_ring
           make -C tier1/l2_index_probe/hip PLATFORM=rocm all check-isa
+      - name: Build and inspect the paired L2 placement sweep
+        run: |
+          c++ -std=c++14 tests/l2_index_placement.cpp -o /tmp/l2_index_placement
+          /tmp/l2_index_placement
+          make -C tier1/l2_index_placement/hip PLATFORM=rocm all check-isa
+          cmp tier1/l2_index_probe/hip/l2_index_probe.hsaco tier1/l2_index_placement/hip/l2_index_probe.hsaco
+          bin=tier1/l2_index_placement/hip/l2_index_placement
+          for arg in base_count=55 base_count=81 pattern=spread layout=single placement=other vector_add_warmup=false; do
+            if env "BENCH_PARAM_$arg" "$bin" > /tmp/invalid.log 2>&1; then exit 1; fi
+            grep -E 'l2_index_placement: (unsupported|requires vector_add_warmup=true)' /tmp/invalid.log
+          done
       - name: Share verified L2 index probe code object with simulator calibration
         uses: actions/upload-artifact@v4
         with:

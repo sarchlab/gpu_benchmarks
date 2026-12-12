@@ -4,7 +4,8 @@ import subprocess
 import sys
 
 text = subprocess.check_output([sys.argv[1], "-d", sys.argv[2]], text=True)
-body = text.split("<l2_index_probe>:", 1)[1].split("s_endpgm", 1)[0]
+symbol = sys.argv[3] if len(sys.argv) > 3 else "l2_index_probe"
+body = text.split(f"<{symbol}>:", 1)[1].split("s_endpgm", 1)[0]
 ops = [" ".join(line.split("//")[0].split()) for line in body.splitlines() if "//" in line]
 load = "global_load_dword v2, v2, s[4:5] nt"
 store = "global_store_dwordx2 v0, v[2:3], s[6:7]"

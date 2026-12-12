@@ -52,6 +52,20 @@ class DispatchReference(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "signature mismatch"):
             read_dispatches(self.root, self.runs[0], [self.sig], "foo")
 
+    def test_placement_ignores_scout_dispatches(self):
+        run = self.runs[0]
+        path = self.root / run["trace_dir"] / run["traces"][0]
+        sig = ["l2_index_probe", 1, 1, 1, 1, 1, 1]
+        with path.open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Agent_Id", "Queue_Id", "Dispatch_Id", "Kernel_Name", *DIMS,
+                        "Start_Timestamp", "End_Timestamp"])
+            for i in range(96):
+                w.writerow([1, 1, i, "l2_index_scout", *sig[1:], i*10, i*10 + 5])
+            w.writerow([1, 1, 96, "bench_warmer_kernel", *sig[1:], 960, 999])
+            w.writerow([1, 1, 97, *sig, 1000, 1234])
+        self.assertEqual(read_dispatches(self.root, run, [sig], "l2_index_placement"), ([234], True))
+
     def test_sequential_scan_measures_only_the_final_read(self):
         run = self.runs[0]
         path = self.root / run["trace_dir"] / run["traces"][0]

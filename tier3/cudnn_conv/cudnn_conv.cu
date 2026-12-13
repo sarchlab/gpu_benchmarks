@@ -286,6 +286,18 @@ int main(void)
     float *cpuOut = (float *)calloc(ref_elems, sizeof(float));
     cpu_conv2d(VN, VK, VOH, VOW, hInput, hFilter, cpuOut);
 
+    /* Error scale: the same convolution over |input| and |filter|. cuDNN may
+     * pick a TF32 tensor-core algorithm (10-bit mantissa) for FP32 data, and
+     * an output whose terms cancel to nearly zero has a meaningless relative
+     * error; the absolute-sum bounds the accumulated rounding error instead. */
+    float *absIn  = (float *)malloc(input_elems  * sizeof(float));
+    float *absFlt = (float *)malloc(filter_elems * sizeof(float));
+    float *absOut = (float *)calloc(ref_elems, sizeof(float));
+    for (size_t i = 0; i < input_elems; i++)  absIn[i]  = fabsf(hInput[i]);
+    for (size_t i = 0; i < filter_elems; i++) absFlt[i] = fabsf(hFilter[i]);
+    cpu_conv2d(VN, VK, VOH, VOW, absIn, absFlt, absOut);
+    free(absIn); free(absFlt);
+
     int pass = 1;
     for (int n = 0; n < VN && pass; n++) {
         for (int k = 0; k < VK && pass; k++) {
@@ -299,8 +311,9 @@ int main(void)
                                      (size_t)oh * OUT_W + ow;
                     float ref = cpuOut[ref_idx];
                     float got = hOutput[gpu_idx];
-                    float err = fabsf(ref - got) / (fabsf(ref) + 1e-6f);
-                    if (err > 1e-3f) {
+                    float err = fabsf(ref - got) /
+                                (fabsf(ref) + absOut[ref_idx] + 1e-6f);
+                    if (err > 5e-3f) {
                         fprintf(stderr,
                             "MISMATCH at [n=%d,k=%d,oh=%d,ow=%d]: "
                             "ref=%.6f got=%.6f rel=%.4e\n",
@@ -312,6 +325,7 @@ int main(void)
         }
     }
     free(cpuOut);
+    free(absOut);
     fprintf(stderr, "Verification (%d×%d×%d×%d patch): %s\n",
             VN, VK, VOH, VOW, pass ? "PASS" : "FAIL");
 

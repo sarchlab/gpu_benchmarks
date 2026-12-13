@@ -202,7 +202,13 @@ int main(void)
     int pass = 1;
     for (int i = 0; i < M; i++) {
         float ref = hy_ref[i];
-        float err = fabsf(hy[i] - ref) / (fabsf(ref) + 1e-6f);
+        /* A row of N products can cancel to nearly zero, so a pure relative
+         * error is meaningless there: scale by the row's absolute sum too
+         * (float accumulation error grows with it). */
+        double rowabs = 0.0;
+        for (int j = 0; j < N; j++)
+            rowabs += fabs((double)hA[(size_t)i * N + j] * (double)hx[j]);
+        float err = fabsf(hy[i] - ref) / (fabsf(ref) + 1e-2f * (float)rowabs + 1e-6f);
         if (err > 1e-3f) {
             fprintf(stderr, "MISMATCH y[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
                     i, hy[i], ref, err);

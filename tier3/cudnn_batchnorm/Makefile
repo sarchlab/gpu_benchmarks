@@ -88,8 +88,16 @@ ifeq ($(PLATFORM),cuda)
 
   ifeq ($(CUDNN_AVAILABLE),1)
     CFLAGS += -I$(CUDNN_INCLUDE_DIR)
-    LDFLAGS += -L$(CUDNN_LIB_DIR)
-    LIBS   := -lcudnn
+    # rpath: a non-system cuDNN (e.g. pip's nvidia-cudnn) is found at run time
+    # without LD_LIBRARY_PATH.
+    LDFLAGS += -L$(CUDNN_LIB_DIR) -Xlinker -rpath -Xlinker $(CUDNN_LIB_DIR)
+    # pip wheels ship only libcudnn.so.<major>: link that file when the
+    # unversioned libcudnn.so is missing.
+    ifneq ($(wildcard $(CUDNN_LIB_DIR)/libcudnn.so),)
+      LIBS := -lcudnn
+    else
+      LIBS := -l:$(notdir $(CUDNN_LIB_FILE))
+    endif
   else
     LIBS   :=
   endif

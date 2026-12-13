@@ -1,0 +1,33 @@
+PLATFORM ?= auto
+ifeq ($(PLATFORM),auto)
+  override PLATFORM := $(if $(wildcard /opt/rocm),rocm,cuda)
+endif
+TARGET := l2_index_probe
+COMMON := ../../../common_hip
+ROCM_PATH ?= /opt/rocm
+HIPCC ?= $(ROCM_PATH)/bin/hipcc
+ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
+HSACOS := l2_index_probe.hsaco
+BLOBS := $(HSACOS:.hsaco=_blob.o)
+
+.PHONY: all clean check-isa
+ifeq ($(PLATFORM),rocm)
+all: $(TARGET)
+$(HSACOS): %.hsaco: l2_index_probe.S
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $*.o
+	$(ROCM_LLVM)/ld.lld -shared $*.o -o $@
+
+%_blob.o: %.hsaco
+	ld -r -b binary -z noexecstack $< -o $@
+
+$(TARGET): $(TARGET).hip ring.h $(BLOBS) $(wildcard $(COMMON)/*.h)
+	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
+
+check-isa: $(HSACOS)
+	python3 ../../../tests/l2_index_probe_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
+else
+all:
+	@echo "$(TARGET) requires ROCm and gfx942"
+endif
+clean:
+	$(RM) $(TARGET) $(HSACOS:.hsaco=.o) $(HSACOS) $(BLOBS)

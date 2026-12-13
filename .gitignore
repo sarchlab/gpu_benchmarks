@@ -143,3 +143,8 @@ scripts/logs_report/
 
 /tier1/sequential_memory_scan/hip/sequential_memory_scan
 /tier1/sequential_memory_scan/hip/*.hsaco
+
+/tier1/l2_index_probe/hip/l2_index_probe
+/tier1/l2_index_probe/hip/*.hsaco
+/tier1/l2_index_placement/hip/l2_index_placement
+/tier1/l2_index_placement/hip/*.hsaco

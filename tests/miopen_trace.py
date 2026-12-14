@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tier3/miopen"))
 from collect import collect, read_plan, selection
+import collector
 
 
 class MIOpenTrace(unittest.TestCase):
@@ -41,12 +42,30 @@ class MIOpenTrace(unittest.TestCase):
                                         Start_Timestamp=i*100, End_Timestamp=i*100+20, Grid_Size_X=128,
                                         Grid_Size_Y=1, Grid_Size_Z=1, Workgroup_Size_X=64,
                                         Workgroup_Size_Y=1, Workgroup_Size_Z=1))
-            with trace.open("w", newline="") as file:
-                writer = csv.DictWriter(file, records[0])
-                writer.writeheader()
-                writer.writerows(records)
+            def parse():
+                with trace.open("w", newline="") as file:
+                    writer = csv.DictWriter(file, records[0])
+                    writer.writeheader()
+                    writer.writerows(records)
+                return collect(trace, host, plan, 1)
+
             host.write_text("\n".join(map(json.dumps, events)))
-            results = collect(trace, host, plan, 1)
+            records[2]["End_Timestamp"] = 350  # target 2 starts at 300 and ends at 320
+            results = parse()
+            with self.assertRaises(ValueError):
+                list(collector.groups(trace))  # other callers still require serialization
+            for i, field, bad in [
+                (2, "Start_Timestamp", 119),  # begin ends at 120
+                (3, "Start_Timestamp", 199),  # started before dispatch 2
+                (3, "Dispatch_Id", 2), (3, "Queue_Id", 2), (3, "Agent_Id", "other"),
+                (3, "End_Timestamp", 300), (4, "Start_Timestamp", 349),
+            ]:
+                with self.subTest(i=i, field=field):
+                    old = records[i][field]
+                    records[i][field] = bad
+                    with self.assertRaises(ValueError):
+                        parse()
+                    records[i][field] = old
             self.assertEqual([s["solution_id"] for s in results], [85,85,0])
             self.assertEqual([s["launch"] for s in results], [1,2,1])
             self.assertTrue(all("x" not in record for record in results))

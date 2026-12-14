@@ -40,7 +40,7 @@ def selection(event):
 
 def collect(trace, stdout, plan, repeats, gaps_path=None):
     samples = collector.collect(trace, stdout, plan, repeats, gaps_path,
-                                fields=fields, api=api, coverage="full")
+                                fields=fields, api=api, coverage="full", allow_overlap=True)
     # The shared collector checks that every case has one matching info record.
     choices = {}
 

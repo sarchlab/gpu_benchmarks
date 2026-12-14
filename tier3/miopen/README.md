@@ -78,7 +78,10 @@ python3 collect.py --plan cases.tsv --stdout runs.jsonl \
 Use the median of seven device durations (`end_ns - start_ns`) for
 each configuration and launch index. All dispatches between `lt_begin`
 and `lt_end` are retained, excluding host delays. The collector verifies
-the warmer, markers, launch order, kernel names and grid stability. Check
+the warmer, markers, launch order, kernel names and grid stability. MIOpen may report overlapping
+dispatch intervals on one queue. The collector requires ordered start times
+and positive durations fully within the markers. The sum of individual
+launch durations can therefore exceed elapsed time. Check
 `gaps.csv` for long gaps between the warmer and first target, especially
 when the library kernel cache is cold. The raw host logs include tensor
 addresses for local ABI diagnostics. The exported data omits addresses.

@@ -1,5 +1,7 @@
 """CPU-only checks for the inference graph and profiler protocol."""
+import base64
 import csv
+import struct
 import json
 from pathlib import Path
 import sys
@@ -10,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tier5"/"llama_common
 from cases import MODELS, cases, selection
 from collect import pair
 from graph import buffers, calls
+from lt import parse
+from plan import bind, bind_lt
 
 
 class TestLlama(unittest.TestCase):
@@ -17,10 +21,12 @@ class TestLlama(unittest.TestCase):
         tasks = list(cases())
         self.assertEqual(len(tasks), 264)
         self.assertEqual(sum(c["generated"] == 1 for c in tasks), 36)
+        lt_shapes = set()
         for c in tasks:
             m, n, b = MODELS[c["model_size"]], c["generated"], c["batch"]
             self.assertEqual(n, min(8, m.limit-c["context"]+1))
             ops = list(calls(c))
+            lt_shapes.update(x.signature() for x in ops if x.fn == "lt")
             self.assertEqual(sum(x.op == "attention" for x in ops), n*m.layers)
             self.assertEqual(sum(x.fn == "quantize" for x in ops),
                              n*(4*m.layers+1) if c["precision"] == "fp8" else 0)
@@ -44,6 +50,51 @@ class TestLlama(unittest.TestCase):
                     self.assertEqual(op.args[3].offset, (2*layer+1)*per_layer)
                     self.assertEqual(op.args[4:6], (1, c["context"]+i-1) if i else (c["context"], 0))
             self.assertEqual(ops[-1].args[1].offset+4*b, sizes["tokens"])
+
+        self.assertEqual(len(lt_shapes), 392)
+
+    def test_aiter_abi(self):
+        case, = selection([0])
+        call = next(x for x in calls(case) if x.op == "attn_norm")
+        abi = [{".offset": i*8, ".size": 8, ".value_kind": "global_buffer"} for i in range(5)]
+        abi += [{".offset": 40+i*4, ".size": 4, ".value_kind": "by_value"} for i in range(5)]
+        abi += [{".offset": 78, ".size": 2, ".value_kind": "hidden_group_size_y"}]
+        op = dict(trace="rmsnorm_fp16", object_sha256="test", dynamic_lds=0,
+                  metadata={".name": "rmsnorm", ".args": abi, ".kernarg_segment_size": 320})
+        launch = bind(call, op)
+        data = base64.b64decode(launch["args"])
+        self.assertEqual(launch["workgroup"], [64, 16, 1])
+        self.assertEqual(data[:40], bytes(40))
+        self.assertEqual(data[40:60], struct.pack("<f4i", 1e-5, 16, 64, 64, 0))
+        self.assertEqual(struct.unpack_from("<H", data, 78), (16,))
+        self.assertEqual([p["buffer"] for p in launch["pointers"]], ["norm", "x", "weights"])
+        abi[1][".size"] = 4
+        with self.assertRaises(ValueError):
+            bind(call, op)
+
+    def test_lt_abi(self):
+        case, = selection([36])
+        call = next(x for x in calls(case) if x.fn == "lt")
+        key = call.signature()
+        m, n, k = call.args[-3:]
+        data = bytearray(192)
+        struct.pack_into("<4I", data, 16, n, m, 1, k)
+        header = key+"\tCijk_Alik_Bljk_HHS_test\t256,1,1\t256,1,1\t0\t26214400\t"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"lt.tsv"
+            path.write_text(header+data.hex())
+            op = parse(path, [key])[key]
+            scratch = {}
+            launch = bind_lt(call, op, scratch)
+            self.assertEqual(scratch, {"synchronizer": 26214400})
+            self.assertEqual([p["buffer"] for p in launch["pointers"]],
+                             ["weights", "norm", "qkv", "qkv", "qkv", "synchronizer"])
+            for index in (16, 32, 148):
+                data[index] ^= 1
+                path.write_text(header+data.hex())
+                with self.assertRaises(ValueError):
+                    parse(path, [key])
+                data[index] ^= 1
 
     def test_pair(self):
         plan, = selection([0])

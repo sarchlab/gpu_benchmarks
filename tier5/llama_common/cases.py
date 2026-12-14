@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 
 @dataclass(frozen=True)
 class Model:
+    benchmark: str
     size: int
     dim: int
     hidden: int
@@ -27,18 +28,14 @@ class Model:
     def kv_dim(self):
         return self.kv_heads * self.head_dim
 
-    @property
-    def benchmark(self):
-        return "tinystories_inference" if self.theta == 10000 else "smollm2_inference"
-
 
 MODELS = {m.size: m for m in (
-    Model(260000, 64, 172, 5, 8, 4, 512, 512),
-    Model(15000000, 288, 768, 6, 6, 6, 32000, 256),
-    Model(42000000, 512, 1376, 8, 8, 8, 32000, 1024),
-    Model(110000000, 768, 2048, 12, 12, 12, 32000, 1024),
-    Model(135000000, 576, 1536, 30, 9, 3, 49152, 8192, 100000),
-    Model(360000000, 960, 2560, 32, 15, 5, 49152, 8192, 100000),
+    Model("tinystories_inference", 260000, 64, 172, 5, 8, 4, 512, 512),
+    Model("tinystories_inference", 15000000, 288, 768, 6, 6, 6, 32000, 256),
+    Model("tinystories_inference", 42000000, 512, 1376, 8, 8, 8, 32000, 1024),
+    Model("tinystories_inference", 110000000, 768, 2048, 12, 12, 12, 32000, 1024),
+    Model("smollm2_inference", 135000000, 576, 1536, 30, 9, 3, 49152, 8192, 100000),
+    Model("smollm2_inference", 360000000, 960, 2560, 32, 15, 5, 49152, 8192, 100000),
 )}
 
 

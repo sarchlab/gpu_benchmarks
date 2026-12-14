@@ -11,6 +11,7 @@ import ml_dtypes
 import numpy as np
 
 from cases import selection
+from graph import buffers, calls
 
 
 def library(path):
@@ -33,6 +34,13 @@ def read_plan(bundle, case):
     plan = json.loads((bundle/"plans"/f"{case['id']}.json").read_text())
     if not case.items() <= plan.items() or not plan["launches"]:
         raise ValueError("invalid case key or empty sequence")
+    declared = [(op["step"], op["layer"], op["op"]) for op in plan["launches"]]
+    if declared != [(c.step, c.layer, c.op) for c in calls(case)]:
+        raise ValueError("plan does not match the generation sequence")
+    sizes = {b["name"]: b["bytes"] for b in plan["buffers"]}
+    if (any(sizes.get(b["name"]) != b["bytes"] for b in buffers(case)) or
+            sizes.get("prompt") != 4*case["batch"]*case["context"]):
+        raise ValueError("wrong allocation size")
     return plan
 
 

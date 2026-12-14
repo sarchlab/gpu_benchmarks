@@ -9,17 +9,17 @@ import subprocess
 import sys
 import tempfile
 
-import msgpack
-from elftools.elf.elffile import ELFFile
-
 from cases import HERE, cases, selection
 from graph import Ptr, calls
 
 
 def unpack(data):
-    # hipcc and rocBLAS package single-architecture images in Clang bundles.
+    # hipcc and hipBLASLt package single-architecture images in Clang bundles.
     if data.startswith(b"CCOB"):
-        from zstandard import decompress
+        try:
+            from compression.zstd import decompress
+        except ImportError:
+            from zstandard import decompress
         version, method, size, raw = struct.unpack_from("<HHQQ", data, 4)
         if (version, method, size) != (3, 1, len(data)):
             raise ValueError("expected a Zstd-compressed v3 Clang bundle")
@@ -43,6 +43,9 @@ def unpack(data):
 
 
 def metadata(data, name):
+    import msgpack
+    from elftools.elf.elffile import ELFFile
+
     elf = ELFFile(io.BytesIO(data))
     note, = [n for s in elf.iter_sections() if s["sh_type"] == "SHT_NOTE"
              for n in s.iter_notes() if n["n_name"] == "AMDGPU" and n["n_type"] == 32]

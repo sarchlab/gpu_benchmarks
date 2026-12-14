@@ -79,7 +79,9 @@ def calls(case, offsets=None):
 
     def linear(src, dest, name, rows, cols, width):
         w = weight(prefix+name, "fp8e4b8" if fp8 else dt)
-        if not fp8 and m.size != 260000:
+        # Keep Stories260K's irregular FFN (width 172) and its other
+        # projections on the same masked Triton kernel.
+        if not fp8 and m.hidden % 16 == 0:
             yield Call(name, "lt", step, layer, (), (), (src, w, dest, rows, cols, width), {})
             return
         xs = ws = None

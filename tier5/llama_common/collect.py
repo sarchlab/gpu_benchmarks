@@ -1,5 +1,6 @@
 """Run independent vector-warmed generation sequences under rocprofv3."""
 import argparse
+from hashlib import sha256
 import json
 import math
 import os
@@ -61,6 +62,15 @@ def collect(bundle, out, selected, repeats, chunk):
     if repeats < 1 or chunk < 1:
         raise ValueError("positive repeats and chunk required")
     out.mkdir(parents=True, exist_ok=True)
+    run = dict(repeats=repeats, plans={}, sources={})
+    for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py"):
+        run["sources"][filename] = sha256((HERE/filename).read_bytes()).hexdigest()
+    for case in selected:
+        key = str(case["id"])
+        path = bundle/"plans"/(key+".json")
+        run["plans"][key] = sha256(path.read_bytes()).hexdigest()
+    with (out/"run.json").open("x") as f:
+        json.dump(run, f, sort_keys=True)
     lib = out/"generate.so"
     subprocess.run(["hipcc", "-O3", "--offload-arch=gfx942", "-std=c++17", "-shared",
                     "-fPIC", str(HERE/"generate.hip"), "-o", str(lib)], check=True)
@@ -81,9 +91,15 @@ def collect(bundle, out, selected, repeats, chunk):
                 subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": "true"},
                                check=True, stdout=log, stderr=log)
             trace, = folder.rglob("*kernel_trace.csv")
-            plans = [json.loads((bundle/"plans"/(key+".json")).read_text()) for key in ids]
+            plans = []
+            for key in ids:
+                raw = (bundle/"plans"/(key+".json")).read_bytes()
+                if sha256(raw).hexdigest() != run["plans"][key]:
+                    raise ValueError(f"plan changed during collection for {key}")
+                plans.append(json.loads(raw))
             answers = {}
-            for row in pair(trace, reports, plans, repeats, answers):
+            rows = list(pair(trace, reports, plans, repeats, answers))
+            for row in rows:
                 print(json.dumps(row, separators=(",", ":")), file=measurements)
             measurements.flush()
             for index, answer in answers.items():

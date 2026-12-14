@@ -105,6 +105,21 @@ func findRepoRoot() string {
 	return ""
 }
 
+// An offline DSL bundle is optional for ordinary ROCm suite runs. Keep
+// discovery and dry runs independent of locally provisioned artifacts.
+func availableBundles(benchmarks []*BenchmarkParams) []*BenchmarkParams {
+	if os.Getenv("DSL_BUNDLE") != "" {
+		return benchmarks
+	}
+	return slices.DeleteFunc(benchmarks, func(b *BenchmarkParams) bool {
+		if b.Benchmark == "dsl" {
+			eprint("Skipping Tier 4 dsl: set DSL_BUNDLE to the compiled bundle directory")
+			return true
+		}
+		return false
+	})
+}
+
 // Platform source variants. A benchmark either keeps a single source tree
 // (tier*/<bench>/params.json) or one tree per platform in these
 // subdirectories (tier*/<bench>/hip/params.json, tier*/<bench>/cuda/params.json).
@@ -291,19 +306,7 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 	case len(sweepable) == 0:
 		nsDicts = []map[string]interface{}{{}}
 	case sweepNS:
-		names := make([]string, len(sweepable))
-		valLists := make([][]interface{}, len(sweepable))
-		for i, p := range sweepable {
-			names[i] = p.Name
-			valLists[i] = p.Values
-		}
-		for _, combo := range cartesianProduct(valLists) {
-			d := make(map[string]interface{})
-			for i, name := range names {
-				d[name] = combo[i]
-			}
-			nsDicts = append(nsDicts, d)
-		}
+		nsDicts = params.sweepAssignments(sweepable)
 	default:
 		d := make(map[string]interface{})
 		for _, p := range sweepable {
@@ -388,26 +391,39 @@ func coerceParamValue(s, typ string) interface{} {
 	return s
 }
 
-// cartesianProduct computes the cartesian product of multiple value lists.
-func cartesianProduct(lists [][]interface{}) [][]interface{} {
-	if len(lists) == 0 {
-		return [][]interface{}{{}}
-	}
-
-	result := [][]interface{}{{}}
-	for _, list := range lists {
-		var newResult [][]interface{}
-		for _, existing := range result {
-			for _, val := range list {
-				combo := make([]interface{}, len(existing)+1)
-				copy(combo, existing)
-				combo[len(existing)] = val
-				newResult = append(newResult, combo)
+// Walk in manifest order, pruning partial assignments that no sweep group
+// accepts. The full cartesian product can be much larger than the sweep.
+// Keeping the traversal independent of group order also handles overlaps.
+func (p *BenchmarkParams) sweepAssignments(params []NonScalingParam) []map[string]interface{} {
+	var rows []map[string]interface{}
+	current := make(map[string]interface{}, len(params))
+	var visit func(int, []map[string][]interface{})
+	visit = func(i int, groups []map[string][]interface{}) {
+		if i == len(params) {
+			row := make(map[string]interface{}, len(current))
+			for k, v := range current {
+				row[k] = v
 			}
+			rows = append(rows, row)
+			return
 		}
-		result = newResult
+		param := params[i]
+		for _, value := range param.Values {
+			var matches []map[string][]interface{}
+			for _, group := range groups {
+				if allowed, exists := group[param.Name]; !exists || slices.Contains(allowed, value) {
+					matches = append(matches, group)
+				}
+			}
+			if groups != nil && len(matches) == 0 {
+				continue
+			}
+			current[param.Name] = value
+			visit(i+1, matches)
+		}
 	}
-	return result
+	visit(0, p.SweepGroups)
+	return rows
 }
 
 // smallestScalingConfigs keeps only configs whose scaling value is among the n

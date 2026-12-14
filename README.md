@@ -198,7 +198,7 @@ Benchmark names used in earlier collections map to the current names below. Kern
 | **Tier 1** | Microbenchmarks | Low-level hardware characterization: memory bandwidth, compute throughput (FP32/FP64/FP16/INT32), cache latency, code-fetch latency, PCIe transfer rates, atomic ops, warp shuffles |
 | **Tier 2** | Application Benchmarks | Classic GPU benchmark suites: SHOC, PolyBench-GPU, Rodinia, Parboil, HeteroMark, CUDA SDK Extended, NPB-GPU, Altis, Lonestar GPU, Graph Analytics, Chai; financial workloads with unresolved upstream attribution |
 | **Tier 3** | Library Benchmarks | Vendor and third-party library kernels: cuBLAS, CUTLASS, cuFFT, cuSPARSE, cuDNN |
-| **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, BabelStream |
+| **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, TLX, FlyDSL, BabelStream |
 | **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, DeepSeek, Qwen, GLM, Phi, Mistral, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
 
 ---
@@ -338,9 +338,10 @@ gpu_benchmarks/
 │   ├── cufft_2d/
 │   ├── cusparse_spmv/
 │   └── cutlass_gemm/
-├── tier4/                          # Alternative language benchmarks (7)
+├── tier4/                          # Alternative language benchmarks (8)
 │   ├── Makefile
 │   ├── babelstream/
+│   ├── dsl/
 │   ├── triton_vector_add/
 │   ├── triton_gemm/
 │   ├── triton_softmax/
@@ -539,6 +540,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | Benchmark | Language/Framework | Description |
 |-----------|-------------------|-------------|
 | `babelstream` | OpenCL/HIP/SYCL | BabelStream memory bandwidth (multi-backend) |
+| [`dsl`](tier4/dsl/) | Triton, TLX, FlyDSL | 13 native gfx942 workloads compiled offline for MI300X |
 | `triton_vector_add` | Triton | Vector addition kernel |
 | `triton_gemm` | Triton | Matrix multiplication kernel |
 | `triton_softmax` | Triton | Fused softmax kernel |

@@ -100,6 +100,7 @@ jobs:
           c++ -std=c++17 tests/rocsparse_reference.cpp -o /tmp/rocsparse-reference
           /tmp/rocsparse-reference
           python3 tests/rocprim_trace.py
+          python3 tests/dsl_trace.py
           make -C tier3/rocprim cases.inc
           c++ -std=c++17 tests/rocprim_reference.cpp -o /tmp/rocprim-reference
           /tmp/rocprim-reference

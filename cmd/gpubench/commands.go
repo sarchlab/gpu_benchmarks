@@ -1168,6 +1168,9 @@ func cmdRun(args runArgs) int {
 	}
 
 	benchmarks := discoverBenchmarks(repoRoot, tier, args.suite, args.benchmark, plat)
+	if !args.dryRun {
+		benchmarks = availableBundles(benchmarks)
+	}
 	if len(benchmarks) == 0 {
 		eprint("No benchmarks found matching filters.")
 		return ExitNoBench

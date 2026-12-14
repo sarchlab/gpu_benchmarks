@@ -106,6 +106,9 @@ func writeDispatchJSON(path string, value interface{}) error {
 func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool, verify string) error {
 	root := findRepoRoot()
 	selected := discoverBenchmarks(root, parseTier(tier), "", benchmark, "rocm")
+	if !calibration {
+		selected = availableBundles(selected)
+	}
 	if calibration {
 		native := selected[:0]
 		for _, b := range selected {
@@ -287,7 +290,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		env = append(env, "BENCH_PARAM_verify="+strconv.FormatBool(verify == "on"))
 	}
 	cmd := getBenchCommand(b)
-	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory"
+	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory" || b.Benchmark == "dsl"
 	stdoutPath := filepath.Join(dir, "benchmark.jsonl")
 	if ownTrace {
 		env = append(env, "GPUBENCH_ROCPROF_OUTPUT="+dir)

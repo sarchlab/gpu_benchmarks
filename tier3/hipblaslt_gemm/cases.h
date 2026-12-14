@@ -75,14 +75,7 @@ inline Case single_case() {
     return lookup(row.str());
 }
 
-// Integer multiples of 1/16 in [-0.5,0.5] are exact even in E4M3 FNUZ.
-inline float value(uint32_t i, uint32_t seed) {
-    uint32_t x = i + seed;
-    x = (x ^ (x >> 16)) * 0x7feb352du;
-    x = (x ^ (x >> 15)) * 0x846ca68bu;
-    x ^= x >> 16;
-    return (int(x % 17) - 8) / 16.0f;
-}
+#include "../blas_common/input.h"
 
 inline float reference(const Case& c, int batch, int row, int col) {
     auto [m, n, k] = c.dimensions();

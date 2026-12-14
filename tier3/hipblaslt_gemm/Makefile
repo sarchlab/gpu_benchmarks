@@ -10,10 +10,10 @@ else
 all: hipblaslt_gemm
 endif
 
-cases.inc: cases.py params.json
+cases.inc: cases.py params.json ../blas_common/manifest.py
 	python3 cases.py --header > $@.tmp && mv $@.tmp $@
 
-hipblaslt_gemm: hipblaslt_gemm.hip cases.h cases.inc ../../common_hip/bench_timing.h ../../common_hip/bench_warmup.h ../../common_hip/hip_cuda_compat.h
+hipblaslt_gemm: hipblaslt_gemm.hip cases.h cases.inc ../blas_common/input.h ../../common_hip/bench_timing.h ../../common_hip/bench_warmup.h ../../common_hip/hip_cuda_compat.h
 	$(HIPCC) $(HIPFLAGS) -std=c++17 $< -lhipblaslt -o $@
 
 clean:

@@ -42,6 +42,11 @@ class TraceTest(unittest.TestCase):
         result = self.run_trace()
         self.assertEqual([(x["repetition"], x["start_ns"]) for x in result], [(1, 100), (2, 300)])
 
+    def test_rocm_10_2_bfloat16_name(self):
+        for row in self.records[1::2]:
+            row["Kernel_Name"] = row["Kernel_Name"].replace("__bf16", "std::bfloat16_t")
+        self.assertEqual(len(self.run_trace()), 2)
+
     def test_geometry(self):
         for rows, grid, block in [(1, [64,1,1], [64,1,1]), (255, [1024,16,1], [64,16,1]),
                                   (256, [4096,4,1], [64,4,1]), (257, [4160,4,1], [64,4,1])]:

@@ -31,7 +31,7 @@ def geometry(case):
 
 def validate_dispatch(row, case):
     symbol = row["Kernel_Name"]
-    scalar = r"(?:_Float16|__fp16|half)" if case["dtype"] == "fp16" else "__bf16"
+    scalar = r"(?:_Float16|__fp16|half)" if case["dtype"] == "fp16" else r"(?:__bf16|std::bfloat16_t)"
     width = 8 if case["hidden"] % 8 == 0 else 1
     oop = "true" if case["mode"] == "add" else "false"
     pattern = rf"aiter::rmsnorm_opus_kernel<aiter::rmsnorm_opus_traits<{scalar},{width},false>,{oop}>"

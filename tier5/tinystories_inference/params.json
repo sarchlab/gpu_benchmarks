@@ -1,0 +1,25 @@
+{
+  "benchmark": "tinystories_inference",
+  "tier": 5,
+  "suite": "ml_inference",
+  "description": "Karpathy TinyLlamas trained on TinyStories on gfx942. Prompt prefill and up to eight greedy output tokens using persistent KV.",
+  "language": "python",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "model_size",
+    "description": "Nominal number of model parameters",
+    "type": "int",
+    "values": [260000, 15000000, 42000000, 110000000]
+  },
+  "non_scaling_params": [
+    {"name": "precision", "description": "Linear precision, with BF16 non-linear ops for FP8", "type": "enum", "default": "fp16", "values": ["fp16", "bf16", "fp8"]},
+    {"name": "batch", "description": "Number of independent sequences", "type": "int", "default": 1, "values": [1, 4, 16, 64]},
+    {"name": "context", "description": "Prompt tokens per sequence", "type": "int", "default": 16, "values": [16, 64, 256, 1024]},
+    {"name": "vector_add_warmup", "description": "Run the suite warmer before the generation sequence", "type": "enum", "default": "true", "values": ["true"]}
+  ],
+  "sweep_groups": [
+    {"model_size": [260000, 15000000], "precision": ["fp16", "bf16", "fp8"], "batch": [1, 4, 16, 64], "context": [16, 64, 256]},
+    {"model_size": [42000000, 110000000], "precision": ["fp16", "bf16", "fp8"], "batch": [1, 4, 16, 64], "context": [16, 64, 256, 1024]}
+  ],
+  "kernels": ["generate"]
+}

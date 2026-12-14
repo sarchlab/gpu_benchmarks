@@ -138,6 +138,8 @@ def fly_binary(op, types, warps, const):
     elif op == "reduction":
         fn = reduce_kernel(const["BLOCK"], threads, const["IS_SUM"])
     elif op in ("rmsnorm", "softmax"):
+        if op == "rmsnorm" and const["N"] % threads:
+            raise ValueError("RMSNorm requires whole workgroups")
         fn = row_kernel(const["N"], threads, op == "rmsnorm", TYPES[types[0]])
     else:
         fn = matrix(types[0], TYPES[types[2]])

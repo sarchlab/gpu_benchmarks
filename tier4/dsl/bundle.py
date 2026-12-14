@@ -7,7 +7,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 from cases import cases
-from compile_case import save
+from compile_case import save, compilation_sources
 from plan import make_plan
 
 HERE = Path(__file__).resolve().parent
@@ -18,9 +18,8 @@ def digest(path):
 
 
 def sources():
-    modules = ["cases.py", "plan.py", "params.json", "compile_case.py", "triton_ops.py",
-               "attention.py", "tlx_ops.py", "fly_ops.py", "oracle.py", "bundle.py"]
-    return {name: digest(HERE / name) for name in modules}
+    return {**compilation_sources(), "oracle.py":digest(HERE / "oracle.py"),
+            "bundle.py":digest(HERE / "bundle.py")}
 
 
 def build_record(job):
@@ -28,6 +27,8 @@ def build_record(job):
     folder, case = job
     name = f"{case['id']}.json"
     record = json.loads((folder / "plans" / name).read_text())
+    if record.pop("sources") != compilation_sources():
+        raise ValueError(f"source changed after compilation: {name}")
     if any(record[k] != case[k] for k in case):
         raise ValueError(f"wrong case {name}")
     buffers = record["buffers"]
@@ -40,7 +41,8 @@ def build_record(job):
             buf["expected"] = values[buf["name"]]
     path = folder / "catalog" / name
     save(path, json.dumps(record, sort_keys=True, allow_nan=False).encode())
-    return record["revision"], name, digest(path)
+    compiler = "flydsl" if record["dsl"] == "flydsl" else "triton"
+    return record["revision"], name, digest(path), compiler, record["compiler_version"]
 
 
 def index(folder):
@@ -100,8 +102,12 @@ def seal(folder, jobs):
     with Pool(jobs) as pool:
         rows = pool.map(build_record, [(folder, c) for c in cases()], chunksize=1)
     revision, = {r[0] for r in rows}
-    data = dict(revision=revision, sources=sources(),
-                catalog={name: sha for _, name, sha in rows})
+    versions = {}
+    for _, _, _, compiler, version in rows:
+        if versions.setdefault(compiler, version) != version:
+            raise ValueError(f"mixed {compiler} versions")
+    data = dict(revision=revision, sources=sources(), compiler_versions=versions,
+                catalog={row[1]: row[2] for row in rows})
     count = check_images(folder, (read_record(folder, data, case) for case in cases()))
     save(folder / "index.json", json.dumps(data, sort_keys=True).encode())
     print(f"{len(rows)} cases, {count} native objects")

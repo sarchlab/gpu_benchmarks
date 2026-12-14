@@ -49,7 +49,7 @@ def prepare(lib, bundle, launch, buffers):
     return module, (fn, *grid, wg[0], launch["dynamic_lds"], bytes(packed), len(packed))
 
 
-def execute(lib, bundle, case, repeats):
+def execute(lib, bundle, case, repeats, log):
     addresses, reset, outputs = {}, [], []
     for spec in case["buffers"]:
         dtype = DTYPES[spec["dtype"]]
@@ -75,7 +75,7 @@ def execute(lib, bundle, case, repeats):
         for spec, address, output in outputs:
             lib.download(output.ctypes.data, address, output.nbytes)
             verify(spec, output)
-        print(json.dumps(dict(id=case["id"], repetition=rep, verified=True)), flush=True)
+        print(json.dumps(dict(id=case["id"], repetition=rep, verified=True)), file=log, flush=True)
     for module, _ in tasks:
         lib.unload_object(module)
     for address in addresses.values():
@@ -88,8 +88,10 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("repeats", type=int)
     parser.add_argument("ids", type=int, nargs="+")
+    parser.add_argument("--log", type=Path, required=True)
     args = parser.parse_args()
     launcher = load_launcher(args.library)
-    for ident in args.ids:
-        plan = json.loads((args.bundle / "catalog" / f"{ident}.json").read_text())
-        execute(launcher, args.bundle, plan, args.repeats)
+    with args.log.open("w") as output:
+        for ident in args.ids:
+            plan = json.loads((args.bundle / "catalog" / f"{ident}.json").read_text())
+            execute(launcher, args.bundle, plan, args.repeats, output)

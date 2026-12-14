@@ -30,7 +30,10 @@ Only combinations in its sweep groups are valid.
 - Reduction repeats block reduction on FP32 partials to one result. RMSNorm
   uses epsilon 1e-5. Inverted dropout uses a deterministic counter hash.
 - GEMM uses a row-major logical NT layout, FP32 accumulation and unscaled
-  inputs. All 98 Tier 3 hipBLASLt FP8 shapes are repeated in each FP8 DSL
+  inputs. The compiler specializes aligned GEMM dimensions and reduction
+lengths divisible by 16. Later reduction passes can have shorter lengths.
+These fixed schedules are not the automatically tuned JIT defaults.
+All 98 Tier 3 hipBLASLt FP8 shapes are repeated in each FP8 DSL
   with E4M3 FNUZ inputs and FP16 output. FlyDSL uses a direct MFMA
   implementation. All are fixed kernels without autotuning.
 - Pipelined GEMM varies explicit register prefetch (Triton) or an explicit
@@ -89,7 +92,10 @@ Use `--op vector_add`, `--dsl tlx`, `--ids 0 64` or `--chunk 4` for
 smaller batches. Repeat the command to resume in the same output directory.
 Use one writer per directory. Different versions, bundles or repeat counts
 require separate directories. For a single gpubench case, set `DSL_BUNDLE`
-to the absolute bundle path. This entry point itself invokes rocprofv3.
+to the absolute bundle path. This entry point itself invokes rocprofv3
+and rebuilds the launcher per case. Use it for spot checks. For the
+complete sweep use `collect.py`. Unfiltered ROCm runs and dispatches skip
+this suite when `DSL_BUNDLE` is unset.
 
 Each sample resets output and workspace, runs the common vector-add
 clock warmer, then dispatches the target sequence exactly once. Inputs

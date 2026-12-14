@@ -14,6 +14,13 @@ from cases import cases
 from plan import make_plan
 
 
+def compilation_sources():
+    root = Path(__file__).resolve().parent
+    names = ("cases.py", "plan.py", "params.json", "compile_case.py", "triton_ops.py",
+             "attention.py", "tlx_ops.py", "fly_ops.py")
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
+
+
 def image_metadata(data):
     from elftools.elf.elffile import ELFFile
     import msgpack
@@ -30,7 +37,7 @@ def image_metadata(data):
     return kernel
 
 
-def triton_binary(dsl, op, types, warps, stages, const):
+def triton_binary(dsl, op, types, warps, stages, const, divisible):
     import triton
     from triton.backends.compiler import GPUTarget
     from triton.compiler import ASTSource
@@ -59,7 +66,7 @@ def triton_binary(dsl, op, types, warps, stages, const):
         raise ValueError(f"{op} incompatible signature")
     sig = {name: "i32" if dt == "int" else "*" + ("fp8e4b8" if dt == "fp8" else dt)
            for name, dt in zip(fn.arg_names, types)}
-    attrs = {(i,): [["tt.divisibility", 16]] for i, dt in enumerate(types) if dt != "int"}
+    attrs = {(i,): [["tt.divisibility", 16]] for i in divisible}
     sig.update({name: "constexpr" for name in const})
     src = ASTSource(fn, signature=sig, constexprs=const, attrs=attrs)
     kernel = triton.compile(src, target=GPUTarget("hip", "gfx942", 64),
@@ -71,11 +78,11 @@ def triton_binary(dsl, op, types, warps, stages, const):
 
 
 @lru_cache(maxsize=512)
-def compile_image(dsl, op, types, warps, stages, constants):
+def compile_image(dsl, op, types, warps, stages, constants, divisible):
     if dsl == "flydsl":
         from fly_ops import fly_binary
         return fly_binary(op, types, warps, dict(constants))
-    return triton_binary(dsl, op, types, warps, stages, dict(constants))
+    return triton_binary(dsl, op, types, warps, stages, dict(constants), divisible)
 
 
 def bind(plan, task, meta, digest, dynamic_lds, dsl):
@@ -131,13 +138,18 @@ def compile_case(case, out, revision):
     launches = []
     for task in plan.launches:
         types = tuple("int" if isinstance(arg, int) else plan.buffers[arg]["dtype"] for arg in task.args)
+        # Specialize GEMM row strides and reduction masks exactly where the
+        # runtime values permit. Later reduction passes can be shorter than 16.
+        specialize = task.name in ("gemm", "fp8_gemm", "pipeline_gemm", "split_k", "reduction")
+        divisible = tuple(i for i, arg in enumerate(task.args)
+                          if isinstance(arg, str) or (specialize and arg % 16 == 0))
         data, lds, version = compile_image(case["dsl"], task.name, types, task.warps,
-                                           task.stages, tuple(task.constants.items()))
+                                           task.stages, tuple(task.constants.items()), divisible)
         digest = hashlib.sha256(data).hexdigest()
         meta = image_metadata(data)
         launches.append(bind(plan, task, meta, digest, lds, case["dsl"]))
         save(out / "images" / (digest + ".co"), data)
-    record = dict(case, revision=revision, compiler_version=version,
+    record = dict(case, revision=revision, compiler_version=version, sources=compilation_sources(),
                   buffers=list(plan.buffers.values()), launches=launches)
     save(out / "plans" / f"{case['id']}.json", json.dumps(record, sort_keys=True).encode())
 

@@ -105,6 +105,21 @@ func findRepoRoot() string {
 	return ""
 }
 
+// An offline DSL bundle is optional for ordinary ROCm suite runs. Keep
+// discovery and dry runs independent of locally provisioned artifacts.
+func availableBundles(benchmarks []*BenchmarkParams) []*BenchmarkParams {
+	if os.Getenv("DSL_BUNDLE") != "" {
+		return benchmarks
+	}
+	return slices.DeleteFunc(benchmarks, func(b *BenchmarkParams) bool {
+		if b.Benchmark == "dsl" {
+			eprint("Skipping Tier 4 dsl: set DSL_BUNDLE to the compiled bundle directory")
+			return true
+		}
+		return false
+	})
+}
+
 // Platform source variants. A benchmark either keeps a single source tree
 // (tier*/<bench>/params.json) or one tree per platform in these
 // subdirectories (tier*/<bench>/hip/params.json, tier*/<bench>/cuda/params.json).
@@ -396,7 +411,7 @@ func (p *BenchmarkParams) sweepAssignments(params []NonScalingParam) []map[strin
 		for _, value := range param.Values {
 			var matches []map[string][]interface{}
 			for _, group := range groups {
-				if slices.Contains(group[param.Name], value) {
+				if allowed, exists := group[param.Name]; !exists || slices.Contains(allowed, value) {
 					matches = append(matches, group)
 				}
 			}

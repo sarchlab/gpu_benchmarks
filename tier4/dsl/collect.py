@@ -48,9 +48,10 @@ def measure(lib, bundle, dest, records, repeats):
            "--", sys.executable, str(HERE / "worker.py"), str(lib), str(bundle), str(repeats)]
     cmd.extend(str(r["id"]) for r in records)
     log = dest / "runs.jsonl"
-    with log.open("w") as stdout, (dest / "profile.log").open("w") as stderr:
+    cmd.extend(["--log", str(log)])
+    with (dest / "profile.log").open("w") as stderr:
         subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": "true"},
-                       stdout=stdout, stderr=stderr, check=True)
+                       stdout=stderr, stderr=stderr, check=True)
     trace, = dest.rglob("*kernel_trace.csv")
     return list(pair(trace, log, records, repeats))
 

@@ -27,9 +27,13 @@ def selection():
 
 if __name__ == "__main__":
     params, case = selection()
+    bundle = os.getenv("DSL_BUNDLE")
+    if not bundle:
+        print(json.dumps(dict(type="error", message="Set DSL_BUNDLE to the compiled bundle directory")))
+        raise SystemExit(1)
     with TemporaryDirectory() as temp:
-        out = Path(temp)
-        collect(Path(os.environ["DSL_BUNDLE"]).resolve(), out, [case], 1, 1)
+        out = Path(os.getenv("GPUBENCH_ROCPROF_OUTPUT", temp)).resolve()
+        collect(Path(bundle).resolve(), out, [case], 1, 1)
         events = [json.loads(line) for line in (out / "measurements.jsonl").read_text().splitlines()]
     ms = sum(e["end_ns"] - e["start_ns"] for e in events) / 1e6
     print(json.dumps(dict(type="kernel", name="dsl_" + case["op"], params=params, time_ms=ms)))

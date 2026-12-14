@@ -39,12 +39,46 @@ def attention_dispatch(row, case):
     return dict(kernel=name, grid=grid, workgroup=[block, 1, 1])
 
 
+def quant_dispatch(case):
+    # AITER defaults for gfx942. At most 2,048 rows cannot fill the
+    # 8 blocks/CU threshold for the two-rows-per-thread variant.
+    rows, width = case["rows"], case["width"]
+    bf16 = r"(?:__bf16|std::bfloat16_t)"
+    out = r"_BitInt\(8\)" if case["dtype"] == "fp8" else "signedchar"
+    # ROCm 10.2 leaves _BitInt(8) specializations mangled in kernel traces.
+    code = "DB8_" if case["dtype"] == "fp8" else "a"
+    if width == 1024 and rows >= 256:
+        mangled = (f"_ZN5aiter46dynamic_per_token_scaled_quant_multirow_kernelIDF16b{code}"
+                   "Li64ELi2ELi1EEEvPT0_PfPKT_iiPKii")
+        pattern = rf"dynamic_per_token_scaled_quant_multirow_kernel<{bf16},{out},64,2,1>"
+        return 256, rows//4, rf"^{mangled}$|{pattern}"
+    size = {1024: 8, 4096: 16, 8192: 32}[width]
+    mangled = (f"_ZN5aiter37dynamic_per_token_scaled_quant_kernelIDF16b{code}"
+               f"Li{size}EEEvPT0_PfPT_PKfiPKii")
+    pattern = rf"dynamic_per_token_scaled_quant_kernel<{bf16},{out},{size}>"
+    return 256, rows, rf"^{mangled}$|{pattern}"
+
+
+def routing_dispatch(case):
+    rows = case["rows"]
+    if case["experts"] == 64:
+        tokens = 16 if rows >= 1024 else 1
+        return 64, rows//tokens, rf"topk_gating_kernel_prefill<hip_bfloat16,float,64,true,2,{tokens}>"
+    if rows >= 1024:
+        return 64, rows//8, r"topk_gating_kernel_smem_n<hip_bfloat16,float,float__vector\(4\),true,2,8>"
+    return 64, rows, r"topk_gating_kernel<hip_bfloat16,float,float__vector\(4\),true,2>"
+
+
 def validate_dispatch(row, case):
     name = row["Kernel_Name"]
     if "tokens" in case or "context" in case:
         return attention_dispatch(row, case)
     fp16 = case["dtype"] == "fp16"
-    if "heads" in case:
+    if "experts" in case:
+        block, blocks, pattern = routing_dispatch(case)
+    elif case["dtype"] in ("fp8", "int8"):
+        block, blocks, pattern = quant_dispatch(case)
+    elif "heads" in case:
         # MI300X has 304 CUs. Even at 2048 rows the VP=2 candidate
         # yields < 304*8/2 waves, so get_grid_config selects VP=1.
         block = 256
@@ -86,7 +120,8 @@ def targets(trace):
         if name.split("(")[0] == "bench_warmer_kernel":
             warm = (row["Agent_Id"], end)
         elif (name in FLASH or name in PAGED or "kn_entry_1c_sbhd_cached_indirect" in name
-              or "act_and_mul_kernel" in name):
+              or "act_and_mul_kernel" in name or "topk_gating_kernel" in name
+              or "dynamic_per_token_scaled_quant" in name):
             if not warm or row["Agent_Id"] != warm[0] or start < warm[1]:
                 raise ValueError(f"absent or incomplete same-device warmer at {dispatch}")
             yield row, start, end
@@ -104,8 +139,10 @@ def collect(trace, stdout, name, plan, repeats):
     samples = targets(trace)
     result = []
     for case in plan:
-        if "context" in case or "tokens" in case:
-            verification = "full" if "context" in case else "sampled"
+        if name in ("aiter_per_token_quant", "aiter_moe_topk", "aiter_paged_attention"):
+            verification = "full"
+        elif name == "aiter_flash_attention":
+            verification = "sampled"
         else:
             columns = case["heads"]*128 if "heads" in case else case["width"]
             verification = "full" if case["rows"] * columns <= 4096 else "sampled"

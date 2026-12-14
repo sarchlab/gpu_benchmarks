@@ -8,6 +8,7 @@
   "csrc/include/aiter_stream.h": "ae68356d35e2670af86e4884e7c687e6e384d072cd27bfa5063102e740ab9b41",
   "csrc/include/aiter_tensor.h": "735e1e5597674a36b1ed5485083b5b10db5b0f5578c55ace33777f70197a60b7",
   "csrc/include/ck_tile_shim.h": "f5e9decbce48f7363526ed918dd2f928ee395ef390d77a68ec10e6ea493d0864",
+  "csrc/include/gemm_dispatch_utils.h": "2f5f459aada63048c6dd3064ab3fd3aa6fb54c0d31e9a61338f700ac427a24c4",
   "csrc/include/hip_float8.h": "5a4edf4ae930c895096cf495698c3d8b9acdaf22601409de5f7a3ec48c210630",
   "csrc/include/hip_float8_impl.h": "22bac0792b9c6c5cd463573bb73308e3e664163000ff334f18813fd55d5eab69",
   "csrc/include/hip_reduce.h": "2c0e77cd04158a137e1137287a2544ae3b29d9a2bafa8efd258d2a280bdc84d8",
@@ -15,7 +16,11 @@
   "csrc/include/mxfp8_group32_store.h": "d69eed49139f30aa380367f4ef3070a55efe9bcba95efad5a4e56cf16071a913",
   "csrc/include/opus/dtypes.hpp": "8a40bd239520d390e6a708dfaaf65099166d4395487d6fc7bac240131c75e7c5",
   "csrc/include/opus/opus.hpp": "0685a9c866d793e810450162232b90c781a3b93817c9ffaba6f11e5c4b8c5a92",
+  "csrc/include/quant.h": "2aa31fc7c0220918f4095085c570ce6b5d3b57cea342cda9b43629e612b5c42f",
   "csrc/include/quant_amax_floor.h": "6e215e84e2831fb19a6238ba0b661480b6fa9fe8183e0aa65f7430595888bd54",
+  "csrc/include/topk_gating_kernels.cuh": "de2d8b8007e19f9580831498877e55636faccaf60f693b8c4a9160ab096d469d",
+  "csrc/include/topk_pad_rows.h": "08b5770b76b74f4bcdb34a8c93337e86e4c124265155da1a28b51afad95845d0",
   "csrc/kernels/activation_kernels.cu": "80cca1d8a7ea6de27bc0792aa16a0cfdd340aef5dcd675b99d0769fa9eadcb96",
+  "csrc/kernels/quant_kernels.cu": "b0b6fe759b5dffae782d8daefe8e5b80c7a4704c24c101b1f119a96dec039ef5",
   "csrc/kernels/rope/rope_common.h": "04b41a22829da70f7a529ec28def90917f09db00b1f03bea86f1db829da2fa19"
 }

@@ -17,7 +17,7 @@ sources:
 cases.inc: params.json $(COMMON)/cases.py
 	python3 $(COMMON)/cases.py --header > $@.tmp && mv $@.tmp $@
 
-$(TARGET): $(TARGET).hip cases.inc sources $(COMMON)/bench.h ../../common_hip/bench_timing.h ../../common_hip/bench_warmup.h ../../common_hip/hip_cuda_compat.h
+$(TARGET): $(TARGET).hip cases.inc sources $(COMMON)/bench.h $(COMMON)/routing_quant_ref.h ../../common_hip/bench_timing.h ../../common_hip/bench_warmup.h ../../common_hip/hip_cuda_compat.h
 	$(HIPCC) $(HIPFLAGS) -std=c++20 -DENABLE_CK=0 -I. -I$(SRC)/include -I$(SRC)/kernels $< -o $@
 
 # Keep the profiled executable intact. Only read its device bundle.

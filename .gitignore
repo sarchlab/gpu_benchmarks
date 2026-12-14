@@ -64,6 +64,8 @@ tier3/*/*
 !tier3/aiter_common/attention.mk
 !tier3/aiter_flash_attention/params.json
 !tier3/aiter_paged_attention/params.json
+!tier3/aiter_moe_topk/params.json
+!tier3/aiter_per_token_quant/params.json
 !tier3/aiter_rope/params.json
 !tier3/aiter_silu_and_mul/params.json
 !tier3/aiter_rmsnorm/params.json

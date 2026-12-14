@@ -71,6 +71,50 @@ class TraceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_dispatch(invalid, case)
 
+    def test_quant(self):
+        for rows, width, dtype, special, blocks in [
+            (128, 1024, "fp8", "kernel<std::bfloat16_t, _BitInt(8), 8>", 128),
+            (256, 1024, "int8", "multirow_kernel<std::bfloat16_t, signed char, 64, 2, 1>", 64),
+            (1024, 4096, "fp8", "kernel<std::bfloat16_t, _BitInt(8), 16>", 1024),
+            (2048, 8192, "int8", "kernel<std::bfloat16_t, signed char, 32>", 2048),
+        ]:
+            case = dict(rows=rows, width=width, dtype=dtype)
+            name = "void aiter::dynamic_per_token_scaled_quant_" + special + "(...)"
+            row = dispatch(name, blocks*256, 256)
+            self.assertEqual(validate_dispatch(row, case)["grid"], [blocks*256, 1, 1])
+            with self.assertRaises(ValueError):
+                validate_dispatch(row, dict(case, dtype="int8" if dtype == "fp8" else "fp8"))
+            with self.assertRaises(ValueError):
+                validate_dispatch(dict(row, Grid_Size_X=256), case)
+
+    def test_quant_mangled(self):
+        for rows, blocks, symbol in [
+            (128, 128, "_ZN5aiter37dynamic_per_token_scaled_quant_kernelIDF16bDB8_Li8EEEvPT0_PfPT_PKfiPKii"),
+            (256, 64, "_ZN5aiter46dynamic_per_token_scaled_quant_multirow_kernelIDF16bDB8_Li64ELi2ELi1EEEvPT0_PfPKT_iiPKii"),
+        ]:
+            case = dict(rows=rows, width=1024, dtype="fp8")
+            row = dispatch(symbol, blocks*256, 256)
+            self.assertEqual(validate_dispatch(row, case)["kernel"], symbol)
+            for wrong in [symbol+".kd", symbol.replace("DB8_", "a"), symbol.replace("DF16b", "DF16_")]:
+                with self.assertRaises(ValueError):
+                    validate_dispatch(dict(row, Kernel_Name=wrong), case)
+
+    def test_router(self):
+        for rows, experts, special, blocks in [
+            (512, 8, "kernel<hip_bfloat16, float, float __vector(4), true, 2>", 512),
+            (1024, 8, "kernel_smem_n<hip_bfloat16, float, float __vector(4), true, 2, 8>", 128),
+            (512, 64, "kernel_prefill<hip_bfloat16, float, 64, true, 2, 1>", 512),
+            (1024, 64, "kernel_prefill<hip_bfloat16, float, 64, true, 2, 16>", 64),
+        ]:
+            case = dict(rows=rows, experts=experts, dtype="bf16")
+            name = "void aiter::topk_gating_" + special + "(...)"
+            row = dispatch(name, blocks*64, 64)
+            self.assertEqual(validate_dispatch(row, case)["grid"], [blocks*64, 1, 1])
+            with self.assertRaises(ValueError):
+                validate_dispatch(dict(row, Kernel_Name=name.replace("true", "false")), case)
+            with self.assertRaises(ValueError):
+                validate_dispatch(dict(row, Workgroup_Size_X=128), case)
+
     def test_pairing(self):
         case = dict(rows=5, width=4096, dtype="bf16")
         name = "aiter_silu_and_mul"

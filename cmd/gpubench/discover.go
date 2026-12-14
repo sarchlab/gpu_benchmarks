@@ -105,15 +105,24 @@ func findRepoRoot() string {
 	return ""
 }
 
-// An offline DSL bundle is optional for ordinary ROCm suite runs. Keep
-// discovery and dry runs independent of locally provisioned artifacts.
-func availableBundles(benchmarks []*BenchmarkParams) []*BenchmarkParams {
-	if os.Getenv("DSL_BUNDLE") != "" {
-		return benchmarks
+// Offline kernel images are optional for unfiltered ROCm suite runs.
+// Discovery and dry runs remain independent of provisioned bundles.
+func bundleVariable(name string) string {
+	switch name {
+	case "dsl":
+		return "DSL_BUNDLE"
+	case "tinystories_inference", "smollm2_inference":
+		return "LLAMA_BUNDLE"
+	default:
+		return ""
 	}
+}
+
+func availableBundles(benchmarks []*BenchmarkParams) []*BenchmarkParams {
 	return slices.DeleteFunc(benchmarks, func(b *BenchmarkParams) bool {
-		if b.Benchmark == "dsl" {
-			eprint("Skipping Tier 4 dsl: set DSL_BUNDLE to the compiled bundle directory")
+		key := bundleVariable(b.Benchmark)
+		if key != "" && os.Getenv(key) == "" {
+			eprint(fmt.Sprintf("Skipping Tier %d %s: set %s to the compiled bundle directory", b.Tier, b.Benchmark, key))
 			return true
 		}
 		return false

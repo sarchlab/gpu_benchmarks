@@ -1,0 +1,91 @@
+# MIOpen forward inference on MI300X
+
+The [manifest](params.json) contains 48 FP32 configurations. Each of the
+four series uses 12 spatial sizes. The tensors are contiguous in NCHW or
+NCDHW order and the batch size is one.
+
+| Operation | Input channels | Output channels | Filter | Spatial edge |
+| --- | ---: | ---: | --- | --- |
+| `conv2d` | 16 | 16 | 1×1 or 3×3 | 4–64 |
+| `conv3d` | 4 | 8 | 3×3×3 | 3–16 |
+| `batchnorm` | 16 | 16 | none (`kernel_size=0`) | 4–64 |
+
+Convolutions are cross-correlations with unit stride and dilation, zero
+padding of half the filter edge rounded down, and no bias or activation.
+Batch normalization uses spatial inference, alpha 1, beta 0 and epsilon
+1e-5. All channels use their own supplied mean, variance, scale and bias.
+
+## Solver selection
+
+The host requests the solutions that MIOpen reports for every size in
+a convolution series, including when running a subset. It prefers a
+common algorithm family, in order of direct, implicit GEMM, GEMM,
+Winograd and FFT. Within that family it prefers a solver ID common to
+all sizes, retaining MIOpen's order at each size to break ties. If the
+series has no common family, it uses the same family order per size.
+The host compiles the selected solution before the first repetition and
+uses `miopenConvolutionForwardImmediate` for each call. It does not time
+a search or invoke `miopenFindConvolutionForwardAlgorithm`.
+
+The collector exports the selected algorithm, solution ID, workspace
+bytes and whether the convolution used a non-direct fallback. BatchNorm
+uses `miopenBatchNormalizationForwardInference` with `bn_spatial` and
+ID 0 denoting the absence of a convolution solver. Keep the actual
+kernel names and launch geometry with the results. Solver availability
+can change with the installed library, hardware and performance database.
+
+## Build and run
+
+Use hipcc, MIOpen development headers and Python 3. Run these commands
+from the benchmark directory. The default call uses a 3×3 filter on an
+8×8 image.
+
+```sh
+make PLATFORM=rocm
+./miopen
+BENCH_PARAM_operation=conv3d BENCH_PARAM_size=6 ./miopen
+BENCH_PARAM_operation=batchnorm BENCH_PARAM_kernel_size=0 ./miopen
+python3 cases.py > cases.tsv
+./miopen --solutions cases.tsv > solutions.tsv
+```
+
+The last command lists convolution candidates without executing the
+workload. The columns are size, operation, kernel size, algorithm family,
+solution ID, workspace bytes and a selection flag. The ordinary suite
+entry is `gpubench run --platform rocm --benchmark miopen --sweep-non-scaling=true`.
+
+## Collect kernel traces
+
+Use a fresh trace directory. Record the GPU, ROCm and MIOpen versions,
+clock settings and solver list with the run. The MI300X calibration target
+is 1,680 MHz. Each repetition resets the output, runs the vector-add
+warmer on separate storage and invokes the operator once, without a
+workload warmup. The sweep TSV may be split into disjoint chunks with
+the header retained.
+
+```sh
+BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+  rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
+  ./miopen --sweep cases.tsv --repeats 7 > runs.jsonl
+python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
+  --gaps gaps.csv > measurements.jsonl
+```
+
+Use the median of seven device durations (`end_ns - start_ns`) for
+each configuration and launch index. All dispatches between `lt_begin`
+and `lt_end` are retained, excluding host delays. The collector verifies
+the warmer, markers, launch order, kernel names and grid stability. Check
+`gaps.csv` for long gaps between the warmer and first target, especially
+when the library kernel cache is cold. The raw host logs include tensor
+addresses for local ABI diagnostics. The exported data omits addresses.
+
+## Verification
+
+The host generates exact multiples of 1/16 using the [shared index
+hash](../blas_common/input.h) in physical storage order. Input and
+convolution weights use seeds 1 and 2. BatchNorm scale, bias, mean and
+variance use seeds 3 through 6, adding one to scale and variance.
+The [CPU reference](cases.h) computes all outputs once per configuration.
+Each repetition checks every result with absolute tolerance
+`1e-5 * (1 + abs(reference))`.

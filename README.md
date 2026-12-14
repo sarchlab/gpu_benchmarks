@@ -325,6 +325,7 @@ gpu_benchmarks/
 │   ├── aiter_rope/
 │   ├── aiter_silu_and_mul/
 │   ├── hipblaslt_gemm/
+│   ├── miopen/
 │   ├── rocblas/
 │   ├── cublas_gemv/
 │   ├── cublas_batched_gemm/
@@ -513,6 +514,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | [`aiter_per_token_quant`](tier3/aiter_per_token_quant/) | AITER (ROCm) | Dynamic per-token BF16 quantization to FP8 FNUZ or INT8 on MI300X |
 | [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X |
 | [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X |
+| [`miopen`](tier3/miopen/) | MIOpen (ROCm) | FP32 Conv2D, Conv3D and spatial BatchNorm inference on MI300X |
 | [`rocblas`](tier3/rocblas/) | rocBLAS (ROCm) | FP32 GEMV, strided batched GEMV and FP64 GEMM on MI300X |
 | [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |
 | `cublas_gemv` | cuBLAS | Matrix-vector multiplication |

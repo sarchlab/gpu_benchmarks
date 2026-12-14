@@ -58,6 +58,10 @@ tier3/*/*
 !tier3/*/*.h
 !tier3/*/*.metal
 !tier3/*/*.mm
+!tier3/aiter_rmsnorm/params.json
+!tier3/aiter_rmsnorm/cases.py
+!tier3/aiter_rmsnorm/collect.py
+!tier3/aiter_rmsnorm/fetch.py
 !tier3/hipblaslt_gemm/params.json
 !tier3/hipblaslt_gemm/cases.py
 !tier3/hipblaslt_gemm/collect.py

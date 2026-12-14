@@ -33,7 +33,7 @@ def check_log(path, plan, repeats, api, coverage):
         raise ValueError("unexpected extra log events")
 
 
-def groups(trace):
+def groups(trace, *, allow_overlap=False):
     # CSV records can arrive out of order. This workload uses one GPU and stream.
     with trace.open(newline="") as file:
         records = sorted(csv.DictReader(file), key=lambda row: int(row["Dispatch_Id"]))
@@ -58,12 +58,17 @@ def groups(trace):
             if marker is not None or not warm or warm[0] != agent or warm[1] > start:
                 raise ValueError(f"bad begin marker or absent warmer at {dispatch}")
             marker = (agent, row["Queue_Id"])
-            previous_end = end
+            previous_start = latest_end = end
             launches = []
         elif marker is not None:
-            if marker != (agent, row["Queue_Id"]) or start < previous_end:
+            # MIOpen may overlap same-queue transpose dispatches. All targets
+            # still start in order after the begin marker, and the end marker
+            # must start after every target has completed.
+            lower_bound = previous_start if allow_overlap and name != "lt_end" else latest_end
+            if marker != (agent, row["Queue_Id"]) or start < lower_bound:
                 raise ValueError(f"mixed GPU queues or invalid dispatch order at {dispatch}")
-            previous_end = end
+            previous_start = start
+            latest_end = max(latest_end, end)
             if name == "lt_end":
                 if not launches:
                     raise ValueError("no dispatch inside markers")
@@ -84,11 +89,12 @@ def groups(trace):
         raise ValueError("incomplete final sample")
 
 
-def collect(trace, stdout, plan, repeats, gaps_path=None, *, fields, api, coverage):
+def collect(trace, stdout, plan, repeats, gaps_path=None, *, fields, api, coverage,
+            allow_overlap=False):
     if repeats < 1:
         raise ValueError("repeats must be positive")
     check_log(stdout, plan, repeats, api, coverage)
-    samples = groups(trace)
+    samples = groups(trace, allow_overlap=allow_overlap)
     result = []
     gaps = []
     for case in plan:

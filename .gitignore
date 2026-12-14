@@ -73,6 +73,8 @@ tier3/*/*
 !tier3/aiter_rmsnorm/collect.py
 !tier3/aiter_rmsnorm/fetch.py
 !tier3/blas_common/*.py
+!tier3/miopen/params.json
+!tier3/miopen/*.py
 !tier3/rocblas/params.json
 !tier3/rocblas/*.py
 !tier3/hipblaslt_gemm/params.json

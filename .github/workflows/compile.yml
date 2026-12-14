@@ -91,6 +91,10 @@ jobs:
           make -C tier3/miopen cases.inc
           c++ -std=c++17 tests/miopen_reference.cpp -o /tmp/miopen-reference
           /tmp/miopen-reference
+          python3 tests/rocfft_trace.py
+          make -C tier3/rocfft cases.inc
+          c++ -std=c++17 tests/rocfft_reference.cpp -o /tmp/rocfft-reference
+          /tmp/rocfft-reference
           python3 tests/aiter_rmsnorm_trace.py
           python3 tests/aiter_ops_trace.py
           c++ -std=c++17 tests/aiter_attention_reference.cpp -o /tmp/attention-reference

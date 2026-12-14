@@ -259,17 +259,18 @@ def demangle(names):
     if len(dem) != len(uniq):
         dem = uniq
     for m, d in zip(uniq, dem):
-        s = d.split('(', 1)[0]
+        # Drop template arguments and parenthesised parts (parameters, "(anonymous
+        # namespace)", lambdas) at any nesting, then keep the last name segment.
         depth, base = 0, ''
-        for ch in s:            # drop template arguments
-            if ch == '<':
+        for ch in d:
+            if ch in '<(':
                 depth += 1
-            elif ch == '>':
-                depth -= 1
+            elif ch in '>)':
+                depth = max(depth - 1, 0)
             elif depth == 0:
                 base += ch
-        base = base.strip().split('::')[-1].split()[-1] if base.strip() else m
-        plain[m] = base
+        words = base.split('::')[-1].split()
+        plain[m] = words[-1] if words else m
     return plain
 
 

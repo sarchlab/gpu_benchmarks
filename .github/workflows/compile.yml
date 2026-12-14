@@ -83,6 +83,7 @@ jobs:
           python3 tests/collect_rocm.py
           python3 tests/collect_empty_kernel_relaunch.py
           python3 tests/hipblaslt_trace.py
+          python3 tests/aiter_rmsnorm_trace.py
           python3 tests/collect_empty_kernel_fence.py
 
       - name: Check loop-head layout sweep

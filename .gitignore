@@ -75,6 +75,8 @@ tier3/*/*
 !tier3/blas_common/*.py
 !tier3/miopen/params.json
 !tier3/miopen/*.py
+!tier3/rocprim/params.json
+!tier3/rocprim/*.py
 !tier3/rocsparse/params.json
 !tier3/rocsparse/*.py
 !tier3/rocfft/params.json

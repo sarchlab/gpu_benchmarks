@@ -318,6 +318,8 @@ gpu_benchmarks/
 │   ├── cublas_dgemm/
 │   ├── cublas_hgemm/
 │   ├── aiter_rmsnorm/
+│   ├── aiter_rope/
+│   ├── aiter_silu_and_mul/
 │   ├── hipblaslt_gemm/
 │   ├── cublas_gemv/
 │   ├── cublas_batched_gemm/
@@ -500,6 +502,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `cublas_dgemm` | cuBLAS | Double-precision GEMM |
 | `cublas_hgemm` | cuBLAS | Half-precision GEMM |
 | [`aiter_rmsnorm`](tier3/aiter_rmsnorm/) | AITER OPUS (ROCm) | RMS normalization with optional out-of-place residual addition on MI300X |
+| [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X |
+| [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X |
 | [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |
 | `cublas_gemv` | cuBLAS | Matrix-vector multiplication |
 | `cublas_batched_gemm` | cuBLAS | Batched GEMM |

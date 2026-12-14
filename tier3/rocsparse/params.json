@@ -1,0 +1,23 @@
+{
+  "benchmark": "rocsparse",
+  "tier": 3,
+  "suite": "vendor_library",
+  "platforms": ["rocm"],
+  "description": "Native rocSPARSE FP32 zero-based CSR products on MI300X.",
+  "scaling_param": {
+    "name":"size","description":"Square CSR dimension","type":"int",
+    "values":[32,64,96,128,192,256,384,512,768,1024,1536,2048]
+  },
+  "non_scaling_params": [
+    {"name":"operation","type":"enum","description":"Operation and timed stage","default":"spmv","values":["spmv","spmm","spgemm_numeric"]},
+    {"name":"pattern","type":"enum","description":"CSR row distribution","default":"banded","values":["banded","irregular"]},
+    {"name":"rhs","type":"int","description":"Dense right-hand columns or zero for sparse B","default":1,"values":[0,1,16,64]},
+    {"name":"vector_add_warmup","type":"enum","description":"Run vector addition before each measured call","default":"true","values":["true","false"]}
+  ],
+  "sweep_groups": [
+    {"size":[32,64,96,128,192,256,384,512,768,1024,1536,2048],"operation":["spmv"],"pattern":["banded","irregular"],"rhs":[1]},
+    {"size":[32,64,96,128,192,256,384,512,768,1024,1536,2048],"operation":["spmm"],"pattern":["banded","irregular"],"rhs":[16,64]},
+    {"size":[32,64,96,128,192,256,384,512],"operation":["spgemm_numeric"],"pattern":["banded","irregular"],"rhs":[0]}
+  ],
+  "kernels":["rocsparse_spmv","rocsparse_spmm","rocsparse_spgemm"]
+}

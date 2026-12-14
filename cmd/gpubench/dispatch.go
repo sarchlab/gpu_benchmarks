@@ -290,7 +290,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		env = append(env, "BENCH_PARAM_verify="+strconv.FormatBool(verify == "on"))
 	}
 	cmd := getBenchCommand(b)
-	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory" || b.Benchmark == "dsl"
+	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory" || bundleVariable(b.Benchmark) != ""
 	stdoutPath := filepath.Join(dir, "benchmark.jsonl")
 	if ownTrace {
 		env = append(env, "GPUBENCH_ROCPROF_OUTPUT="+dir)

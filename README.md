@@ -199,7 +199,7 @@ Benchmark names used in earlier collections map to the current names below. Kern
 | **Tier 2** | Application Benchmarks | Classic GPU benchmark suites: SHOC, PolyBench-GPU, Rodinia, Parboil, HeteroMark, CUDA SDK Extended, NPB-GPU, Altis, Lonestar GPU, Graph Analytics, Chai; financial workloads with unresolved upstream attribution |
 | **Tier 3** | Library Benchmarks | Vendor and third-party library kernels: cuBLAS, CUTLASS, cuFFT, cuSPARSE, cuDNN |
 | **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, TLX, FlyDSL, BabelStream |
-| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, DeepSeek, Qwen, GLM, Phi, Mistral, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
+| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, TinyStories, SmolLM2, DeepSeek, Qwen, GLM, Phi, Mistral, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
 
 ---
 
@@ -348,7 +348,7 @@ gpu_benchmarks/
 │   ├── triton_layer_norm/
 │   ├── triton_dropout/
 │   └── triton_flash_attention/
-├── tier5/                          # ML workloads (31)
+├── tier5/                          # ML workloads (33)
 │   ├── Makefile
 │   ├── resnet50_train/
 │   ├── resnet50_infer/
@@ -362,6 +362,8 @@ gpu_benchmarks/
 │   ├── vllm_offline/
 │   ├── llamacpp_bench/
 │   ├── ollama_bench/
+│   ├── tinystories_inference/
+│   ├── smollm2_inference/
 │   ├── llama_inference/
 │   ├── deepseek_inference/
 │   ├── qwen_inference/
@@ -565,6 +567,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `vllm_offline` | vLLM | Offline batch inference with PagedAttention |
 | `llamacpp_bench` | llama.cpp | llama.cpp subprocess inference throughput |
 | `ollama_bench` | Ollama | Ollama HTTP API inference throughput |
+| [`tinystories_inference`](tier5/llama_common/) | Native HIP | TinyLlamas Stories260K to Stories110M, prefill and greedy decode on gfx942 |
+| [`smollm2_inference`](tier5/llama_common/) | Native HIP | SmolLM2 135M and 360M, prefill and greedy decode on gfx942 |
 | `llama_inference` | PyTorch | LLaMA architecture autoregressive generation |
 | `deepseek_inference` | PyTorch | DeepSeek-style model inference (GQA) |
 | `qwen_inference` | PyTorch | Qwen2 model autoregressive generation |

@@ -37,6 +37,18 @@ class TraceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_dispatch(dict(row, Grid_Size_X=grid+1), case)
 
+    def test_silu_mangled(self):
+        symbol = ("_ZN5aiter18act_and_mul_kernelIDF16_DF16_TnPFfRKT_EXadL_ZNS_11silu_kernelIDF16_"
+                  "EEfS3_EELi8ELb0ELi3ENS_14ActAndMulStoreIDF16_Li8EEEJEEEvNT5_5out_tEPS2_ifDpT6_")
+        for dtype, target in [("fp16", symbol), ("bf16", symbol.replace("DF16_", "DF16b"))]:
+            case = dict(rows=1, dtype=dtype, width=4096)
+            row = dispatch(target, 512, 512)
+            self.assertEqual(validate_dispatch(row, case)["kernel"], target)
+            for wrong in [target.replace("silu", "gelu"), target.replace("Lb0", "Lb1"),
+                          target.replace("Li8", "Li4"), target + ".kd"]:
+                with self.assertRaises(ValueError):
+                    validate_dispatch(dict(row, Kernel_Name=wrong), case)
+
     def test_pairing(self):
         case = dict(rows=5, width=4096, dtype="bf16")
         name = "aiter_silu_and_mul"

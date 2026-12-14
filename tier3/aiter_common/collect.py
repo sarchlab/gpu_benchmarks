@@ -33,7 +33,13 @@ def validate_dispatch(row, case):
         block = 512
         blocks = case["rows"]
         scalar = r"(?:_Float16|__fp16|half)" if fp16 else r"(?:__bf16|std::bfloat16_t)"
-        pattern = rf"act_and_mul_kernel<{scalar},{scalar},.*silu_kernel<{scalar}>.*?,8,false,3,"
+        # ROCm 10.2 can leave the function-pointer template argument mangled.
+        # Match the complete symbol so GELU and clipped variants cannot alias.
+        code = "DF16_" if fp16 else "DF16b"
+        mangled = (f"_ZN5aiter18act_and_mul_kernelI{code}{code}TnPFfRKT_EXadL_ZNS_11silu_kernelI"
+                   f"{code}EEfS3_EELi8ELb0ELi3ENS_14ActAndMulStoreI{code}Li8EEEJEEEvNT5_5out_tEPS2_ifDpT6_")
+        pattern = (rf"^{mangled}$|"
+                   rf"act_and_mul_kernel<{scalar},{scalar},.*silu_kernel<{scalar}>.*?,8,false,3,")
     if not re.search(pattern, name.replace(" ", "")):
         raise ValueError(f"unexpected AITER specialization {name} for {case}")
     for axis, expected in [("Grid", block * blocks), ("Workgroup", block)]:

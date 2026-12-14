@@ -24,6 +24,7 @@ struct Dispatch {
     size_t lds{};
     std::vector<unsigned char> args;
     int count = 0;
+    size_t packed_bytes = 0;
 };
 
 static thread_local Dispatch *active = nullptr;
@@ -54,7 +55,8 @@ static void observe(rocprofiler_callback_tracing_record_t record,
         extra[2] != HIP_LAUNCH_PARAM_BUFFER_SIZE || extra[4] != HIP_LAUNCH_PARAM_END)
         return;
     const auto size = *static_cast<size_t *>(extra[3]);
-    if (size != 136 && size != 192) return;
+    d.packed_bytes = size;
+    if (size != 136 && size != 172 && size != 192) return;
     auto bytes = static_cast<const unsigned char *>(extra[1]);
     d.args.assign(bytes, bytes+size);
 }
@@ -150,7 +152,8 @@ static void select_shape(hipblasLtHandle_t handle, const std::string &dt, int m,
     active = nullptr;
     CHECK(hipDeviceSynchronize());
     if (d.count != 1 || d.args.empty())
-        throw std::runtime_error("expected one supported module launch, observed " + std::to_string(d.count));
+        throw std::runtime_error("expected one supported module launch, observed " + std::to_string(d.count)
+                                 + " with " + std::to_string(d.packed_bytes) + " packed bytes");
     auto bytes = relocate(d, x.ptr, w.ptr, out.ptr);
     const char *name = hipKernelNameRef(d.fn);
     if (!name || !name[0]) throw std::runtime_error("unnamed Lt kernel");

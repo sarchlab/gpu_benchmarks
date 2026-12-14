@@ -22,7 +22,7 @@ def parse(path, shapes):
         data = bytes.fromhex(raw)
         sync = int(sync)
         if (key not in shapes or key in solutions or dt not in ("fp16", "bf16") or
-                len(data) != (192 if sync else 136) or
+                len(data) not in ((192,) if sync else (136, 172)) or
                 struct.unpack_from("<4I", data, 16) != (n, m, 1, k) or
                 not kernel.startswith("Cijk_Alik_Bljk_"+("HHS" if dt == "fp16" else "BBS"))):
             raise ValueError(f"unexpected Lt layout for {key}")

@@ -89,12 +89,58 @@ class TestLlama(unittest.TestCase):
             self.assertEqual(scratch, {"synchronizer": 26214400})
             self.assertEqual([p["buffer"] for p in launch["pointers"]],
                              ["weights", "norm", "qkv", "qkv", "qkv", "synchronizer"])
+            plain = header.replace("\t26214400\t", "\t0\t")
+            for size in (136, 172):
+                path.write_text(plain+data[:size].hex())
+                pointers = parse(path, [key])[key]["pointers"]
+                self.assertEqual([p["offset"] for p in pointers], [32, 40, 72, 80])
+            for bad in (header+data[:172].hex(), plain+data.hex(), plain+data[:144].hex()):
+                path.write_text(bad)
+                with self.assertRaises(ValueError):
+                    parse(path, [key])
             for index in (16, 32, 148):
                 data[index] ^= 1
                 path.write_text(header+data.hex())
                 with self.assertRaises(ValueError):
                     parse(path, [key])
                 data[index] ^= 1
+
+    def test_inverted_starts(self):
+        # The two target intervals reproduce MI300X dispatches 1958 and
+        # 1959. Deliberately shuffle CSV rows to check submission order.
+        intervals = [(1956, "bench_warmer_kernel", 180591400000, 180591450000),
+                     (1957, "lt_begin", 180591500000, 180591503000),
+                     (1958, "silu_mul", 180591506937, 180591511307),
+                     (1959, "projection", 180591506546, 180591515125),
+                     (1960, "lt_end", 180591518000, 180591522000)]
+        plan, = selection([0])
+        plan["launches"] = [dict(trace=k, grid=[256, 1, 1], workgroup=[256, 1, 1])
+                            for k in ("silu_mul", "projection")]
+        with tempfile.TemporaryDirectory() as tmp:
+            trace, report = Path(tmp)/"trace.csv", Path(tmp)/"runs.jsonl"
+            report.write_text(json.dumps(dict(id=0, repetition=1, verified=True,
+                                              tokens=[123]*8, maxima=[2.5]*8)))
+            fields = ["Dispatch_Id", "Kernel_Name", "Start_Timestamp", "End_Timestamp",
+                      "Agent_Id", "Queue_Id", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z",
+                      "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"]
+
+            def check(events):
+                with trace.open("w") as f:
+                    csv.writer(f).writerows([fields, *reversed(events)])
+                return list(pair(trace, report, [plan], 1, {}))
+
+            rows = [[*e, 1, 1, 256, 1, 1, 256, 1, 1] for e in intervals]
+            result = check(rows)
+            self.assertEqual([(x["kernel"], x["start_ns"], x["end_ns"]) for x in result],
+                             [e[1:] for e in intervals[2:4]])
+            self.assertEqual([x["launch"] for x in result], [1, 2])
+            for i, j, val in ((3, 0, 1958), (2, 3, rows[2][2]), (3, 2, rows[1][3]-1),
+                              (2, 3, rows[4][2]+1), (3, 5, 2), (0, 5, 2), (4, 4, 2),
+                              (0, 3, rows[1][2]+1), (3, 1, "silu_mul")):
+                broken = [r.copy() for r in rows]
+                broken[i][j] = val
+                with self.assertRaises(ValueError):
+                    check(broken)
 
     def test_pair(self):
         plan, = selection([0])

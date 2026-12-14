@@ -1,5 +1,6 @@
 """Run independent vector-warmed generation sequences under rocprofv3."""
 import argparse
+import csv
 from hashlib import sha256
 import json
 import math
@@ -11,8 +12,53 @@ import tempfile
 
 from cases import HERE, cases, selection
 
-sys.path.insert(0, str(HERE.parents[1]/"tier3"/"blas_common"))
-from collector import groups
+
+def samples_by_dispatch(trace):
+    # In long generation sequences adjacent rocprofv3 start timestamps can
+    # invert. The HIP host submits on one queue. Keep its Dispatch_Id order
+    # and the raw timestamps, checking every interval against both markers.
+    with trace.open(newline="") as file:
+        records = sorted(csv.DictReader(file), key=lambda row: int(row["Dispatch_Id"]))
+    last_id = warmer = queue = None
+    for row in records:
+        dispatch = int(row["Dispatch_Id"])
+        source = (row["Agent_Id"], row["Queue_Id"])
+        symbol = row["Kernel_Name"]
+        name = symbol.split("(")[0]
+        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        if not symbol or not all(source) or dispatch == last_id or end <= start:
+            raise ValueError(f"invalid dispatch {dispatch}")
+        last_id = dispatch
+        if name == "bench_warmer_kernel":
+            if queue is not None:
+                raise ValueError("warmer inside generation")
+            warmer = (source, end)
+        elif name == "lt_begin":
+            if queue is not None or not warmer or warmer[0] != source or warmer[1] > start:
+                raise ValueError(f"bad begin marker or missing warmer at {dispatch}")
+            queue = source
+            begin_end = latest_end = end
+            launches = []
+        elif name == "lt_end":
+            if source != queue or not launches or start < latest_end:
+                raise ValueError(f"bad end marker at {dispatch}")
+            yield launches, launches[0]["start_ns"] - warmer[1]
+            warmer = queue = None
+        elif queue is not None:
+            if source != queue or start < begin_end:
+                raise ValueError(f"wrong queue or target before begin marker at {dispatch}")
+            latest_end = max(latest_end, end)
+            dims = [int(row[f"{axis}_Size_{xyz}"]) for axis in ("Grid", "Workgroup")
+                    for xyz in "XYZ"]
+            if min(dims) < 1:
+                raise ValueError(f"invalid geometry at {dispatch}")
+            launches.append(dict(kernel=symbol, start_ns=start, end_ns=end,
+                                 grid=dims[:3], workgroup=dims[3:]))
+        else:
+            # Initialization and transfers may issue kernels outside markers.
+            warmer = None
+    if queue is not None or warmer is not None:
+        raise ValueError("incomplete sample")
 
 
 def matches(op, symbol):
@@ -27,7 +73,7 @@ def matches(op, symbol):
 
 
 def pair(trace, reports, plans, repeats, expected):
-    samples = groups(trace, allow_overlap=True)
+    samples = samples_by_dispatch(trace)
     results = iter(json.loads(line) for line in reports.read_text().splitlines())
     for plan in plans:
         count = plan["batch"]*plan["generated"]

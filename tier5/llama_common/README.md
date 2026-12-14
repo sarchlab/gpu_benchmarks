@@ -146,6 +146,9 @@ math. For a mismatch, `--trace` reports per-stage samples. An early token
 difference changes later model inputs.
 
 The collector records the plan and launcher source hashes in `run.json`.
+Within a sample, dispatch IDs give submission order. Adjacent target start
+timestamps can invert even on the same queue. Keep each raw timestamp and
+require every positive-duration interval to lie between both markers.
 It pairs counter-free rocprofv3 CSV records against the verified
 launch sequence and rejects missing warmers, mismatched geometry or kernel
 identity, incomplete sequences and failed repetitions. Keep the raw

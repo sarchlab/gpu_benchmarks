@@ -1,0 +1,77 @@
+{
+    "benchmark": "babelstream",
+    "tier": 4,
+    "suite": "stream",
+    "description": "BabelStream memory bandwidth benchmark implementing five kernels: Copy, Scale, Add, Triad, and Dot. Measures sustained memory bandwidth (GB/s) for each operation pattern.",
+    "language": "cpp",
+    "scaling_param": {
+        "name": "n",
+        "description": "Number of elements in each array",
+        "type": "int",
+        "values": [
+            1024,
+            4096,
+            32768,
+            131072,
+            1048576,
+            4194304
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "threads_per_block",
+            "description": "Number of threads per GPU thread block",
+            "type": "int",
+            "default": 256,
+            "values": [
+                256
+            ]
+        },
+        {
+            "name": "scalar",
+            "description": "Scalar multiplier used in Scale and Triad kernels",
+            "type": "float",
+            "default": 2.0,
+            "values": [
+                2.0
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "copy_kernel",
+        "scale_kernel",
+        "add_kernel",
+        "triad_kernel",
+        "dot_kernel"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 6,
+        "scaling_indices": [
+            0,
+            2,
+            5,
+            7,
+            10,
+            12
+        ],
+        "declared_scaling_values": 20,
+        "non_scaling_combination": {
+            "threads_per_block": 256,
+            "scalar": 2.0
+        },
+        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combinations_considered": 1
+    }
+}

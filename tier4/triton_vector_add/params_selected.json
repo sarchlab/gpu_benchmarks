@@ -1,0 +1,83 @@
+{
+    "benchmark": "triton_vector_add",
+    "tier": 4,
+    "suite": "triton",
+    "description": "Element-wise vector addition of two float32 arrays using Triton. Measures memory bandwidth (GB/s) for a simple read-read-write pattern.",
+    "language": "python",
+    "scaling_param": {
+        "name": "n",
+        "description": "Number of elements in each input/output vector",
+        "type": "int",
+        "values": [
+            1024,
+            4096,
+            32768,
+            131072,
+            1048576,
+            4194304
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "block_size",
+            "description": "Number of elements processed per Triton program instance",
+            "type": "int",
+            "default": 1024,
+            "values": [
+                1024
+            ]
+        },
+        {
+            "name": "dtype",
+            "description": "Data type of input and output tensors",
+            "type": "enum",
+            "default": "float32",
+            "values": [
+                "float32"
+            ]
+        },
+        {
+            "name": "num_warps",
+            "description": "Number of warps per Triton program instance",
+            "type": "int",
+            "default": 4,
+            "values": [
+                4
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "vector_add_kernel"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 6,
+        "scaling_indices": [
+            0,
+            2,
+            5,
+            7,
+            10,
+            12
+        ],
+        "declared_scaling_values": 20,
+        "non_scaling_combination": {
+            "block_size": 1024,
+            "dtype": "float32",
+            "num_warps": 4
+        },
+        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combinations_considered": 1
+    }
+}

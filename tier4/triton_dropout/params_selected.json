@@ -1,0 +1,83 @@
+{
+    "benchmark": "triton_dropout",
+    "tier": 4,
+    "suite": "triton",
+    "description": "Element-wise dropout with inverted scaling using Triton's built-in PRNG. Each element is randomly zeroed with probability p and surviving elements are scaled by 1/(1-p). Measures memory bandwidth (GB/s).",
+    "language": "python",
+    "scaling_param": {
+        "name": "n",
+        "description": "Number of elements in the input/output tensor",
+        "type": "int",
+        "values": [
+            1024,
+            4096,
+            32768,
+            131072,
+            1048576,
+            4194304
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "block_size",
+            "description": "Number of elements processed per Triton program instance",
+            "type": "int",
+            "default": 1024,
+            "values": [
+                1024
+            ]
+        },
+        {
+            "name": "p",
+            "description": "Dropout probability (fraction of elements zeroed)",
+            "type": "float",
+            "default": 0.5,
+            "values": [
+                0.5
+            ]
+        },
+        {
+            "name": "dtype",
+            "description": "Data type of input and output tensors",
+            "type": "enum",
+            "default": "float32",
+            "values": [
+                "float32"
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "dropout_kernel"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 6,
+        "scaling_indices": [
+            0,
+            2,
+            5,
+            7,
+            10,
+            12
+        ],
+        "declared_scaling_values": 20,
+        "non_scaling_combination": {
+            "block_size": 1024,
+            "p": 0.5,
+            "dtype": "float32"
+        },
+        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combinations_considered": 1
+    }
+}

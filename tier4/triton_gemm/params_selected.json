@@ -1,0 +1,93 @@
+{
+    "benchmark": "triton_gemm",
+    "tier": 4,
+    "suite": "triton",
+    "description": "Dense matrix multiplication (C = A @ B) using a tiled Triton kernel with grouped ordering. Measures throughput in TFLOPS for square matrices.",
+    "language": "python",
+    "scaling_param": {
+        "name": "m",
+        "description": "Matrix dimension (MxM square matrices, M=N=K)",
+        "type": "int",
+        "values": [
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "block_m",
+            "description": "Tile size along the M dimension",
+            "type": "int",
+            "default": 128,
+            "values": [
+                128
+            ]
+        },
+        {
+            "name": "block_n",
+            "description": "Tile size along the N dimension",
+            "type": "int",
+            "default": 256,
+            "values": [
+                256
+            ]
+        },
+        {
+            "name": "block_k",
+            "description": "Tile size along the reduction (K) dimension",
+            "type": "int",
+            "default": 64,
+            "values": [
+                64
+            ]
+        },
+        {
+            "name": "group_size_m",
+            "description": "Number of rows grouped for L2 cache locality",
+            "type": "int",
+            "default": 8,
+            "values": [
+                8
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "matmul_kernel"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 6,
+        "scaling_indices": [
+            0,
+            2,
+            4,
+            6,
+            9,
+            12
+        ],
+        "declared_scaling_values": 24,
+        "non_scaling_combination": {
+            "block_m": 128,
+            "block_n": 256,
+            "block_k": 64,
+            "group_size_m": 8
+        },
+        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combinations_considered": 1
+    }
+}

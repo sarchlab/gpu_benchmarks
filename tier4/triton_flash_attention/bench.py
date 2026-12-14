@@ -1,9 +1,11 @@
-import json
 import os
 import sys
 import torch
 import triton
 import triton.language as tl
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import bench_timing as bt  # noqa: E402
 import math
 
 @triton.jit
@@ -75,85 +77,48 @@ def flash_attention_fwd(
              acc.to(tl.float16))
 
 def benchmark():
-    device = 'cuda'
-
-    # Read parameters from environment variables
-    s = int(os.environ.get('BENCH_PARAM_s', '1024'))
-    b = int(os.environ.get('BENCH_PARAM_b', '2'))
-    h = int(os.environ.get('BENCH_PARAM_h', '16'))
-    d = int(os.environ.get('BENCH_PARAM_d', '64'))
-    block_m = int(os.environ.get('BENCH_PARAM_block_m', '128'))
-    block_n = int(os.environ.get('BENCH_PARAM_block_n', '64'))
-    num_warmup = 5
-
+    s = bt.env_param('s', 1024, int)
+    b = bt.env_param('b', 2, int)
+    h = bt.env_param('h', 16, int)
+    d = bt.env_param('d', 64, int)
+    block_m = bt.env_param('block_m', 128, int)
+    block_n = bt.env_param('block_n', 64, int)
+    if s % block_m or s % block_n:
+        # the kernel has no bounds masks: rows past s would be read and written out of bounds
+        sys.exit('s=%d must be a multiple of block_m=%d and block_n=%d' % (s, block_m, block_n))
     BLOCK_D = d
     sm_scale = 1.0 / math.sqrt(d)
+    print(f"Running flash_attention with b={b}, h={h}, s={s}, d={d}, block_m={block_m}, block_n={block_n}",
+          file=sys.stderr)
 
-    print(f"Running flash_attention with b={b}, h={h}, s={s}, d={d}, block_m={block_m}, block_n={block_n}", file=sys.stderr)
-
-    Q = torch.randn((b, h, s, d), device=device, dtype=torch.float16)
-    K = torch.randn((b, h, s, d), device=device, dtype=torch.float16)
-    V = torch.randn((b, h, s, d), device=device, dtype=torch.float16)
+    Q = torch.randn((b, h, s, d), device='cuda', dtype=torch.float16)
+    K = torch.randn((b, h, s, d), device='cuda', dtype=torch.float16)
+    V = torch.randn((b, h, s, d), device='cuda', dtype=torch.float16)
     O = torch.empty_like(Q)
-
     grid = (triton.cdiv(s, block_m), b * h)
-
-    # Warmup
-    for _ in range(num_warmup):
-        flash_attention_fwd[grid](
-            Q, K, V, O,
+    args = (Q, K, V, O,
             Q.stride(0), Q.stride(1), Q.stride(2), Q.stride(3),
             K.stride(0), K.stride(1), K.stride(2), K.stride(3),
             V.stride(0), V.stride(1), V.stride(2), V.stride(3),
             O.stride(0), O.stride(1), O.stride(2), O.stride(3),
-            h, s, sm_scale,
-            BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_D=BLOCK_D,
-        )
-    torch.cuda.synchronize()
+            h, s, sm_scale)
+    kw = dict(BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_D=BLOCK_D)
+    bt.precompile(flash_attention_fwd, grid, *args, **kw)
 
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    start.record()
-    for _ in range(5):
-        flash_attention_fwd[grid](
-            Q, K, V, O,
-            Q.stride(0), Q.stride(1), Q.stride(2), Q.stride(3),
-            K.stride(0), K.stride(1), K.stride(2), K.stride(3),
-            V.stride(0), V.stride(1), V.stride(2), V.stride(3),
-            O.stride(0), O.stride(1), O.stride(2), O.stride(3),
-            h, s, sm_scale,
-            BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_D=BLOCK_D,
-        )
-    end.record()
-    torch.cuda.synchronize()
-    avg_ms = start.elapsed_time(end) / 5
+    rec = bt.Recorder({'s': s, 'b': b, 'h': h, 'd': d, 'block_m': block_m, 'block_n': block_n})
+    rec.run('flash_attention_fwd', lambda: flash_attention_fwd[grid](*args, **kw))
 
-    tflops = 4 * b * h * s * s * d / (avg_ms / 1000) / 1e12
+    # fp32 reference on the host, one (batch, head) at a time; the kernel rounds P to fp16
+    q, k, v, o = (t.cpu().float() for t in (Q, K, V, O))
+    err = 0.0
+    for i in range(b):
+        for j in range(h):
+            p = torch.softmax((q[i, j] @ k[i, j].T) * sm_scale, dim=-1)
+            err = max(err, (o[i, j] - p @ v[i, j]).abs().max().item())
+    if err > 2e-2:
+        sys.exit('verification MISMATCH: max abs error %.3g' % err)
+    rec.emit()
 
-    params = {
-        "s": s,
-        "b": b,
-        "h": h,
-        "d": d,
-        "block_m": block_m,
-        "block_n": block_n,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "flash_attention_fwd",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "tflops", "value": tflops},
-        ],
-    }))
 
 if __name__ == '__main__':
     benchmark()

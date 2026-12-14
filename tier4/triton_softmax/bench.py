@@ -1,9 +1,11 @@
-import json
 import os
 import sys
 import torch
 import triton
 import triton.language as tl
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import bench_timing as bt  # noqa: E402
 
 @triton.jit
 def softmax_kernel(
@@ -29,80 +31,35 @@ def softmax_kernel(
     output_ptrs = output_row_start_ptr + col_offsets
     tl.store(output_ptrs, softmax_output, mask=mask)
 
+DTYPES = {'float16': torch.float16, 'float32': torch.float32, 'float64': torch.float64}
+TOL = {'float16': 1e-2, 'float32': 1e-5, 'float64': 1e-12}
+
+
 def benchmark():
-    device = 'cuda'
-
-    # Read parameters from environment variables
-    n = int(os.environ.get('BENCH_PARAM_n', '4096'))
-    m = int(os.environ.get('BENCH_PARAM_m', '4096'))
-    num_warps = int(os.environ.get('BENCH_PARAM_num_warps', '4'))
-    dtype_str = os.environ.get('BENCH_PARAM_dtype', 'float32')
-    num_warmup = 5
-
-    dtype_map = {'float16': torch.float16, 'float32': torch.float32, 'float64': torch.float64}
-    dtype = dtype_map.get(dtype_str, torch.float32)
-    bytes_per_elem = torch.tensor([], dtype=dtype).element_size()
-
+    n = bt.env_param('n', 4096, int)
+    m = bt.env_param('m', 4096, int)
+    num_warps = bt.env_param('num_warps', 4, int)
+    dtype_str = bt.env_param('dtype', 'float32')
+    dtype = DTYPES[dtype_str]
     BLOCK_SIZE = triton.next_power_of_2(n)
-
     print(f"Running triton_softmax with m={m}, n={n}, dtype={dtype_str}, num_warps={num_warps}", file=sys.stderr)
 
-    x = torch.rand((m, n), device=device, dtype=dtype)
+    x = torch.rand((m, n), device='cuda', dtype=dtype)
     y = torch.empty_like(x)
-
     grid = (m,)
+    bt.precompile(softmax_kernel, grid, y, x, x.stride(0), y.stride(0), n,
+                  BLOCK_SIZE=BLOCK_SIZE, num_warps=num_warps)
 
-    # Warmup
-    for _ in range(num_warmup):
-        softmax_kernel[grid](
-            y, x,
-            x.stride(0), y.stride(0),
-            n,
-            BLOCK_SIZE=BLOCK_SIZE,
-            num_warps=num_warps,
-        )
-    torch.cuda.synchronize()
+    rec = bt.Recorder({'n': n, 'm': m, 'dtype': dtype_str, 'num_warps': num_warps})
+    rec.run('softmax_kernel', lambda: softmax_kernel[grid](y, x, x.stride(0), y.stride(0), n,
+                                                           BLOCK_SIZE=BLOCK_SIZE, num_warps=num_warps))
 
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    start.record()
-    for _ in range(5):
-        softmax_kernel[grid](
-            y, x,
-            x.stride(0), y.stride(0),
-            n,
-            BLOCK_SIZE=BLOCK_SIZE,
-            num_warps=num_warps,
-        )
-    end.record()
-    torch.cuda.synchronize()
-    avg_ms = start.elapsed_time(end) / 5
+    ref = torch.softmax(x.cpu().double(), dim=1)
+    err = ((y.cpu().double() - ref).abs() / ref.abs().clamp_min(1e-30)).max().item()
+    if err > 100 * TOL[dtype_str]:
+        sys.exit('verification MISMATCH: max relative error %.3g' % err)
+    rec.emit()
 
-    # GB/s: read input + write output = 2 * m * n * bytes_per_elem
-    gb_s = 2 * m * n * bytes_per_elem / (avg_ms / 1000) / 1e9
-
-    params = {
-        "n": n,
-        "m": m,
-        "dtype": dtype_str,
-        "num_warps": num_warps,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "softmax_kernel",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "bandwidth_gbps", "value": gb_s},
-        ],
-    }))
 
 if __name__ == '__main__':
     benchmark()

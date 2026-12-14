@@ -1,0 +1,103 @@
+{
+    "benchmark": "triton_flash_attention",
+    "tier": 4,
+    "suite": "triton",
+    "description": "Flash Attention forward pass using online softmax in Triton. Computes scaled dot-product attention (Q @ K^T / sqrt(D), softmax, @ V) with tiled I/O to avoid materializing the full attention matrix. Measures throughput in TFLOPS.",
+    "language": "python",
+    "scaling_param": {
+        "name": "s",
+        "description": "Sequence length (number of tokens); attention is O(S^2) in computation",
+        "type": "int",
+        "values": [
+            128,
+            256,
+            512,
+            1024,
+            2048,
+            4096
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "b",
+            "description": "Batch size",
+            "type": "int",
+            "default": 2,
+            "values": [
+                2
+            ]
+        },
+        {
+            "name": "h",
+            "description": "Number of attention heads",
+            "type": "int",
+            "default": 16,
+            "values": [
+                16
+            ]
+        },
+        {
+            "name": "d",
+            "description": "Head dimension (embedding size per head)",
+            "type": "int",
+            "default": 64,
+            "values": [
+                64
+            ]
+        },
+        {
+            "name": "block_m",
+            "description": "Tile size along the query sequence dimension",
+            "type": "int",
+            "default": 128,
+            "values": [
+                128
+            ]
+        },
+        {
+            "name": "block_n",
+            "description": "Tile size along the key/value sequence dimension",
+            "type": "int",
+            "default": 64,
+            "values": [
+                64
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "flash_attention_fwd"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 6,
+        "scaling_indices": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+        ],
+        "declared_scaling_values": 9,
+        "non_scaling_combination": {
+            "b": 2,
+            "h": 16,
+            "d": 64,
+            "block_m": 128,
+            "block_n": 64
+        },
+        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combinations_considered": 1
+    }
+}

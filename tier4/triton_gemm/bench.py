@@ -1,9 +1,11 @@
-import json
 import os
 import sys
 import torch
 import triton
 import triton.language as tl
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import bench_timing as bt  # noqa: E402
 
 @triton.jit
 def matmul_kernel(
@@ -49,82 +51,36 @@ def matmul_kernel(
     tl.store(c_ptrs, c, mask=c_mask)
 
 def benchmark():
-    device = 'cuda'
+    m = bt.env_param('m', 4096, int)
+    block_m = bt.env_param('block_m', 128, int)
+    block_n = bt.env_param('block_n', 256, int)
+    block_k = bt.env_param('block_k', 64, int)
+    group_size_m = bt.env_param('group_size_m', 8, int)
+    M_dim, N_dim, K_dim = m, m, m          # square matrices: M = N = K
+    print(f"Running triton_gemm with m={m}, block_m={block_m}, block_n={block_n}, block_k={block_k}, "
+          f"group_size_m={group_size_m}", file=sys.stderr)
 
-    # Read parameters from environment variables
-    m = int(os.environ.get('BENCH_PARAM_m', '4096'))
-    block_m = int(os.environ.get('BENCH_PARAM_block_m', '128'))
-    block_n = int(os.environ.get('BENCH_PARAM_block_n', '256'))
-    block_k = int(os.environ.get('BENCH_PARAM_block_k', '64'))
-    group_size_m = int(os.environ.get('BENCH_PARAM_group_size_m', '8'))
-    num_warmup = 5
+    a = torch.rand((M_dim, K_dim), device='cuda', dtype=torch.float32)
+    b = torch.rand((K_dim, N_dim), device='cuda', dtype=torch.float32)
+    c = torch.empty((M_dim, N_dim), device='cuda', dtype=torch.float32)
+    grid = (triton.cdiv(M_dim, block_m) * triton.cdiv(N_dim, block_n),)
+    args = (a, b, c, M_dim, N_dim, K_dim, a.stride(0), a.stride(1), b.stride(0), b.stride(1),
+            c.stride(0), c.stride(1))
+    kw = dict(BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_K=block_k, GROUP_SIZE_M=group_size_m)
+    bt.precompile(matmul_kernel, grid, *args, **kw)
 
-    # Square matrices: M = N = K
-    M_dim, N_dim, K_dim = m, m, m
+    rec = bt.Recorder({'m': m, 'block_m': block_m, 'block_n': block_n, 'block_k': block_k,
+                       'group_size_m': group_size_m})
+    rec.run('matmul_kernel', lambda: matmul_kernel[grid](*args, **kw))
 
-    print(f"Running triton_gemm with m={m}, block_m={block_m}, block_n={block_n}, block_k={block_k}, group_size_m={group_size_m}", file=sys.stderr)
+    # tl.dot on fp32 inputs uses TF32 tensor cores (10-bit mantissa); inputs are in [0, 1),
+    # so the sums have no cancellation and a relative bound is meaningful
+    ref = a.cpu().double() @ b.cpu().double()
+    err = ((c.cpu().double() - ref).abs() / ref.abs().clamp_min(1e-30)).max().item()
+    if err > 5e-3:
+        sys.exit('verification MISMATCH: max relative error %.3g' % err)
+    rec.emit()
 
-    a = torch.rand((M_dim, K_dim), device=device, dtype=torch.float32)
-    b = torch.rand((K_dim, N_dim), device=device, dtype=torch.float32)
-    c = torch.empty((M_dim, N_dim), device=device, dtype=torch.float32)
-
-    grid = lambda meta: (triton.cdiv(M_dim, meta['BLOCK_M']) * triton.cdiv(N_dim, meta['BLOCK_N']),)
-
-    # Warmup
-    for _ in range(num_warmup):
-        matmul_kernel[grid](
-            a, b, c,
-            M_dim, N_dim, K_dim,
-            a.stride(0), a.stride(1),
-            b.stride(0), b.stride(1),
-            c.stride(0), c.stride(1),
-            BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_K=block_k,
-            GROUP_SIZE_M=group_size_m,
-        )
-    torch.cuda.synchronize()
-
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    start.record()
-    for _ in range(5):
-        matmul_kernel[grid](
-            a, b, c,
-            M_dim, N_dim, K_dim,
-            a.stride(0), a.stride(1),
-            b.stride(0), b.stride(1),
-            c.stride(0), c.stride(1),
-            BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_K=block_k,
-            GROUP_SIZE_M=group_size_m,
-        )
-    end.record()
-    torch.cuda.synchronize()
-    avg_ms = start.elapsed_time(end) / 5
-
-    tflops = 2 * M_dim * N_dim * K_dim / (avg_ms / 1000) / 1e12
-
-    params = {
-        "m": m,
-        "block_m": block_m,
-        "block_n": block_n,
-        "block_k": block_k,
-        "group_size_m": group_size_m,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "matmul_kernel",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "tflops", "value": tflops},
-        ],
-    }))
 
 if __name__ == '__main__':
     benchmark()

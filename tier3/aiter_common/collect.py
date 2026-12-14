@@ -1,4 +1,4 @@
-"""Validate a single MI300X AITER RoPE or SiLU trace and matching host log."""
+"""Validate a single MI300X AITER kernel trace and matching host log."""
 import argparse
 import csv
 import json
@@ -17,8 +17,32 @@ def read_plan(path, fields, rows):
     return [allowed[line] for line in lines]
 
 
+FLASH = ("aiter::fmha_fwd_hd128_bf16_causal_rtne", "_ZN5aiter31fmha_fwd_hd128_bf16_causal_rtneE")
+PAGED = ("aiter::pa_bf16_noquant_gqa8_1tg_4w", "_ZN5aiter27pa_bf16_noquant_gqa8_1tg_4wE")
+
+
+def attention_dispatch(row, case):
+    if "tokens" in case:
+        names = FLASH
+        block = 512
+        grid = [block*((case["tokens"]+511)//512), 8, 1]
+    else:
+        names = PAGED
+        block = 256
+        grid = [block, case["batch"], 1]
+    name = row["Kernel_Name"]
+    if name not in names:
+        raise ValueError(f"unexpected assembly kernel {name} for {case}")
+    for axis, expected in [("Grid", grid), ("Workgroup", [block, 1, 1])]:
+        if [int(row[f"{axis}_Size_{xyz}"]) for xyz in "XYZ"] != expected:
+            raise ValueError(f"unexpected {axis} for {case}")
+    return dict(kernel=name, grid=grid, workgroup=[block, 1, 1])
+
+
 def validate_dispatch(row, case):
     name = row["Kernel_Name"]
+    if "tokens" in case or "context" in case:
+        return attention_dispatch(row, case)
     fp16 = case["dtype"] == "fp16"
     if "heads" in case:
         # MI300X has 304 CUs. Even at 2048 rows the VP=2 candidate
@@ -61,7 +85,8 @@ def targets(trace):
         last = dispatch
         if name.split("(")[0] == "bench_warmer_kernel":
             warm = (row["Agent_Id"], end)
-        elif "kn_entry_1c_sbhd_cached_indirect" in name or "act_and_mul_kernel" in name:
+        elif (name in FLASH or name in PAGED or "kn_entry_1c_sbhd_cached_indirect" in name
+              or "act_and_mul_kernel" in name):
             if not warm or row["Agent_Id"] != warm[0] or start < warm[1]:
                 raise ValueError(f"absent or incomplete same-device warmer at {dispatch}")
             yield row, start, end
@@ -79,8 +104,11 @@ def collect(trace, stdout, name, plan, repeats):
     samples = targets(trace)
     result = []
     for case in plan:
-        columns = case["heads"]*128 if "heads" in case else case["width"]
-        verification = "full" if case["rows"] * columns <= 4096 else "sampled"
+        if "context" in case or "tokens" in case:
+            verification = "full" if "context" in case else "sampled"
+        else:
+            columns = case["heads"]*128 if "heads" in case else case["width"]
+            verification = "full" if case["rows"] * columns <= 4096 else "sampled"
         previous = None
         for i in range(repeats):
             event = next(events, {})

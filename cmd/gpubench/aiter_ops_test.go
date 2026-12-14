@@ -10,7 +10,16 @@ import (
 
 func TestAiterOpsSweeps(t *testing.T) {
 	root := filepath.Join("..", "..")
-	for name, axis := range map[string]string{"aiter_rope": "heads", "aiter_silu_and_mul": "width"} {
+	for _, spec := range []struct {
+		name, scale, axis string
+		points, series    int
+	}{
+		{"aiter_rope", "rows", "heads", 21, 4},
+		{"aiter_silu_and_mul", "rows", "width", 21, 4},
+		{"aiter_flash_attention", "tokens", "kv_heads", 18, 2},
+		{"aiter_paged_attention", "context", "batch", 24, 2},
+	} {
+		name, axis := spec.name, spec.axis
 		t.Run(name, func(t *testing.T) {
 			if len(discoverBenchmarks(root, nil, "", name, "cuda")) != 0 {
 				t.Fatal("unexpected CUDA registration")
@@ -27,19 +36,26 @@ func TestAiterOpsSweeps(t *testing.T) {
 				t.Fatal(err)
 			}
 			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-			if lines[0] != "rows\t"+axis+"\tdtype" {
+			header := spec.scale + "\t" + axis
+			if spec.scale == "rows" {
+				header += "\tdtype"
+			}
+			if lines[0] != header {
 				t.Fatalf("unexpected header %q", lines[0])
 			}
 			want := map[string]bool{}
 			for _, row := range lines[1:] {
 				want[row] = true
 			}
-			if len(want) != 84 || len(generateConfigs(p, false, nil, nil)) != 21 {
-				t.Fatal("expected 21 row counts for each of four settings")
+			if len(want) != spec.points*spec.series || len(generateConfigs(p, false, nil, nil)) != spec.points {
+				t.Fatalf("expected %d points per series and %d series", spec.points, spec.series)
 			}
 			for _, cfg := range generateConfigs(p, true, nil, nil) {
 				ns := cfg.NSDict
-				key := fmt.Sprintf("%v\t%v\t%s", cfg.ScalingValue, ns[axis], ns["dtype"])
+				key := fmt.Sprintf("%v\t%v", cfg.ScalingValue, ns[axis])
+				if spec.scale == "rows" {
+					key += "\t" + ns["dtype"].(string)
+				}
 				if !want[key] || ns["vector_add_warmup"] != "true" {
 					t.Fatalf("unexpected or unheated case %s", key)
 				}

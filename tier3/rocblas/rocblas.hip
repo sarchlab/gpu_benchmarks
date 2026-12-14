@@ -72,7 +72,11 @@ static void run(rocblas_handle handle, bench_timer_t& timer, const Buffer<uint8_
         BENCH_TIMING_CHECK(hipMemset(d.ptr, 0, d.bytes));
         BENCH_TIMING_CHECK(hipDeviceSynchronize());
         if (warm) bench_warmer_run();
-        if (sweep) lt_begin<<<1,1>>>();
+        if (sweep) {
+            // Ensure rocprofv3 records the marker's end before the first BLAS dispatch.
+            lt_begin<<<1,1>>>();
+            BENCH_TIMING_CHECK(hipDeviceSynchronize());
+        }
         bench_lap_begin(&timer, nullptr);
         launch(handle, c, a.ptr, b.ptr, d.ptr);
         auto lap = bench_lap_end(&timer, nullptr);

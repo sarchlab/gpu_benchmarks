@@ -1,4 +1,4 @@
-"""Synthetic checks for the two AITER single-dispatch traces."""
+"""Synthetic checks for AITER single-dispatch traces."""
 import csv
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tier3/aiter_common"))
 from collect import collect, validate_dispatch
+import attention_object
 
 ROPE = ("void aiter::kn_entry_1c_sbhd_cached_indirect<aiter::OpCachedFwd, 0, true, false, "
         "true, true, 1, __half, float, int>(...)")
@@ -48,6 +49,27 @@ class TraceTest(unittest.TestCase):
                           target.replace("Li8", "Li4"), target + ".kd"]:
                 with self.assertRaises(ValueError):
                     validate_dispatch(dict(row, Kernel_Name=wrong), case)
+
+    def test_reject_corrupt_object(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            name = str(Path(tmp) / "test")
+            Path(name + ".hsaco").write_bytes(b"invalid")
+            attention_object.IMAGES[name] = attention_object.IMAGES["aiter_flash_attention"]
+            self.addCleanup(attention_object.IMAGES.pop, name)
+            with self.assertRaisesRegex(ValueError, "pinned gfx942"):
+                attention_object.build(name)
+
+    def test_attention(self):
+        for case, name, block, y in [
+            (dict(tokens=511, kv_heads=1), "aiter::fmha_fwd_hd128_bf16_causal_rtne", 512, 8),
+            (dict(context=17, batch=4), "_ZN5aiter27pa_bf16_noquant_gqa8_1tg_4wE", 256, 4),
+        ]:
+            row = dict(dispatch(name, block, block), Grid_Size_Y=y)
+            self.assertEqual(validate_dispatch(row, case)["grid"], [block, y, 1])
+            for invalid in [dict(row, Grid_Size_Y=1), dict(row, Workgroup_Size_X=32),
+                            dict(row, Kernel_Name=name+".kd")]:
+                with self.assertRaises(ValueError):
+                    validate_dispatch(invalid, case)
 
     def test_pairing(self):
         case = dict(rows=5, width=4096, dtype="bf16")

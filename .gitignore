@@ -58,6 +58,9 @@ tier3/*/*
 !tier3/*/*.h
 !tier3/*/*.metal
 !tier3/*/*.mm
+!tier3/hipblaslt_gemm/params.json
+!tier3/hipblaslt_gemm/cases.py
+!tier3/hipblaslt_gemm/collect.py
 tier4/babelstream/babelstream
 
 # Python cache

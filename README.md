@@ -312,11 +312,12 @@ gpu_benchmarks/
 │   ├── graph_tc/
 │   ├── chai_hsto/
 │   └── chai_cedd/
-├── tier3/                          # Library benchmarks (11)
+├── tier3/                          # Library benchmarks (12)
 │   ├── Makefile
 │   ├── cublas_sgemm/
 │   ├── cublas_dgemm/
 │   ├── cublas_hgemm/
+│   ├── hipblaslt_gemm/
 │   ├── cublas_gemv/
 │   ├── cublas_batched_gemm/
 │   ├── cudnn_conv/
@@ -497,6 +498,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `cublas_sgemm` | cuBLAS | Single-precision GEMM |
 | `cublas_dgemm` | cuBLAS | Double-precision GEMM |
 | `cublas_hgemm` | cuBLAS | Half-precision GEMM |
+| [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |
 | `cublas_gemv` | cuBLAS | Matrix-vector multiplication |
 | `cublas_batched_gemm` | cuBLAS | Batched GEMM |
 | `cudnn_conv` | cuDNN | Convolution (forward + backward) |

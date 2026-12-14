@@ -325,6 +325,43 @@ func validateExclusions(raw interface{}, params []interface{}) []string {
 	return errs
 }
 
+// Sweep groups must specify each workload dimension, never measurement controls.
+func validateSweepGroups(raw interface{}, sp map[string]interface{}, nsp []interface{}) []string {
+	groups, ok := raw.([]interface{})
+	if !ok || len(groups) == 0 {
+		return []string{"sweep_groups must be a non-empty array"}
+	}
+	allowed := map[string][]interface{}{}
+	for _, item := range append([]interface{}{sp}, nsp...) {
+		param, _ := item.(map[string]interface{})
+		name, _ := param["name"].(string)
+		if !measurementParams[name] {
+			allowed[name], _ = param["values"].([]interface{})
+		}
+	}
+	var errs []string
+	for i, item := range groups {
+		group, _ := item.(map[string]interface{})
+		if len(group) != len(allowed) {
+			errs = append(errs, fmt.Sprintf("sweep_groups[%d] must specify every workload dimension exactly once", i))
+		}
+		for name, values := range allowed {
+			label := fmt.Sprintf("sweep_groups[%d].%s", i, name)
+			subset, _ := group[name].([]interface{})
+			if len(subset) == 0 {
+				errs = append(errs, label+" must be a non-empty array")
+			}
+			errs = append(errs, checkDuplicateValues(subset, label)...)
+			for _, v := range subset {
+				if !slices.ContainsFunc(values, func(a interface{}) bool { return reflect.DeepEqual(a, v) }) {
+					errs = append(errs, label+" contains an undeclared value")
+				}
+			}
+		}
+	}
+	return errs
+}
+
 func validateParams(params map[string]interface{}, paramsPath string) (errs, warns []string) {
 	bdir := manifestBenchDir(paramsPath)
 	dirName := filepath.Base(bdir)
@@ -500,6 +537,10 @@ func validateParams(params map[string]interface{}, paramsPath string) (errs, war
 				}
 			}
 		}
+	}
+
+	if raw, present := params["sweep_groups"]; present {
+		errs = append(errs, validateSweepGroups(raw, sp, nspList)...)
 	}
 
 	if raw, present := params["exclude_non_scaling"]; present {

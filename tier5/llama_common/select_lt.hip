@@ -56,7 +56,7 @@ static void observe(rocprofiler_callback_tracing_record_t record,
         return;
     const auto size = *static_cast<size_t *>(extra[3]);
     d.packed_bytes = size;
-    if (size != 136 && size != 172 && size != 192) return;
+    if (size != 136 && size != 156 && size != 172 && size != 192) return;
     auto bytes = static_cast<const unsigned char *>(extra[1]);
     d.args.assign(bytes, bytes+size);
 }
@@ -111,9 +111,12 @@ static size_t relocate(Dispatch &d, void *x, void *w, void *out) {
     if (clear(32) != w || clear(40) != x || clear(72) != out || clear(80) != out)
         throw std::runtime_error("unexpected Lt matrix slots");
     size_t bytes = 0;
-    if (d.args.size() == 192) {
-        if (clear(140) != out) throw std::runtime_error("unknown split-K workspace");
-        auto sync = clear(148);
+    if (d.args.size() == 156 || d.args.size() == 192) {
+        // Tensile inserts 36 bytes of epilogue arguments in the bias-capable
+        // split-K specialization. Neither variant needs a workspace here.
+        const int split = d.args.size() == 156 ? 104 : 140;
+        if (clear(split) != out) throw std::runtime_error("unknown split-K workspace");
+        auto sync = clear(split+8);
         hipDeviceptr_t base{};
         CHECK(hipMemGetAddressRange(&base, &bytes, sync));
         if (base != sync || !bytes) throw std::runtime_error("unexpected synchronizer");
@@ -146,16 +149,22 @@ static void select_shape(hipblasLtHandle_t handle, const std::string &dt, int m,
     Dispatch d;
     float alpha = 1, beta = 0;
     active = &d;
-    CHECK(hipblasLtMatmul(handle, desc, &alpha, w.ptr, w.layout, x.ptr, x.layout,
-                           &beta, out.ptr, out.layout, out.ptr, out.layout,
-                           &algo.algo, nullptr, 0, nullptr));
+    const auto result = hipblasLtMatmul(handle, desc, &alpha, w.ptr, w.layout, x.ptr, x.layout,
+                                        &beta, out.ptr, out.layout, out.ptr, out.layout,
+                                        &algo.algo, nullptr, 0, nullptr);
     active = nullptr;
+    CHECK(result);
     CHECK(hipDeviceSynchronize());
+    CHECK(hipblasLtMatmulDescDestroy(desc));
+    CHECK(hipblasLtMatmulPreferenceDestroy(pref));
+    std::cerr << " launches=" << d.count << " packed=" << d.packed_bytes;
+    const char *name = d.fn ? hipKernelNameRef(d.fn) : nullptr;
+    if (name) std::cerr << " kernel=" << std::string(name).substr(0, 96);
+    std::cerr << std::endl;
     if (d.count != 1 || d.args.empty())
         throw std::runtime_error("expected one supported module launch, observed " + std::to_string(d.count)
                                  + " with " + std::to_string(d.packed_bytes) + " packed bytes");
     auto bytes = relocate(d, x.ptr, w.ptr, out.ptr);
-    const char *name = hipKernelNameRef(d.fn);
     if (!name || !name[0]) throw std::runtime_error("unnamed Lt kernel");
     std::cout << dt << ' ' << m << ' ' << n << ' ' << k << '\t' << name
               << '\t' << d.grid.x << ',' << d.grid.y << ',' << d.grid.z
@@ -163,8 +172,6 @@ static void select_shape(hipblasLtHandle_t handle, const std::string &dt, int m,
               << '\t' << d.lds << '\t' << bytes << '\t';
     for (auto v : d.args) std::cout << std::hex << std::setw(2) << std::setfill('0') << int(v);
     std::cout << std::dec << std::endl;
-    CHECK(hipblasLtMatmulDescDestroy(desc));
-    CHECK(hipblasLtMatmulPreferenceDestroy(pref));
 }
 
 int main() try {
@@ -178,12 +185,21 @@ int main() try {
     CHECK(hipblasLtCreate(&handle));
     std::string dt;
     int m, n, k;
+    int failures = 0;
     while (std::cin >> dt >> m >> n >> k) {
-        std::cerr << dt << " " << m << " " << n << " " << k << std::endl;
-        select_shape(handle, dt, m, n, k);
+        std::cerr << dt << " " << m << " " << n << " " << k << std::flush;
+        try {
+            select_shape(handle, dt, m, n, k);
+        } catch (const std::exception &e) {
+            // Report every unsupported layout in one diagnostic run. A partial
+            // selection is an error and the catalog builder also checks coverage.
+            std::cerr << "\nFAILED " << dt << " " << m << " " << n << " " << k
+                      << " " << e.what() << std::endl;
+            ++failures;
+        }
     }
     CHECK(hipblasLtDestroy(handle));
-    return 0;
+    return failures || !std::cin.eof() || !std::cout ? 1 : 0;
 } catch (const std::exception &e) {
     std::cerr << e.what() << std::endl;
     return 1;

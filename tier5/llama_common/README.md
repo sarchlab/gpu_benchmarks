@@ -99,7 +99,10 @@ notifications only for the selection process. It verifies and replaces
 the known matrix and synchronization pointers in each launch. The
 selector records the matrix shapes, native symbols, launch dimensions
 and scalar arguments. An unrecognized ABI fails selection. The full
-sweep needs 392 distinct Lt shapes. No API tracing runs during measurement.
+sweep needs 392 distinct Lt shapes. Each shape reports its launch count,
+packed argument length and kernel prefix on standard error. The selector
+continues after a failed shape and exits unsuccessfully if any shape failed.
+Do not use an incomplete selection. No API tracing runs during measurement.
 If unpacking on another machine, use `lt.py --from-tsv --bundle "$BUNDLE"
 --library <exact-gfx942-library-directory>` with the unmodified `lt.tsv`
 and `shapes.txt` saved from the selector and the identical ROCm installation.

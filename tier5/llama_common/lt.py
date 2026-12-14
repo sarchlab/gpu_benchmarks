@@ -22,15 +22,16 @@ def parse(path, shapes):
         data = bytes.fromhex(raw)
         sync = int(sync)
         if (key not in shapes or key in solutions or dt not in ("fp16", "bf16") or
-                len(data) not in ((192,) if sync else (136, 172)) or
+                sync < 0 or len(data) not in ((156, 192) if sync else (136, 172)) or
                 struct.unpack_from("<4I", data, 16) != (n, m, 1, k) or
                 not kernel.startswith("Cijk_Alik_Bljk_"+("HHS" if dt == "fp16" else "BBS"))):
             raise ValueError(f"unexpected Lt layout for {key}")
         pointers = [dict(buffer=name, offset=i, addend=0)
                     for i, name in ((32, "w"), (40, "x"), (72, "out"), (80, "out"))]
         if sync:
-            pointers.append(dict(buffer="out", offset=140, addend=0))
-            pointers.append(dict(buffer="synchronizer", offset=148, addend=0, bytes=sync))
+            split = 104 if len(data) == 156 else 140
+            pointers.append(dict(buffer="out", offset=split, addend=0))
+            pointers.append(dict(buffer="synchronizer", offset=split+8, addend=0, bytes=sync))
         if any(data[p["offset"]:p["offset"]+8] != bytes(8) for p in pointers):
             raise ValueError("unrelocated pointer")
         solutions[key] = dict(kernel=kernel, trace=kernel, grid=list(map(int, grid.split(","))),

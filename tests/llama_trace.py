@@ -89,12 +89,24 @@ class TestLlama(unittest.TestCase):
             self.assertEqual(scratch, {"synchronizer": 26214400})
             self.assertEqual([p["buffer"] for p in launch["pointers"]],
                              ["weights", "norm", "qkv", "qkv", "qkv", "synchronizer"])
+            self.assertEqual([p["offset"] for p in launch["pointers"]][-2:], [140, 148])
+            path.write_text(header+data[:156].hex())
+            narrow = bind_lt(call, parse(path, [key])[key], {})
+            self.assertEqual([p["buffer"] for p in narrow["pointers"]][-2:], ["qkv", "synchronizer"])
+            self.assertEqual([p["offset"] for p in narrow["pointers"]][-2:], [104, 112])
+            for index in (104, 112):
+                bad = data[:156]
+                bad[index] = 1
+                path.write_text(header+bad.hex())
+                with self.assertRaises(ValueError):
+                    parse(path, [key])
             plain = header.replace("\t26214400\t", "\t0\t")
             for size in (136, 172):
                 path.write_text(plain+data[:size].hex())
                 pointers = parse(path, [key])[key]["pointers"]
                 self.assertEqual([p["offset"] for p in pointers], [32, 40, 72, 80])
-            for bad in (header+data[:172].hex(), plain+data.hex(), plain+data[:144].hex()):
+            for bad in (header+data[:172].hex(), plain+data.hex(), plain+data[:144].hex(),
+                        plain+data[:156].hex()):
                 path.write_text(bad)
                 with self.assertRaises(ValueError):
                     parse(path, [key])

@@ -464,13 +464,17 @@ def report_data(gt, sims, version, prof='event'):
         for mode in MODES:
             bd[mode] = agg([c['traj'][mode] for c in clist])
         out.append(bd)
-    out.sort(key=lambda b: (b['suite'], b['short']))
+    # Tier first (tier1 microbenchmarks, tier2 suites, tier3 libraries), then by name.
+    stier = {}
+    for b in out:
+        stier[b['suite']] = min(stier.get(b['suite'], b['tier']), b['tier'])
+    out.sort(key=lambda b: (stier[b['suite']], b['suite'], b['short']))
     suites = {}
     for b in out:
         suites.setdefault(b['suite'], []).append(b)
     slist = []
-    for sname, bs in sorted(suites.items()):
-        d = {'name': sname, 'nb': len(bs), 'nc': sum(b['n'] for b in bs)}
+    for sname, bs in sorted(suites.items(), key=lambda kv: (stier[kv[0]], kv[0])):
+        d = {'name': sname, 'tier': stier[sname], 'nb': len(bs), 'nc': sum(b['n'] for b in bs)}
         for mode in MODES:
             d[mode] = agg([c['traj'][mode] for b in bs for c in b['combos']])
         slist.append(d)
@@ -806,13 +810,13 @@ def report_tab(data, version, n_sim_ok, prof='event'):
     note = '<div class="notes">%s</div>' % ''.join('<p>%s</p>' % n for n in notes)
     rows = []
     for s in data['suites']:
-        rows.append('<tr class="srow"><td><button type="button" class="link s" data-target="suite-%s">'
-                    '%s</button></td><td>%d</td><td class="n">%s</td>%s</tr>' % (
-                        e(s['name']), e(s['name']), s['nb'], num(s['nc']), metric_cells(s)))
+        rows.append('<tr class="srow"><td class="tier">tier%d</td><td><button type="button" class="link s" '
+                    'data-target="suite-%s">%s</button></td><td>%d</td><td class="n">%s</td>%s</tr>' % (
+                        s['tier'], e(s['name']), e(s['name']), s['nb'], num(s['nc']), metric_cells(s)))
         for b in data['benches']:
             if b['suite'] != s['name']:
                 continue
-            rows.append('<tr class="brow"><td></td><td><button type="button" class="link b" '
+            rows.append('<tr class="brow"><td></td><td></td><td><button type="button" class="link b" '
                         'data-target="bench-%d">%s</button></td><td class="n">%s</td>%s</tr>' % (
                             data['benches'].index(b), e(b['short']), num(b['n']),
                             metric_cells(b, plain=True)))
@@ -827,7 +831,7 @@ def report_tab(data, version, n_sim_ok, prof='event'):
                 'stroke-linejoin="round"/></svg></button>' % (len(rows), SUITE_ROWS_SHOWN, len(rows)))
     mhead = ''.join('<th class="r">%s</th>' % metric_head(sh, better) for _, sh, _, better in METRICS)
     stable = ('<section><h2>Suites and benchmarks</h2><div class="tablewrap mid"><table class="plain" '
-              'id="suite-table"><thead><tr><th>Suite</th><th>Benchmarks</th>'
+              'id="suite-table"><thead><tr><th>Tier</th><th>Suite</th><th>Benchmarks</th>'
               '<th class="r">Configurations</th>%s</tr></thead><tbody>%s</tbody></table>%s</div></section>'
               % (mhead, ''.join(rows), more))
     panels = []

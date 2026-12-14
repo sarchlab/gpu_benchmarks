@@ -92,12 +92,32 @@ def decode_samples(n, p, inputs):
     return samples(indices, values, atol=1e-5, rtol=.005)
 
 
+def bf16_dk(logits, prob, dp, q, rows, dims, scale):
+    """Model the two BF16 contraction inputs independently of the GPU's LSE and delta."""
+    def narrow(x):
+        return x.astype(DTYPES["bf16"]).astype(np.float32)
+
+    # The forward path casts unnormalized probabilities using each 64-key
+    # tile's running maximum. Express the later online rescalings in closed
+    # form. V·dO = dP lets us compute delta without rebuilding the output.
+    tiles = logits.reshape(len(q), -1, 64)
+    peak = np.maximum.accumulate(tiles.max(axis=2), axis=1)
+    weights = np.exp(tiles - peak[:, :, None])
+    rescale = np.exp(peak - peak[:, -1:])
+    denominator = (weights.sum(axis=2) * rescale).sum(axis=1)
+    numerator = (narrow(weights) * dp.reshape(tiles.shape)).sum(axis=2)
+    delta = (numerator * rescale).sum(axis=1) / denominator
+    ds = narrow(prob[:, rows] * (dp[:, rows] - delta[:, None]))
+    return narrow((ds.T @ q[:, dims]) * scale)
+
+
 def attention_samples(n, p, inputs):
     # Recompute complete heads in FP32. Do not read the kernel's LSE or delta.
     heads, d = p["batch"] * 8, p["head_dim"]
     names = ("dq", "dk", "dv") if "do" in inputs else ("out",)
     refs = {name: [] for name in names}
     indices = []
+    narrowed = []
     rows = positions(n, 8)
     dims = positions(d, 4)
     for h in (0, heads - 1):
@@ -114,6 +134,8 @@ def attention_samples(n, p, inputs):
         else:
             grad = load("do")
             dp = grad @ v.T
+            if p["dtype"] == "bf16":
+                narrowed.extend(bf16_dk(logits, prob, dp, q, rows, dims, scale).ravel())
             ds = prob * (dp - (prob * dp).sum(axis=1, keepdims=True)) * scale
             results = (ds[rows] @ k[:, dims], ds[:, rows].T @ q[:, dims],
                        prob[:, rows].T @ grad[:, dims])
@@ -122,8 +144,16 @@ def attention_samples(n, p, inputs):
             refs[name].extend(result.ravel())
     # The hardware narrows probabilities and score gradients before MFMA.
     tolerance = .015 if p["dtype"] == "bf16" else .003
-    return {name: samples(indices, vals, atol=tolerance * np.sqrt(np.mean(np.square(vals))),
-                          rtol=tolerance) for name, vals in refs.items()}
+    checks = {name: samples(indices, vals, atol=tolerance * np.sqrt(np.mean(np.square(vals))),
+                            rtol=tolerance) for name, vals in refs.items()}
+    if narrowed:
+        # Keep the mathematical FP32 oracle except at cancellation-sensitive
+        # coordinates where it cannot predict the specified BF16 computation
+        # within the existing error budget. Never consult measured outputs.
+        dk = checks["dk"]
+        close = np.isclose(narrowed, dk["values"], atol=dk["atol"], rtol=dk["rtol"])
+        dk["values"] = np.where(close, dk["values"], narrowed).tolist()
+    return checks
 
 
 def expected(case, inputs):

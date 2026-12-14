@@ -117,3 +117,17 @@ one such sum in milliseconds.
 
 Run CPU-only protocol tests from the repository root with
 `python3 tests/dsl_trace.py` and `go test ./cmd/gpubench`.
+
+### Precision of the backward reference
+
+The oracle starts from independent FP32 math. In BF16 dK, cancellation can
+make the error from narrowing the forward probability and the score gradient
+larger than the output error budget. For every sampled dK element the oracle
+also computes the BF16 contraction independently. It applies the cumulative
+row maximum per 64 keys, rounds the unnormalized probabilities to BF16 and
+rescales each block to the final maximum. It contracts these weights with
+dP to obtain delta, then narrows dS before computing dK. The rounded result
+replaces the FP32 target only when it falls outside the original FP32 error
+budget. This decision uses only the input values. Sample positions and
+tolerances are unchanged. Run `python3 tests/dsl_oracle.py` from the root
+with NumPy and ml_dtypes to compare against a direct online recurrence.

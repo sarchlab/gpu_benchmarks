@@ -12,7 +12,8 @@ def inputs():
     fields = tuple(p["name"] for p in params)
     rows = list(itertools.product(*(p["values"] for p in params)))
     expected = {"aiter_rope": 84, "aiter_silu_and_mul": 84,
-                "aiter_flash_attention": 36, "aiter_paged_attention": 48}
+                "aiter_flash_attention": 36, "aiter_paged_attention": 48,
+                "aiter_per_token_quant": 72, "aiter_moe_topk": 24}
     if len(rows) != len(set(rows)) or len(rows) != expected[manifest["benchmark"]]:
         raise ValueError("unexpected case count or duplicate configurations")
     return manifest["benchmark"], fields, rows

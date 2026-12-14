@@ -14,6 +14,8 @@ func TestAiterOpsSweeps(t *testing.T) {
 		name, scale, axis string
 		points, series    int
 	}{
+		{"aiter_per_token_quant", "rows", "width", 12, 6},
+		{"aiter_moe_topk", "rows", "experts", 12, 2},
 		{"aiter_rope", "rows", "heads", 21, 4},
 		{"aiter_silu_and_mul", "rows", "width", 21, 4},
 		{"aiter_flash_attention", "tokens", "kv_heads", 18, 2},

@@ -320,6 +320,8 @@ gpu_benchmarks/
 │   ├── aiter_rmsnorm/
 │   ├── aiter_flash_attention/
 │   ├── aiter_paged_attention/
+│   ├── aiter_moe_topk/
+│   ├── aiter_per_token_quant/
 │   ├── aiter_rope/
 │   ├── aiter_silu_and_mul/
 │   ├── hipblaslt_gemm/
@@ -506,6 +508,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | [`aiter_rmsnorm`](tier3/aiter_rmsnorm/) | AITER OPUS (ROCm) | RMS normalization with optional out-of-place residual addition on MI300X |
 | [`aiter_flash_attention`](tier3/aiter_flash_attention/) | AITER (ROCm) | BF16 causal prefill with shared or per-head K/V on MI300X |
 | [`aiter_paged_attention`](tier3/aiter_paged_attention/) | AITER (ROCm) | BF16 GQA8 decode from paged K/V caches on MI300X |
+| [`aiter_moe_topk`](tier3/aiter_moe_topk/) | AITER (ROCm) | BF16 softmax MoE routing to two experts per token on MI300X |
+| [`aiter_per_token_quant`](tier3/aiter_per_token_quant/) | AITER (ROCm) | Dynamic per-token BF16 quantization to FP8 FNUZ or INT8 on MI300X |
 | [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X |
 | [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X |
 | [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |

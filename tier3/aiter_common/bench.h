@@ -59,6 +59,13 @@ struct Buffer {
     }
 };
 
+template<class T>
+std::vector<T> download(const T* ptr, size_t count) {
+    std::vector<T> result(count);
+    BENCH_TIMING_CHECK(hipMemcpy(result.data(), ptr, count*sizeof(T), hipMemcpyDeviceToHost));
+    return result;
+}
+
 template<class T, class Reference>
 void verify(const Case& c, const T* output, int columns, Reference reference) {
     const float tolerance = c.dtype == "fp16" ? 0.002f : 0.01f;
@@ -81,21 +88,33 @@ void run(const char* name, const std::string& axis, const Case& c, int repetitio
          bool sweep, bench_timer_t* timer) {
     Workload op(c);
     const bool warm = bench_vector_add_warmup();
+    // Workloads with a second output verify both tensors in full.
+    constexpr bool paired = requires { op.clear(); op.verify(); };
+    const char* coverage = "full";
+    if constexpr (!paired)
+        if (op.output.count > 4096) coverage = "sampled";
     for (int i = 0; i < repetitions; ++i) {
-        BENCH_TIMING_CHECK(hipMemset(op.output.ptr, 0, op.output.count*sizeof(*op.output.ptr)));
+        if constexpr (paired)
+            op.clear();
+        else
+            BENCH_TIMING_CHECK(hipMemset(op.output.ptr, 0, op.output.count*sizeof(*op.output.ptr)));
         BENCH_TIMING_CHECK(hipDeviceSynchronize());
         if (warm) bench_warmer_run();
         bench_lap_begin(timer, nullptr);
         op.launch();
         BENCH_TIMING_CHECK(hipGetLastError());
         auto lap = bench_lap_end(timer, nullptr);
-        if (bench_cpu_verify())
-            verify(c, op.output.ptr, op.columns, [&](int r, int j){ return op.reference(r, j); });
+        if (bench_cpu_verify()) {
+            if constexpr (paired)
+                op.verify();
+            else
+                verify(c, op.output.ptr, op.columns, [&](int r, int j){ return op.reference(r, j); });
+        }
         std::cout << R"({"type":"kernel","name":")" << name << R"(","iter":)" << i
                   << R"(,"time_ms":)" << lap.gpu_ms << R"(,"host_time_ms":)" << lap.host_ms
                   << R"(,"params":{"rows":)" << c.rows << ",\"" << axis << "\":" << c.extent
                   << R"(,"dtype":")" << c.dtype << R"(","vector_add_warmup":)" << (warm?"true":"false")
-                  << R"(,"verification":")" << bench_verification_label(op.output.count<=4096?"full":"sampled")
+                  << R"(,"verification":")" << bench_verification_label(coverage)
                   << "\"}}" << std::endl;
         if (!sweep)
             std::cout << R"({"type":"summary","total_time_ms":)" << lap.gpu_ms << "}" << std::endl;
@@ -103,13 +122,14 @@ void run(const char* name, const std::string& axis, const Case& c, int repetitio
 }
 
 template<template<class> class Workload>
-int execute(int argc, char** argv, const char* name, const std::string& axis, const char* default_extent) try {
+int execute(int argc, char** argv, const char* name, const std::string& axis, const char* default_extent,
+            const char* default_dtype = "fp16") try {
     std::vector<Case> plan;
     int repeats = 1;
     const bool sweep = argc != 1;
     if (!sweep) {
         plan.push_back(lookup(param("rows", "1") + "\t" + param(axis, default_extent) +
-                              "\t" + param("dtype", "fp16")));
+                              "\t" + param("dtype", default_dtype)));
     } else {
         if (argc != 5 || std::string(argv[1]) != "--sweep" || std::string(argv[3]) != "--repeats")
             throw std::runtime_error("expected --sweep cases.tsv --repeats 7");

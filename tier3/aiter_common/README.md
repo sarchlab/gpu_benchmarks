@@ -1,12 +1,20 @@
 # AITER operators on MI300X
 
-The [RoPE](../aiter_rope/) and [SiLU](../aiter_silu_and_mul/) workloads
-each invoke one unmodified AMD kernel using AITER v0.1.32. Run the commands
-below from the desired workload directory. The suite also discovers both as
-ROCm-only Tier 3 benchmarks. Each has 21 token counts, two widths or head
-counts and two data types. The full sweep has 84 cases per workload.
+Run the commands below from the desired workload directory. These ROCm-only
+Tier 3 operators each use one kernel from AMD AITER v0.1.32. None requires
+PyTorch. The AITER source and object revisions are pinned separately from
+the ROCm compiler version.
 
-## Build RoPE and SiLU
+| Operator | Scaling axis | Fixed parameters | Cases |
+| --- | --- | --- | ---: |
+| [RoPE](../aiter_rope/) | rows | heads, dtype | 84 |
+| [SiLU and multiply](../aiter_silu_and_mul/) | rows | width, dtype | 84 |
+| [Per-token quantization](../aiter_per_token_quant/) | rows | width, output dtype | 72 |
+| [MoE routing](../aiter_moe_topk/) | rows | experts, BF16 logits | 24 |
+| [Causal prefill](../aiter_flash_attention/) | tokens | KV heads | 36 |
+| [Paged decode](../aiter_paged_attention/) | context | batch | 48 |
+
+## Build RoPE, SiLU, quantization and MoE routing
 
 Use a ROCm development environment with hipcc, rocPRIM headers, ROCm LLVM
 tools and Python 3.9 or newer. [fetch.py](fetch.py) pins ROCm/aiter commit
@@ -14,12 +22,12 @@ tools and Python 3.9 or newer. [fetch.py](fetch.py) pins ROCm/aiter commit
 and MIT license into `tier3/.aiter-cache` and checks [SHA-256 hashes](sources.json)
 on every build. For an offline build, run `python3 ../aiter_common/fetch.py`
 beforehand and include the cache as well as the workload, `tier3/aiter_common`
-and `common_hip` directories. Neither workload requires PyTorch.
+and `common_hip` directories.
 
 ```sh
 make PLATFORM=rocm
 op=$(basename "$PWD")
-BENCH_PARAM_rows=256 BENCH_PARAM_dtype=bf16 "./$op"
+BENCH_PARAM_rows=256 "./$op"
 ```
 
 ## Build FlashAttention and paged attention
@@ -55,7 +63,7 @@ BENCH_PARAM_vector_add_warmup=true rocprofv3 --kernel-trace --output-format csv 
 python3 ../aiter_common/collect.py --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" > measurements.jsonl
 case "$op" in
-  aiter_rope|aiter_silu_and_mul) make extract ;;
+  aiter_rope|aiter_silu_and_mul|aiter_per_token_quant|aiter_moe_topk) make extract ;;
 esac
 ```
 
@@ -64,7 +72,7 @@ warmer, kernel specialization, launch geometry and dispatch timestamps.
 For each case use the median of the seven `end_ns - start_ns` values. The
 host JSON events are for normal suite runs. Keep the profiled executable,
 matching hashes, build revision, license, host log and raw trace. Archive
-`.build/$op.hsaco` from the executable for RoPE and SiLU or the original
+`.build/$op.hsaco` from the executable for source builds or the original
 `$op.hsaco` for the two attention benchmarks. If necessary, supply
 `LLVM_BIN` to `make extract` to select the ROCm LLVM tools.
 
@@ -77,6 +85,10 @@ scaled by four to give multiples of 1/4 from −2 through 2. CPU verification
 checks the entire output for at most 4,096 elements, otherwise all columns
 of the first, middle and final rows. The absolute tolerance is
 `t * (1 + abs(reference))` with 0.002 for FP16 and 0.01 for BF16.
+
+For quantization and MoE routing, [the CPU reference](routing_quant_ref.h)
+checks every row of both outputs. The two operator pages give the input
+patterns and tolerances.
 
 For attention, [attention_ref.h](attention_ref.h) generates contiguous
 logical Q, K and V values with seeds 1, 2 and 3 in steps of 1/8 from −1 to 1.

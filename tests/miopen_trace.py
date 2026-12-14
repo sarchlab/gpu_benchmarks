@@ -12,11 +12,11 @@ from collect import collect, read_plan, selection
 
 class MIOpenTrace(unittest.TestCase):
     def test_solution_metadata(self):
-        info = dict(algorithm="implicit_gemm", operation="conv3d", workspace_bytes=64,
+        info = dict(solver="implicit_gemm", algorithm="implicit_gemm", operation="conv3d", workspace_bytes=64,
                     fallback=True, solution_id=23)
         self.assertEqual(selection(info)["solution_id"], 23)
         for bad in [dict(fallback=False), dict(workspace_bytes=-1),
-                    dict(algorithm="unknown"), dict(operation="batchnorm")]:
+                    dict(algorithm="direct"), dict(algorithm="unknown"), dict(operation="batchnorm")]:
             with self.assertRaises(ValueError):
                 selection(dict(info, **bad))
 
@@ -24,11 +24,11 @@ class MIOpenTrace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cases, host, trace = root/"cases.tsv", root/"host.jsonl", root/"kernel_trace.csv"
-            cases.write_text("size\toperation\tkernel_size\n8\tconv2d\t3\n4\tbatchnorm\t0\n")
+            cases.write_text("size\toperation\tkernel_size\tsolver\n8\tconv2d\t3\tdirect\n4\tbatchnorm\t0\tnative\n")
             plan = read_plan(cases)
             events, records = [], []
             for case, algo, sid, api, names in [
-                (plan[0], "direct", 13, "miopenConvolutionForwardImmediate", ["conv", "finish"]),
+                (plan[0], "direct", 85, "miopenConvolutionForwardImmediate", ["conv", "finish"]),
                 (plan[1], "bn_spatial", 0, "miopenBatchNormalizationForwardInference", ["bn"]),
             ]:
                 events.append(dict(case, type="info", algorithm=algo, solution_id=sid,
@@ -47,7 +47,7 @@ class MIOpenTrace(unittest.TestCase):
                 writer.writerows(records)
             host.write_text("\n".join(map(json.dumps, events)))
             results = collect(trace, host, plan, 1)
-            self.assertEqual([s["solution_id"] for s in results], [13,13,0])
+            self.assertEqual([s["solution_id"] for s in results], [85,85,0])
             self.assertEqual([s["launch"] for s in results], [1,2,1])
             self.assertTrue(all("x" not in record for record in results))
 

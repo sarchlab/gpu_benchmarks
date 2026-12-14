@@ -27,13 +27,13 @@ func TestMIOpenSweep(t *testing.T) {
 	for _, line := range lines[1:] {
 		want[line] = true
 	}
-	if len(want) != 48 || lines[0] != "size\toperation\tkernel_size" {
+	if len(want) != 84 || lines[0] != "size\toperation\tkernel_size\tsolver" {
 		t.Fatal("unexpected manifest")
 	}
 	series := map[string]int{}
 	for _, cfg := range generateConfigs(p, true, nil, nil) {
 		ns := cfg.NSDict
-		key := fmt.Sprintf("%s\t%v", ns["operation"], ns["kernel_size"])
+		key := fmt.Sprintf("%s\t%v\t%s", ns["operation"], ns["kernel_size"], ns["solver"])
 		row := fmt.Sprintf("%v\t%s", cfg.ScalingValue, key)
 		if !want[row] || ns["vector_add_warmup"] != "true" {
 			t.Fatal(row)
@@ -41,7 +41,7 @@ func TestMIOpenSweep(t *testing.T) {
 		delete(want, row)
 		series[key]++
 	}
-	if len(want) != 0 || len(series) != 4 || len(generateConfigs(p, false, nil, nil)) != 12 {
+	if len(want) != 0 || len(series) != 7 || len(generateConfigs(p, false, nil, nil)) != 12 {
 		t.Fatal("missing MIOpen cases")
 	}
 	for key, count := range series {

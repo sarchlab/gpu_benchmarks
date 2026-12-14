@@ -63,7 +63,7 @@ static const char* algorithm(miopenConvAlgorithm_t a) {
 static Catalog enumerate(miopenHandle_t handle, const Case& series) {
     Catalog catalog;
     for (const auto& c : cases) {
-        if (c.operation != series.operation || c.kernel_size != series.kernel_size) continue;
+        if (c.solver != series.solver || c.operation != series.operation || c.kernel_size != series.kernel_size) continue;
         Descriptors t(c);
         size_t count = 0;
         DNN(miopenConvolutionForwardGetSolutionCount, handle, t.weights.desc, t.x.desc,
@@ -123,7 +123,7 @@ static void run(miopenHandle_t handle, bench_timer_t& timer, const Case& c, cons
     if (sweep) {
         std::cout << R"({"type":"info",)" << c.json() << R"(,"algorithm":")" << s.algorithm
                   << R"(","solution_id":)" << s.id << R"(,"fallback":)"
-                  << (!c.bn() && s.algorithm!="direct" ? "true" : "false");
+                  << (s.id!=c.preferred_id() ? "true" : "false");
         x.describe("x"); y.describe("y"); w.describe("w"); workspace.describe("workspace");
         scale.describe("scale"); bias.describe("bias"); mean.describe("mean"); variance.describe("variance");
         std::cout << "}" << std::endl;
@@ -182,7 +182,7 @@ int main(int argc, char** argv) try {
         }
         std::ifstream in(argv[2]);
         std::string line;
-        if (!std::getline(in,line) || line != "size\toperation\tkernel_size")
+        if (!std::getline(in,line) || line != "size\toperation\tkernel_size\tsolver")
             throw std::runtime_error("missing TSV header");
         while (std::getline(in,line)) plan.push_back(lookup(line));
         if (plan.empty() || !in.eof()) throw std::runtime_error("empty or unreadable sweep");
@@ -198,7 +198,7 @@ int main(int argc, char** argv) try {
         if (!c.bn()) {
             auto& catalog = catalogs[{c.operation, c.kernel_size}];
             if (catalog.empty()) catalog = enumerate(handle, c);
-            s = select_solution(catalog, c.size);
+            s = select_solution(catalog, c.size, c.solver, c.preferred_id());
             if (list) {
                 for (const auto& candidate : catalog.at(c.size))
                     std::cout << c.tsv() << '\t' << candidate.algorithm << '\t' << candidate.id

@@ -24,12 +24,16 @@ def selection(event):
     workspace = event["workspace_bytes"]
     if type(sid) is not int or type(workspace) is not int or workspace < 0:
         raise ValueError("invalid solution ID or workspace size")
+    solver = event["solver"]
     if event["operation"] == "batchnorm":
-        if alg != "bn_spatial" or sid or workspace:
+        if solver != "native" or alg != "bn_spatial" or sid or workspace:
             raise ValueError("unexpected batch normalization selection")
-    elif alg not in {"direct", "implicit_gemm", "gemm", "winograd", "fft"} or sid <= 0:
-        raise ValueError("invalid convolution selection")
-    if event["fallback"] is not (alg not in {"direct", "bn_spatial"}):
+        preferred = 0
+    else:
+        if solver not in {"direct", "implicit_gemm"} or alg != solver or sid <= 0:
+            raise ValueError("unexpected convolution family")
+        preferred = 85 if solver == "direct" else (138 if event["operation"] == "conv3d" else 137)
+    if event["fallback"] is not (sid != preferred):
         raise ValueError("inconsistent fallback flag")
     return dict(algorithm=alg, solution_id=sid, fallback=event["fallback"], workspace_bytes=workspace)
 

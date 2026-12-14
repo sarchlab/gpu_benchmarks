@@ -1,7 +1,7 @@
 # MIOpen forward inference on MI300X
 
-The [manifest](params.json) contains 48 FP32 configurations. Each of the
-four series uses 12 spatial sizes. The tensors are contiguous in NCHW or
+The [manifest](params.json) contains 84 FP32 configurations. Each of the
+seven series uses 12 spatial sizes. The tensors are contiguous in NCHW or
 NCDHW order and the batch size is one.
 
 | Operation | Input channels | Output channels | Filter | Spatial edge |
@@ -17,22 +17,25 @@ Batch normalization uses spatial inference, alpha 1, beta 0 and epsilon
 
 ## Solver selection
 
-The host requests the solutions that MIOpen reports for every size in
-a convolution series, including when running a subset. It prefers a
-common algorithm family, in order of direct, implicit GEMM, GEMM,
-Winograd and FFT. Within that family it prefers a solver ID common to
-all sizes, retaining MIOpen's order at each size to break ties. If the
-series has no common family, it uses the same family order per size.
-The host compiles the selected solution before the first repetition and
-uses `miopenConvolutionForwardImmediate` for each call. It does not time
-a search or invoke `miopenFindConvolutionForwardAlgorithm`.
+Use the `solver` non-scaling parameter to compare algorithm families.
+Both convolution dimensions include `direct` and `implicit_gemm`. BatchNorm
+uses `native`. The preferred MI300X solution IDs are 85 for direct,
+137 for 2D implicit GEMM and 138 for 3D implicit GEMM. Availability can
+change with library version, hardware and performance database.
+
+The host queries MIOpen for every size in the requested series, including
+during partial sweeps. If the preferred ID is unavailable across the
+series, the host chooses the lowest common solver ID in the same family.
+If no ID is common, it uses MIOpen's first candidate in that family per
+size. An unavailable family fails the case. The host compiles each selected
+solution before the first repetition and calls
+`miopenConvolutionForwardImmediate` for each measured repetition.
 
 The collector exports the selected algorithm, solution ID, workspace
-bytes and whether the convolution used a non-direct fallback. BatchNorm
-uses `miopenBatchNormalizationForwardInference` with `bn_spatial` and
-ID 0 denoting the absence of a convolution solver. Keep the actual
-kernel names and launch geometry with the results. Solver availability
-can change with the installed library, hardware and performance database.
+bytes and a fallback flag indicating an ID other than the preferred one.
+BatchNorm uses `miopenBatchNormalizationForwardInference` with
+`bn_spatial` and ID 0 denoting the absence of a convolution solver.
+Keep the actual kernel names and launch geometry with the results.
 
 ## Build and run
 
@@ -43,14 +46,14 @@ from the benchmark directory. The default call uses a 3×3 filter on an
 ```sh
 make PLATFORM=rocm
 ./miopen
-BENCH_PARAM_operation=conv3d BENCH_PARAM_size=6 ./miopen
-BENCH_PARAM_operation=batchnorm BENCH_PARAM_kernel_size=0 ./miopen
+BENCH_PARAM_operation=conv3d BENCH_PARAM_size=6 BENCH_PARAM_solver=implicit_gemm ./miopen
+BENCH_PARAM_operation=batchnorm BENCH_PARAM_kernel_size=0 BENCH_PARAM_solver=native ./miopen
 python3 cases.py > cases.tsv
 ./miopen --solutions cases.tsv > solutions.tsv
 ```
 
 The last command lists convolution candidates without executing the
-workload. The columns are size, operation, kernel size, algorithm family,
+workload. The columns are size, operation, kernel size, requested solver, candidate family,
 solution ID, workspace bytes and a selection flag. The ordinary suite
 entry is `gpubench run --platform rocm --benchmark miopen --sweep-non-scaling=true`.
 

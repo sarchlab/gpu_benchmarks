@@ -12,6 +12,12 @@ struct Case {
     int size;
     std::string operation;
     int kernel_size;
+    std::string solver;
+    uint64_t preferred_id() const {
+        if (bn()) return 0;
+        if (solver == "direct") return 85;
+        return dims()==3 ? 138 : 137;
+    }
 
     bool bn() const { return operation == "batchnorm"; }
     int dims() const { return operation == "conv3d" ? 3 : 2; }
@@ -22,12 +28,12 @@ struct Case {
         return bn() ? "miopenBatchNormalizationForwardInference" : "miopenConvolutionForwardImmediate";
     }
     std::string tsv() const {
-        return std::to_string(size) + "\t" + operation + "\t" + std::to_string(kernel_size);
+        return std::to_string(size) + "\t" + operation + "\t" + std::to_string(kernel_size) + "\t" + solver;
     }
     std::string json() const {
         std::ostringstream out;
         out << R"("size":)" << size << R"(,"operation":")" << operation
-            << R"(","kernel_size":)" << kernel_size;
+            << R"(","kernel_size":)" << kernel_size << R"(,"solver":")" << solver << "\"";
         return out.str();
     }
 };
@@ -46,9 +52,11 @@ inline Case single_case() {
         const char* v = std::getenv(name);
         return v ? v : fallback;
     };
+    const std::string operation = param("BENCH_PARAM_operation", "conv2d");
     return lookup(std::string(param("BENCH_PARAM_size", "8")) + "\t" +
-                  param("BENCH_PARAM_operation", "conv2d") + "\t" +
-                  param("BENCH_PARAM_kernel_size", "3"));
+                  operation + "\t" +
+                  param("BENCH_PARAM_kernel_size", operation=="batchnorm" ? "0" : "3") + "\t" +
+                  param("BENCH_PARAM_solver", operation=="batchnorm" ? "native" : "direct"));
 }
 
 constexpr double epsilon = 1e-5;

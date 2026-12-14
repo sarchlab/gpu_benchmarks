@@ -447,7 +447,7 @@ def report_data(gt, sims, version, prof='event'):
                            'excl': sum(1 for p in extra if p['excl'])} if extra else None)}
             c['traj'] = {mode: traj_metrics(ps, mode == 'anc') for mode in MODES}
             for mode in MODES:
-                c[mode] = agg([c['traj'][mode]])
+                c[mode] = agg([[c['traj'][mode]]])
             clist.append(c)
         clist.sort(key=lambda c: (-len(c['points']), c['label']))
         suite = b['suite']
@@ -462,7 +462,7 @@ def report_data(gt, sims, version, prof='event'):
               'numeric': numeric, 'logx': numeric and min(xs) > 0 and max(xs) / min(xs) >= 8,
               'n': len(pts), 'combos': clist}
         for mode in MODES:
-            bd[mode] = agg([c['traj'][mode] for c in clist])
+            bd[mode] = agg([[c['traj'][mode] for c in clist]])
         out.append(bd)
     # Tier first (tier1 microbenchmarks, tier2 suites, tier3 libraries), then by name.
     stier = {}
@@ -476,20 +476,22 @@ def report_data(gt, sims, version, prof='event'):
     for sname, bs in sorted(suites.items(), key=lambda kv: (stier[kv[0]], kv[0])):
         d = {'name': sname, 'tier': stier[sname], 'nb': len(bs), 'nc': sum(b['n'] for b in bs)}
         for mode in MODES:
-            d[mode] = agg([c['traj'][mode] for b in bs for c in b['combos']])
+            d[mode] = agg([[c['traj'][mode] for c in b['combos']] for b in bs])
         slist.append(d)
-    overall = {mode: agg([c['traj'][mode] for b in out for c in b['combos']]) for mode in MODES}
+    overall = {mode: agg([[c['traj'][mode] for c in b['combos']] for b in out]) for mode in MODES}
     pooled = {}
     for mode in MODES:     # every configuration that enters the error metrics, for the overview charts
         pts = []
         for b in out:
+            nb_pts = sum(len(c['traj'][mode]['pairs']) for c in b['combos'])
             for c in b['combos']:
                 t = c['traj'][mode]
                 for (sv, hv), k in zip(t['pairs'], t['idx']):
                     lab = '%s · %s=%s' % (b['short'], b['sp'], c['points'][k]['sv'])
                     if len(b['combos']) > 1:
                         lab += ' · ' + c['label']
-                    pts.append({'sim': sv, 'hw': hv, 'ratio': sv / hv, 'sym': sym_err(sv, hv), 'label': lab})
+                    pts.append({'sim': sv, 'hw': hv, 'ratio': sv / hv, 'sym': sym_err(sv, hv), 'label': lab,
+                                'w': 1.0 / nb_pts})
         pooled[mode] = {'points': pts, 'stats': pooled_stats(pts)}
     return {'freq': freq, 'benches': out, 'suites': slist, 'overall': overall, 'pooled': pooled,
             'unmatched': unmatched, 'n': sum(b['n'] for b in out)}
@@ -563,65 +565,116 @@ def traj_metrics(ps, anchored=False):
             'dropped': sum(1 for sv in sims if sv <= 0), 'off': off}
 
 
-def agg(trajs):
-    """Metrics of a set of trajectories (one combination, a benchmark, a suite or the page).
+def weighted_rank(vals_w, q):
+    """Weighted nearest-rank percentile of (value, weight) pairs: the smallest value with at
+    least q of the total weight at or below it (equal weights give nearest_rank)."""
+    if not vals_w:
+        return None
+    vw = sorted(vals_w)
+    tot = sum(w for _, w in vw)
+    cum = 0.0
+    for v, w in vw:
+        cum += w
+        if cum >= q * tot - 1e-9 * tot:
+            return v
+    return vw[-1][0]
 
-    Configuration metrics pool every configuration of the set; PCC / MALGE average the
-    trajectories that have a value.
+
+def agg(groups):
+    """Metrics of a set of benchmarks (one combination, a benchmark, a suite or the page).
+
+    groups: one list of trajectories per benchmark. Every benchmark weighs the same: each of
+    its configurations has weight 1 / (its number of configurations), so MeanSE, ≤50%, MRE and
+    MARE are the averages of the benchmark values, MedSE is the weighted median and MaxSE the
+    maximum. PCC / MALGE average the trajectories of a benchmark, then the benchmarks. With
+    one group this is plain pooling over its configurations.
     """
-    pairs = [q for t in trajs for q in t['pairs']]
-    n = len(pairs)
-    rel = [(sv - h) / h for sv, h in pairs]
-    sym = sorted(sym_err(sv, h) for sv, h in pairs)
-    within = sum(1 for x in sym if x <= 0.5 + 1e-12)
-    d = {'msym': statistics.mean(sym) if n else None, 'medsym': nearest_rank(sym, 0.5),
-         'maxsym': sym[-1] if n else None, 'le50': within / n if n else None, 'n_le50': within,
-         'mean': statistics.mean(rel) if n else None,
-         'mae': statistics.mean(abs(x) for x in rel) if n else None, 'n_rel': n,
-         'dropped': sum(t['dropped'] for t in trajs)}
+    wp = []            # (simulation, hardware, weight)
+    nb = 0
+    for trajs in groups:
+        pairs = [q for t in trajs for q in t['pairs']]
+        if pairs:
+            nb += 1
+            wp += [(sv, h, 1.0 / len(pairs)) for sv, h in pairs]
+    n = len(wp)
+    W = float(nb)
+    rel = [((sv - h) / h, w) for sv, h, w in wp]
+    sym = [(sym_err(sv, h), w) for sv, h, w in wp]
+    wmean = lambda xs: sum(x * w for x, w in xs) / W if n else None
+    within = [(x, w) for x, w in sym if x <= 0.5 + 1e-12]
+    d = {'msym': wmean(sym), 'medsym': weighted_rank(sym, 0.5),
+         'maxsym': max(x for x, _ in sym) if n else None,
+         'le50': sum(w for _, w in within) / W if n else None, 'n_le50': len(within),
+         'mean': wmean(rel), 'mae': wmean([(abs(x), w) for x, w in rel]), 'n_rel': n, 'nb': nb,
+         'dropped': sum(t['dropped'] for trajs in groups for t in trajs)}
     for k in TRAJ_KEYS:
-        have = [t for t in trajs if t[k] is not None]
-        d[k] = statistics.mean(t[k] for t in have) if have else None
-        d['nt_' + k] = len(have)
-        d['n_' + k] = sum(t['n_' + k] for t in have)
+        per_b = []
+        ntraj = ncfg = 0
+        for trajs in groups:
+            have = [t for t in trajs if t[k] is not None]
+            if have:
+                per_b.append(statistics.mean(t[k] for t in have))
+                ntraj += len(have)
+                ncfg += sum(t['n_' + k] for t in have)
+        d[k] = statistics.mean(per_b) if per_b else None
+        d['nb_' + k] = len(per_b)
+        d['nt_' + k] = ntraj
+        d['n_' + k] = ncfg
     return d
 
 
-def kendall(x, y):
-    """Kendall's tau-b of y against x, and (concordant, pairs with distinct x)."""
+def kendall(x, y, w=None):
+    """Kendall's tau-b of y against x, and (concordant, pairs with distinct x), each pair
+    weighted by w[i] * w[j] (w=None: every pair counts 1)."""
     n = len(x)
-    con = dis = tx = ty = 0
+    w = w or [1.0] * n
+    con = dis = tx = ty = 0.0
     for i in range(n):
-        xi, yi = x[i], y[i]
+        xi, yi, wi = x[i], y[i], w[i]
         for j in range(i + 1, n):
-            dx, dy = x[j] - xi, y[j] - yi
+            dx, dy, ww = x[j] - xi, y[j] - yi, wi * w[j]
             if dx == 0:
                 if dy != 0:
-                    tx += 1
+                    tx += ww
             elif dy == 0:
-                ty += 1
+                ty += ww
             elif (dx > 0) == (dy > 0):
-                con += 1
+                con += ww
             else:
-                dis += 1
+                dis += ww
     den = math.sqrt((con + dis + tx) * (con + dis + ty))
     return ((con - dis) / den if den else None), con, con + dis + ty
 
 
+def wpearson(a, b, w):
+    tw = sum(w)
+    ma = sum(x * v for x, v in zip(a, w)) / tw
+    mb = sum(y * v for y, v in zip(b, w)) / tw
+    va = sum(v * (x - ma) ** 2 for x, v in zip(a, w))
+    vb = sum(v * (y - mb) ** 2 for y, v in zip(b, w))
+    if va <= 1e-24 * tw or vb <= 1e-24 * tw:
+        return None
+    return sum(v * (x - ma) * (y - mb) for x, y, v in zip(a, b, w)) / (va * vb) ** 0.5
+
+
 def pooled_stats(pts):
-    sym = sorted(p['sym'] for p in pts)
-    n = len(sym)
+    """Overview statistics; each configuration weighs 1 / (its benchmark's configurations).
+    Counts are plain configuration counts, shares (w_*) are weighted."""
+    n = len(pts)
+    W = sum(p['w'] for p in pts) or 1.0
+    sym = [(p['sym'], p['w']) for p in pts]
     edges = (0.0,) + SYM_EDGES + (float('inf'),)
     buckets = []
     for lo, hi in zip(edges[:-1], edges[1:]):
-        c = sum(1 for x in sym if (x > lo + 1e-12 or lo == 0) and x <= hi + 1e-12)
-        buckets.append((lo, hi, c))
-    tau, con, distinct = kendall([p['hw'] for p in pts], [p['sim'] for p in pts]) if n > 1 else (None, 0, 0)
-    pcc = pearson([p['sim'] for p in pts], [p['hw'] for p in pts]) if n >= 3 else None
-    return {'n': n, 'buckets': buckets, 'pcts': [(q, nearest_rank(sym, q)) for q in PERCENTILES],
-            'zero': sum(1 for x in sym if x == 0), 'tau': tau, 'con': con, 'distinct': distinct,
-            'pcc': pcc, 'over': sum(1 for p in pts if p['ratio'] > 1),
-            'under': sum(1 for p in pts if p['ratio'] < 1)}
+        inb = [w for x, w in sym if (x > lo + 1e-12 or lo == 0) and x <= hi + 1e-12]
+        buckets.append((lo, hi, len(inb), sum(inb) / W))
+    ws = [p['w'] for p in pts]
+    tau, con, distinct = kendall([p['hw'] for p in pts], [p['sim'] for p in pts], ws) if n > 1 else (None, 0, 0)
+    pcc = wpearson([p['sim'] for p in pts], [p['hw'] for p in pts], ws) if n >= 3 else None
+    share = lambda f: (sum(1 for p in pts if f(p)), sum(p['w'] for p in pts if f(p)) / W)
+    return {'n': n, 'nb': round(W), 'buckets': buckets, 'pcts': [(q, weighted_rank(sym, q)) for q in PERCENTILES],
+            'zero': share(lambda p: p['sym'] == 0), 'tau': tau, 'con': con, 'distinct': distinct,
+            'pcc': pcc, 'over': share(lambda p: p['ratio'] > 1), 'under': share(lambda p: p['ratio'] < 1)}
 
 
 def fmt_metric(k, v, d=None):
@@ -631,6 +684,9 @@ def fmt_metric(k, v, d=None):
     if k == 'mean':
         return pct(v)
     if k == 'le50' and d is not None:
+        if d.get('nb', 1) > 1:
+            return ('<span title="%s of %s configurations; share with each of the %d benchmarks weighted '
+                    'equally">%s</span>' % (num(d['n_le50']), num(d['n_rel']), d['nb'], pct(v, False)))
         return '<span title="%s of %s configurations">%s</span>' % (num(d['n_le50']), num(d['n_rel']),
                                                                     pct(v, False))
     if k in TRAJ_KEYS:
@@ -730,11 +786,16 @@ def report_tab(data, version, n_sim_ok, prof='event'):
             o = data['overall'][mode]
             vals.append(signed(k, o[k], fmt_metric(k, o[k])))
             if k in TRAJ_KEYS:
-                subs.append('average of %d trajectories · %s configurations' % (o['nt_' + k], num(o['n_' + k])))
+                subs.append('average of %d benchmarks · %d trajectories' % (o['nb_' + k], o['nt_' + k]))
             elif k == 'le50':
-                subs.append('%s of %s configurations' % (num(o['n_le50']), num(o['n_rel'])))
-            else:
+                subs.append('average of %d benchmarks · %s of %s configurations'
+                            % (o['nb'], num(o['n_le50']), num(o['n_rel'])))
+            elif k == 'maxsym':
                 subs.append('over %s configurations' % num(o['n_rel']))
+            elif k == 'medsym':
+                subs.append('weighted median · %d benchmarks · %s configurations' % (o['nb'], num(o['n_rel'])))
+            else:
+                subs.append('average of %d benchmarks · %s configurations' % (o['nb'], num(o['n_rel'])))
         tiles2.append(('%s (%s)' % (full, sh), dual(*vals), dual(*subs), better_mark(better),
                        '<span class="rng" title="value range">%s</span>' % METRIC_RANGE[k]))
     notes = [
@@ -742,10 +803,13 @@ def report_tab(data, version, n_sim_ok, prof='event'):
         'cycles (<code>%s</code>); <span class="key hw">hardware</span> = %s. '
         'A trajectory is one line on a chart: the configurations of a benchmark that share the same '
         'non-scaling parameters, ordered by the scaling value (switch between them with the menu). '
-        'The configuration is the unit of every error metric (MeanSE, MedSE, MaxSE, ≤50%%, MRE, MARE): a '
-        'benchmark, a suite or the page pools all of its configurations, so a benchmark value is only shown '
-        'in its own place and is never averaged into a higher level. PCC and MALGE belong to a trajectory and '
-        'are averaged over the trajectories of the benchmark, the suite or the page. '
+        '<b>Every benchmark weighs the same.</b> Benchmarks have different numbers of configurations, so a '
+        'benchmark value pools its own configurations, and a suite or the page then averages its benchmarks: '
+        'each configuration weighs 1 / (the number of configurations of its benchmark). MeanSE, ≤50%%, MRE '
+        'and MARE of a suite or the page are therefore the averages of the benchmark values, MedSE is the '
+        'median with these weights, and MaxSE is the largest error of any configuration (weights do not '
+        'change a maximum). PCC and MALGE belong to a trajectory: a benchmark averages its trajectories, and '
+        'a suite or the page averages the benchmarks. '
         'Chart axes are logarithmic when the values span a factor of 8 or more. '
         '<span class="warn-inline">!</span> marks a benchmark whose trace contains kernels that the '
         'hardware timing does not include; hover it for details. It is grey when those launches are excluded from the simulated cycles in every '
@@ -772,13 +836,15 @@ def report_tab(data, version, n_sim_ok, prof='event'):
         '<b>Symmetric error</b> = |simulation − hardware| / min(simulation, hardware) for each '
         'configuration, so an overestimate and an underestimate by the same factor count the same: 2× too '
         'slow and 2× too fast are both 100%%, 10× either way is 900%%. <b>MeanSE</b>, <b>MedSE</b> and '
-        '<b>MaxSE</b> are its mean, median and maximum over the configurations; the median is the '
-        'nearest-rank median (the lower middle value for an even count). <b>≤50%%</b> is the share of '
+        '<b>MaxSE</b> are its mean, median and maximum over the configurations (weighted as above); the median is the '
+        'nearest-rank median (the smallest value with at least half of the weight at or below it; for one '
+        'benchmark, the lower middle value for an even count). <b>≤50%%</b> is the weighted share of '
         'configurations whose symmetric error is at most 50%% (hover it for the count); higher is better.',
         '<b>MRE</b> (mean relative error) = (simulation − hardware) / hardware for each configuration, '
-        'averaged over the configurations. It is signed, so over- and underestimates cancel.',
+        'averaged over the configurations (weighted as above). It is signed, so over- and underestimates cancel.',
         '<b>MARE</b> (mean absolute relative error) = the average of |simulation − hardware| / hardware '
-        'over the configurations. It does not cancel; lower is better. An underestimate counts at most 100%%.',
+        'over the configurations (weighted as above). It does not cancel; lower is better. An underestimate '
+        'counts at most 100%%.',
         '<b>PCC</b> (Pearson correlation coefficient) = the Pearson correlation between simulated cycles '
         'and hardware cycles along a trajectory (linear values, no log): does the simulation rise and fall '
         'with the hardware? Range −1 to 1, higher is better. Large configurations weigh the most, since '
@@ -793,16 +859,21 @@ def report_tab(data, version, n_sim_ok, prof='event'):
         'count (simulation = 2 × hardware everywhere gives 0). 0.10 is about a 10%% error in each '
         "step's growth factor; lower is better. Computed for trajectories with at least %d "
         'configurations.' % MALGE_MIN_POINTS,
-        '<b>Overview charts</b> (all configurations of the page together). <i>Simulated / hardware time</i>: '
-        'every configuration sorted by simulated ÷ hardware cycles on a log<sub>2</sub> axis, red above 1× '
-        '(simulation slower than hardware), blue below. <i>Symmetric error distribution</i>: the fraction '
-        'of configurations at or below each error (log axis), with the counts per error range and the '
-        'nearest-rank percentiles; P90 means at least 90%% of the configurations have that error or less. '
+        '<b>Overview charts</b> (all configurations of the page together, each weighted 1 / (the '
+        'configurations of its benchmark), so every benchmark weighs the same). <i>Simulated / hardware '
+        'time</i>: every configuration sorted by simulated ÷ hardware cycles on a log<sub>2</sub> axis, red '
+        'above 1× (simulation slower than hardware), blue below; each dot takes horizontal space in '
+        'proportion to its weight, so a benchmark with many configurations has densely packed dots. The '
+        'caption gives configuration counts with the weighted shares in parentheses. <i>Symmetric error '
+        'distribution</i>: the weighted share of configurations at or below each error (log axis), with the '
+        'configuration count and the weighted share per error range and the weighted nearest-rank '
+        'percentiles; P90 means configurations holding at least 90%% of the weight have that error or less. '
         '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. '
-        "Kendall's τ-b is the rank correlation of the two; pairs ordered correctly = the share of "
-        'configuration pairs with different hardware times whose simulated times are ordered the same way; '
-        'pooled PCC = the Pearson correlation of the cycles (linear) over all these configurations together '
-        '(unlike PCC above, which is per trajectory); the largest configurations dominate it.',
+        "Kendall's τ-b is the rank correlation of the two, each pair of configurations weighted by the "
+        'product of their weights; pairs ordered correctly = the weighted share of pairs with different '
+        'hardware times whose simulated times are ordered the same way; pooled PCC = the weighted Pearson '
+        'correlation of the cycles (linear) over all these configurations together (unlike PCC above, which '
+        'is per trajectory); the largest configurations dominate it.',
         '<b>Axis scale</b>: the Log / Linear switch at the top right of every benchmark chart redraws that chart with '
         'logarithmic or linear axes (log is the default; on a log axis, values at or below zero cannot be '
         'drawn). It changes only the drawing: the data and every metric stay the same.',
@@ -874,32 +945,31 @@ def report_tab(data, version, n_sim_ok, prof='event'):
     gcaps = {}
     for mode in MODES:
         st = data['pooled'][mode]['stats']
-        n = st['n'] or 1
-        share = lambda c: '%s (%s)' % (num(c), pct(c / n, False))
+        share = lambda cw: '%s (%s)' % (num(cw[0]), pct(cw[1], False))
         gcaps.setdefault('scurve', []).append(
-            '%s configurations · <span class="pos">slower than hardware: %s</span> · '
-            '<span class="neg">faster: %s</span>' % (num(st['n']), share(st['over']), share(st['under'])))
+            '%s configurations of %d benchmarks · <span class="pos">slower than hardware: %s</span> · '
+            '<span class="neg">faster: %s</span>' % (num(st['n']), st['nb'], share(st['over']), share(st['under'])))
         rows_b = []
-        for lo, hi, c in st['buckets']:
+        for lo, hi, c, wc in st['buckets']:
             lab = ('≤%s' % pct(hi, False)) if lo == 0 else (
                 '>%s' % pct(lo, False) if hi == float('inf') else '%s–%s' % (pct(lo, False), pct(hi, False)))
             rows_b.append('<tr><td>%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
-                          % (lab.replace('.00%', '%'), num(c), pct(c / n, False)))
+                          % (lab.replace('.00%', '%'), num(c), pct(wc, False)))
         gcaps.setdefault('cdf', []).append(
             '<table class="buckets"><tbody>%s</tbody></table><p class="pcts">%s</p><p>Exact zero error: %s</p>'
             % (''.join(rows_b), ' · '.join('P%d %s' % (round(q * 100), pct(v, False) if v is not None else '–')
                                             for q, v in st['pcts']), share(st['zero'])))
         gcaps.setdefault('scatter', []).append(
-            "Kendall's τ-b = %s · pairs ordered correctly: %s (%s / %s) · pooled PCC = %s" % (
+            "Kendall's τ-b = %s · pairs ordered correctly: %s · pooled PCC = %s" % (
                 fmt_metric('pcc', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–',
-                num(st['con']), num(st['distinct']), fmt_metric('pcc', st['pcc'])))
+                fmt_metric('pcc', st['pcc'])))
     fig = ('<figure class="gchart"><figcaption>%s</figcaption><div class="gplot" id="g-%s"></div>'
            '<div class="gcap">%s</div></figure>')
     overview = ('<section><h2>All configurations</h2><div class="gcharts">%s%s%s</div></section>' % (
         fig % ('Simulated / hardware time, sorted', 'scurve', dual(*gcaps['scurve'])),
         fig % ('Symmetric error distribution (CDF)', 'cdf', dual(*gcaps['cdf'])),
         fig % ('Hardware vs simulated cycles', 'scatter', dual(*gcaps['scatter']))))
-    gjs = json.dumps({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label']]
+    gjs = json.dumps({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label'], round(p['w'], 6)]
                              for p in data['pooled'][mode]['points']] for mode in MODES},
                      separators=(',', ':'))
     body = (head + tiles_html(tiles1) + tiles_html(tiles2, 'metric-tiles') + overview + stable +
@@ -1502,7 +1572,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     var ylo = Math.min(lr[0], -1), yhi = Math.max(lr[n - 1], 1), pad = (yhi - ylo) * 0.04;
     ylo -= pad; yhi += pad;
     var fy = function (v) { return T + (H - T - Bm) * (1 - (v - ylo) / (yhi - ylo)); };
-    var fx = function (k) { return L + 4 + (W - L - R - 8) * (n === 1 ? 0.5 : k / (n - 1)); };
+    // x = the middle of each configuration's share of the weight (every benchmark weighs the same)
+    var tw = 0, mid = pts.map(function (p) { var m = tw + p[5] / 2; tw += p[5]; return m; });
+    var fx = function (k) { return L + 4 + (W - L - R - 8) * (k < 0 ? 0 : k >= n ? 1 : mid[k] / tw); };
     var items = [[fy(0), '1× (equal)', {x: L - 6, y: fy(0) + 4, 'class': 'ax', 'text-anchor': 'end'}, 0]];
     svg.appendChild(el('line', {x1: L, x2: W - R, y1: fy(0), y2: fy(0), 'class': 'eq'}));
     // 2x, 5x, 10x, then every decade, both ways
@@ -1517,19 +1589,22 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     labels(svg, items, 12);
     pts.forEach(function (p, k) {
       var c = el('circle', {cx: fx(k), cy: fy(lr[k]), r: 2.3, 'class': cls(p[0])});
-      c.appendChild(el('title', {}, p[4] + '\\nsimulation ' + fmtR(p[0]) + '\\nsymmetric error ' + fmtPc(p[1])));
+      c.appendChild(el('title', {}, p[4] + '\\nsimulation ' + fmtR(p[0]) + '\\nsymmetric error ' + fmtPc(p[1]) +
+                                     '\\nweight ' + fmtPc(p[5] / tw) + ' of the page'));
       svg.appendChild(c);
     });
-    svg.appendChild(el('text', {x: fx(0), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, '1'));
-    svg.appendChild(el('text', {x: fx(n - 1), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, String(n)));
+    svg.appendChild(el('text', {x: fx(-1), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'start'}, '0'));
+    svg.appendChild(el('text', {x: fx(n), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'end'}, '1'));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
-                       'configurations, sorted (faster → slower)'));
+                       'share of benchmarks, sorted (faster → slower)'));
     put('g-scurve', svg);
   }
   function drawCDF(P) {
     var W = 420, H = 290, L = 40, R = 24, T = 10, Bm = 36;
     var svg = svgBox(W, H, 'cumulative distribution of the symmetric error');
-    var v = P.map(function (p) { return p[1]; }).sort(function (a, b) { return a - b; }), n = v.length;
+    var vw = P.map(function (p) { return [p[1], p[5]]; }).sort(function (a, b) { return a[0] - b[0]; });
+    var v = vw.map(function (q) { return q[0]; }), n = v.length;
+    var tw = vw.reduce(function (t, q) { return t + q[1]; }, 0), cw = 0;
     if (!n) { put('g-cdf', svg); return; }
     var pos = v.filter(function (x) { return x > 0; });
     var lo = Math.pow(10, Math.floor(Math.log10(Math.min(pos.length ? pos[0] : 0.01, 0.05))));
@@ -1551,13 +1626,13 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     });
     labels(svg, items, 30);
     var d = 'M' + fx(lo).toFixed(1) + ' ' + fy(0).toFixed(1);
-    v.forEach(function (x, k) { d += ' H' + fx(x).toFixed(1) + ' V' + fy((k + 1) / n).toFixed(1); });
+    vw.forEach(function (q) { cw += q[1]; d += ' H' + fx(q[0]).toFixed(1) + ' V' + fy(cw / tw).toFixed(1); });
     d += ' H' + fx(hi).toFixed(1);
     svg.appendChild(el('path', {d: d, 'class': 'lcdf'}));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
                        'symmetric error (log scale)'));
     svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
-                                transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'fraction of configurations'));
+                                transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'share of benchmarks'));
     put('g-cdf', svg);
   }
   function drawScatter(P) {

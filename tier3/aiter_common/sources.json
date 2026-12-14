@@ -1,0 +1,21 @@
+{
+  "LICENSE": "0baca809927cad448401b252ce3bae12687c2987597ad7088cf3423f872d5bcd",
+  "csrc/include/aiter_dispatch.h": "f01fbd9f443a43bcb244481c8e724cf0ca3839c67ed23caf9f40b7274b686beb",
+  "csrc/include/aiter_enum.h": "afdb5114162d99b41bf9f019caa5e4647448ec0a67bffc67b505b6b1f6407793",
+  "csrc/include/aiter_hip_common.h": "9982bd37b8b0f43ed5b2952bf162dbce0836f38129efa250ad3429605c2302b0",
+  "csrc/include/aiter_logger.h": "2d56cda268a8b7bdb2ecb05f4cc6117814f9d49d2ef12810cfb72b0bd6960a97",
+  "csrc/include/aiter_opus_plus.h": "8658a800593495025cbbeac89301d97621e34cecd31dd22f2f0bba5849b5e52f",
+  "csrc/include/aiter_stream.h": "ae68356d35e2670af86e4884e7c687e6e384d072cd27bfa5063102e740ab9b41",
+  "csrc/include/aiter_tensor.h": "735e1e5597674a36b1ed5485083b5b10db5b0f5578c55ace33777f70197a60b7",
+  "csrc/include/ck_tile_shim.h": "f5e9decbce48f7363526ed918dd2f928ee395ef390d77a68ec10e6ea493d0864",
+  "csrc/include/hip_float8.h": "5a4edf4ae930c895096cf495698c3d8b9acdaf22601409de5f7a3ec48c210630",
+  "csrc/include/hip_float8_impl.h": "22bac0792b9c6c5cd463573bb73308e3e664163000ff334f18813fd55d5eab69",
+  "csrc/include/hip_reduce.h": "2c0e77cd04158a137e1137287a2544ae3b29d9a2bafa8efd258d2a280bdc84d8",
+  "csrc/include/mx_quant_utils.h": "212422b2858e15325b81ebbdb428dea43260a08f1ddedd57beb04f5916bc4077",
+  "csrc/include/mxfp8_group32_store.h": "d69eed49139f30aa380367f4ef3070a55efe9bcba95efad5a4e56cf16071a913",
+  "csrc/include/opus/dtypes.hpp": "8a40bd239520d390e6a708dfaaf65099166d4395487d6fc7bac240131c75e7c5",
+  "csrc/include/opus/opus.hpp": "0685a9c866d793e810450162232b90c781a3b93817c9ffaba6f11e5c4b8c5a92",
+  "csrc/include/quant_amax_floor.h": "6e215e84e2831fb19a6238ba0b661480b6fa9fe8183e0aa65f7430595888bd54",
+  "csrc/kernels/activation_kernels.cu": "80cca1d8a7ea6de27bc0792aa16a0cfdd340aef5dcd675b99d0769fa9eadcb96",
+  "csrc/kernels/rope/rope_common.h": "04b41a22829da70f7a529ec28def90917f09db00b1f03bea86f1db829da2fa19"
+}

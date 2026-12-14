@@ -1,0 +1,19 @@
+{
+  "benchmark": "rocprim",
+  "tier": 3,
+  "suite": "vendor_library",
+  "platforms": ["rocm"],
+  "description": "Native rocPRIM uint32 device algorithms on MI300X.",
+  "scaling_param": {
+    "name":"size","description":"Input elements per device call","type":"int",
+    "values":[32,63,64,127,128,255,256,511,512,1024,2048,4096,4097,8192,16385,32768]
+  },
+  "non_scaling_params": [
+    {"name":"operation","type":"enum","description":"Device algorithm","default":"reduce","values":["reduce","inclusive_scan","radix_sort_keys","histogram_even"]},
+    {"name":"vector_add_warmup","type":"enum","description":"Run vector addition before each measured call","default":"true","values":["true","false"]}
+  ],
+  "sweep_groups": [
+    {"size":[32,63,64,127,128,255,256,511,512,1024,2048,4096,4097,8192,16385,32768],"operation":["reduce","inclusive_scan","radix_sort_keys","histogram_even"]}
+  ],
+  "kernels":["rocprim::reduce","rocprim::inclusive_scan","rocprim::radix_sort_keys","rocprim::histogram_even"]
+}

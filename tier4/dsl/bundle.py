@@ -1,0 +1,115 @@
+"""Generate expected values offline and seal a portable, checksummed MI300X bundle."""
+import argparse
+import hashlib
+import json
+import re
+from multiprocessing import Pool
+from pathlib import Path
+
+from cases import cases
+from compile_case import save
+from plan import make_plan
+
+HERE = Path(__file__).resolve().parent
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sources():
+    modules = ["cases.py", "plan.py", "params.json", "compile_case.py", "triton_ops.py",
+               "attention.py", "tlx_ops.py", "fly_ops.py", "oracle.py", "bundle.py"]
+    return {name: digest(HERE / name) for name in modules}
+
+
+def build_record(job):
+    from oracle import expected, host_input
+    folder, case = job
+    name = f"{case['id']}.json"
+    record = json.loads((folder / "plans" / name).read_text())
+    if any(record[k] != case[k] for k in case):
+        raise ValueError(f"wrong case {name}")
+    buffers = record["buffers"]
+    if buffers != list(make_plan(case).buffers.values()):
+        raise ValueError(f"wrong buffers {name}")
+    inputs = {b["name"]: host_input(b) for b in buffers if b["role"] == "input"}
+    values = expected(record, inputs)
+    for buf in buffers:
+        if buf["role"] == "output":
+            buf["expected"] = values[buf["name"]]
+    path = folder / "catalog" / name
+    save(path, json.dumps(record, sort_keys=True, allow_nan=False).encode())
+    return record["revision"], name, digest(path)
+
+
+def index(folder):
+    data = json.loads((folder / "index.json").read_text())
+    if (not re.fullmatch("[0-9a-f]{40}", data["revision"])
+            or set(data["catalog"]) != {str(c["id"]) + ".json" for c in cases()}
+            or any(not re.fullmatch("[0-9a-f]{64}", sha) for sha in data["catalog"].values())):
+        raise ValueError("bad compiler bundle index")
+    if data["sources"] != sources():
+        raise ValueError("compiler or reference sources differ from bundle")
+    return data
+
+
+def read_record(folder, data, case):
+    name = f"{case['id']}.json"
+    path = folder / "catalog" / name
+    if digest(path) != data["catalog"][name]:
+        raise ValueError(f"catalog hash mismatch: {name}")
+    record = json.loads(path.read_text())
+    if record["revision"] != data["revision"] or any(record[key] != case[key] for key in case):
+        raise ValueError(f"stale plan: {name}")
+    return record
+
+
+def check_images(folder, records):
+    from elftools.elf.elffile import ELFFile
+    from compile_case import image_metadata
+    import io
+    seen = {}
+    pipelines = {}
+    for record in records:
+        for task in record["launches"]:
+            sha = task["object_sha256"]
+            if sha not in seen:
+                blob = (folder / "images" / (sha + ".co")).read_bytes()
+                if hashlib.sha256(blob).hexdigest() != sha:
+                    raise ValueError(f"object hash mismatch: {sha}")
+                meta = image_metadata(blob)
+                if meta[".private_segment_fixed_size"]:
+                    raise ValueError(f"unsupported scratch allocation {sha}")
+                text = ELFFile(io.BytesIO(blob)).get_section_by_name(".text").data()
+                seen[sha] = meta[".name"], hashlib.sha256(text).hexdigest()
+            if task["kernel"] != seen[sha][0]:
+                raise ValueError(f"symbol mismatch: {sha}")
+            if record["op"] == "pipeline_gemm":
+                p = record["params"]
+                key = (record["dsl"], p["dtype"], p["tile"], record["size"])
+                depths = pipelines.setdefault(key, {})
+                if seen[sha][1] in depths.values():
+                    raise ValueError(f"pipeline depths compiled identically: {key}")
+                depths[p["stages"]] = seen[sha][1]
+    return len(seen)
+
+
+def seal(folder, jobs):
+    (folder / "catalog").mkdir(parents=True, exist_ok=True)
+    with Pool(jobs) as pool:
+        rows = pool.map(build_record, [(folder, c) for c in cases()], chunksize=1)
+    revision, = {r[0] for r in rows}
+    data = dict(revision=revision, sources=sources(),
+                catalog={name: sha for _, name, sha in rows})
+    count = check_images(folder, (read_record(folder, data, case) for case in cases()))
+    save(folder / "index.json", json.dumps(data, sort_keys=True).encode())
+    print(f"{len(rows)} cases, {count} native objects")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--jobs", type=int, default=1)
+    args = parser.parse_args()
+    seal(args.folder, args.jobs)

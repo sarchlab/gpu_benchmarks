@@ -1,0 +1,89 @@
+"""Hardware-independent checks for Tier 4 selection, argument packing and trace pairing."""
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tier4/dsl"))
+from bundle import digest, index
+from cases import cases
+from collect import completed_cases, pair
+from compile_case import bind
+from plan import make_plan
+
+
+class DSLTest(unittest.TestCase):
+    def test_cross_product(self):
+        rows = list(cases())
+        self.assertEqual(len(rows), 2692)
+        self.assertEqual(Counter(r["dsl"] for r in rows), {"triton":1834, "flydsl":618, "tlx":240})
+        hip = json.loads((ROOT / "tier3/hipblaslt_gemm/params.json").read_text())
+        shapes = {(s, v) for g in hip["sweep_groups"] if g["dtype"] == ["fp8"]
+                  for s in g["shape"] for v in g["size"]}
+        for dsl in ("triton", "flydsl"):
+            self.assertEqual(shapes, {(c["params"]["shape"], c["size"]) for c in rows
+                                      if c["op"] == "fp8_gemm" and c["dsl"] == dsl})
+        for row in rows:
+            plan = make_plan(row)
+            for launch in plan.launches:
+                self.assertGreater(min(launch.grid), 0)
+                self.assertTrue(all(isinstance(a, int) or a in plan.buffers for a in launch.args))
+            self.assertTrue(any(b["role"] == "output" for b in plan.buffers.values()))
+
+    def test_abi(self):
+        plan = make_plan(next(cases()))
+        args = [{".value_kind":"global_buffer", ".offset": i*8, ".size":8} for i in range(5)]
+        meta = {".args":args, ".name":"vecadd", ".kernarg_segment_size":40, ".max_flat_workgroup_size":128}
+        def record():
+            return bind(plan, plan.launches[0], meta, "a"*64, 0, "triton")
+        self.assertEqual(record()["grid"], [512, 1, 1])
+        self.assertEqual([p["offset"] for p in record()["pointers"]], [0,8,16])
+        args[0][".size"] = 4
+        with self.assertRaises(ValueError):
+            record()
+
+    def test_resume(self):
+        with TemporaryDirectory() as d:
+            folder = Path(d)
+            path = folder / "3.jsonl"
+            path.write_text("one\ntwo\n")
+            self.assertFalse(completed_cases(folder))
+            path.with_suffix(".sha256").write_text(digest(path))
+            self.assertEqual(completed_cases(folder), {3:path})
+            path.write_text("one\n")
+            with self.assertRaises(ValueError):
+                completed_cases(folder)
+            (folder / "index.json").write_text(json.dumps(dict(revision="a"*40,catalog={})))
+            with self.assertRaises(ValueError):
+                index(folder)
+
+    def test_trace(self):
+        with TemporaryDirectory() as d:
+            folder = Path(d)
+            log = folder / "runs.jsonl"
+            trace = folder / "trace.csv"
+            log.write_text(json.dumps(dict(id=0,repetition=1,verified=True)))
+            result = dict(id=0,size=1024,launches=[
+                dict(trace=name,grid=[512,1,1],workgroup=[128,1,1]) for name in ("one","two")])
+            def measure(names):
+                with trace.open("w") as f:
+                    writer = csv.writer(f)
+                    writer.writerow(["Dispatch_Id","Agent_Id","Queue_Id","Kernel_Name",
+                                     "Start_Timestamp","End_Timestamp",
+                                     *[f"{v}_Size_{x}" for v in ("Grid","Workgroup") for x in "XYZ"]])
+                    for i, name in enumerate(names):
+                        writer.writerow([i,1,1,name,i*100,i*100+90,512,1,1,128,1,1])
+                return list(pair(trace,log,[result],1))
+            names = ["bench_warmer_kernel","lt_begin","one","two","lt_end"]
+            self.assertEqual([d["launch"] for d in measure(names)], [1,2])
+            for bad in (names[1:],names[:-1],names+names,[*names[:2],"two","one","lt_end"]):
+                with self.assertRaises(ValueError):
+                    measure(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

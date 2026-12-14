@@ -40,9 +40,9 @@
             "name": "block_k",
             "description": "Tile size along the reduction (K) dimension",
             "type": "int",
-            "default": 64,
+            "default": 32,
             "values": [
-                64
+                32
             ]
         },
         {
@@ -84,7 +84,7 @@
         "non_scaling_combination": {
             "block_m": 128,
             "block_n": 256,
-            "block_k": 64,
+            "block_k": 32,
             "group_size_m": 8
         },
         "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",

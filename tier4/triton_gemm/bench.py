@@ -54,7 +54,7 @@ def benchmark():
     m = bt.env_param('m', 4096, int)
     block_m = bt.env_param('block_m', 128, int)
     block_n = bt.env_param('block_n', 256, int)
-    block_k = bt.env_param('block_k', 64, int)
+    block_k = bt.env_param('block_k', 32, int)
     group_size_m = bt.env_param('group_size_m', 8, int)
     M_dim, N_dim, K_dim = m, m, m          # square matrices: M = N = K
     print(f"Running triton_gemm with m={m}, block_m={block_m}, block_n={block_n}, block_k={block_k}, "

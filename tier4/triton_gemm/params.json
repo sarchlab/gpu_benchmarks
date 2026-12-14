@@ -64,7 +64,7 @@
             "name": "block_k",
             "description": "Tile size along the reduction (K) dimension",
             "type": "int",
-            "default": 64,
+            "default": 32,
             "values": [
                 16,
                 32,

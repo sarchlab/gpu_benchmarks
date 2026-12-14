@@ -16,6 +16,7 @@ Every benchmark directory contains a `params.json` file that fully describes the
   "platforms": [ "<string>", ... ],
   "scaling_param": { ... },
   "non_scaling_params": [ ... ],
+  "sweep_groups": [ { "<name>": [ ... ], ... }, ... ],
   "kernels": [ "<string>", ... ],
   "metrics": [ ... ]
 }
@@ -35,6 +36,7 @@ Every benchmark directory contains a `params.json` file that fully describes the
 | `platforms` | array | no | Platforms the benchmark exists for: `"cuda"`, `"rocm"`, or both. Omit it for a benchmark that builds on every platform. `gpubench` skips the benchmark on a platform that is not listed (see [Platform-specific benchmarks](#platform-specific-benchmarks)) |
 | `scaling_param` | object | **yes** | The single scaling parameter (see below) |
 | `non_scaling_params` | array | **yes** | Zero or more non-scaling parameters (see below) |
+| `sweep_groups` | array | no | Restrict combinations to the union of the declared groups. See below. |
 | `kernels` | array | **yes** | List of kernel names emitted by this benchmark. An empty `[]` disables output name checking for compatibility, but a successful run still needs at least one timed `kernel` event |
 | `exclude_non_scaling` | array | no | Partial assignments of non-scaling parameters. A run is omitted when all name/value pairs in any one assignment match. |
 | `metrics` | array | no | Optional list of metric descriptors (see below) |
@@ -87,6 +89,18 @@ Non-scaling parameters are configuration knobs that affect execution but are not
 | `type` | string | **yes** | One of: `"int"`, `"float"`, `"string"`, `"enum"` |
 | `default` | any | **yes** | Default value used when not explicitly swept |
 | `values` | array | **yes** | List of valid values (3–5 values recommended) |
+
+### Sweep groups (optional)
+
+A group defines one Cartesian product. Supply a nonempty subset of the declared
+values for every workload parameter, including the scaling parameter. Omit
+measurement controls such as `vector_add_warmup`. A case must match at least one
+group and pass `exclude_non_scaling` when present. Overlapping groups do not
+duplicate cases. Defaults, pins and scaling overrides narrow this set. Omitting
+`sweep_groups` leaves the original unconstrained expansion unchanged.
+
+For example, [hipblaslt_gemm](../tier3/hipblaslt_gemm/params.json) uses different
+sizes for square and projection matrices and only enables FP8 on selected shapes.
 
 ### Metrics Array (Optional)
 

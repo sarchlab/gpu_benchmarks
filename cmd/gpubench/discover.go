@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,15 +30,16 @@ type NonScalingParam struct {
 
 // BenchmarkParams represents a parsed params.json.
 type BenchmarkParams struct {
-	Benchmark         string                   `json:"benchmark"`
-	Tier              int                      `json:"tier"`
-	Suite             string                   `json:"suite"`
-	Description       string                   `json:"description"`
-	ScalingParam      ScalingParam             `json:"scaling_param"`
-	NonScalingParams  []NonScalingParam        `json:"non_scaling_params"`
-	ExcludeNonScaling []map[string]interface{} `json:"exclude_non_scaling,omitempty"`
-	Kernels           []string                 `json:"kernels"`
-	Language          string                   `json:"language,omitempty"`
+	Benchmark         string                     `json:"benchmark"`
+	Tier              int                        `json:"tier"`
+	Suite             string                     `json:"suite"`
+	Description       string                     `json:"description"`
+	ScalingParam      ScalingParam               `json:"scaling_param"`
+	NonScalingParams  []NonScalingParam          `json:"non_scaling_params"`
+	ExcludeNonScaling []map[string]interface{}   `json:"exclude_non_scaling,omitempty"`
+	SweepGroups       []map[string][]interface{} `json:"sweep_groups,omitempty"`
+	Kernels           []string                   `json:"kernels"`
+	Language          string                     `json:"language,omitempty"`
 	// Platforms lists the platforms ("cuda", "rocm") the benchmark exists
 	// for. Empty means every platform.
 	Platforms []string `json:"platforms,omitempty"`
@@ -321,7 +323,7 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 			for k, v := range fixed {
 				nsDict[k] = v
 			}
-			if excludedNS(nsDict, params.ExcludeNonScaling) {
+			if !params.includes(sv, nsDict) || excludedNS(nsDict, params.ExcludeNonScaling) {
 				continue
 			}
 			configs = append(configs, configPair{
@@ -331,6 +333,28 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 		}
 	}
 	return configs
+}
+
+// Each sweep group describes one rectangle of the parameter space. Filtering
+// the regular expansion preserves CLI pins, ordering, and unique case keys.
+func (p *BenchmarkParams) includes(sv interface{}, ns map[string]interface{}) bool {
+	if p.SweepGroups == nil {
+		return true
+	}
+groups:
+	for _, group := range p.SweepGroups {
+		for name, values := range group {
+			v := ns[name]
+			if name == p.ScalingParam.Name {
+				v = sv
+			}
+			if !slices.Contains(values, v) {
+				continue groups
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // A partial assignment excludes a configuration when all named values match.

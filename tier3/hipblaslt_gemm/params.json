@@ -1,0 +1,30 @@
+{
+  "benchmark": "hipblaslt_gemm",
+  "tier": 3,
+  "suite": "vendor_library",
+  "platforms": ["rocm"],
+  "description": "MI300X hipBLASLt GEMM. Each layout uses row-major logical matrices and FP32 accumulation.",
+  "scaling_param": {
+    "name": "size", "description": "Dimension S in the shape, in elements", "type": "int",
+    "values": [1,2,4,8,16,24,32,48,64,96,128,192,256,320,384,448,512,640,768,896,1024,1280,1536,1792,2048,4096]
+  },
+  "non_scaling_params": [
+    {"name":"shape","type":"enum","description":"Matrix shape family","default":"square","values":["square","tall_skinny","short_wide","large_k","projection","qkv","ffn_up","ffn_down","qk","pv"]},
+    {"name":"dtype","type":"enum","description":"A and B type. FP8 is E4M3 FNUZ with FP16 output.","default":"fp16","values":["fp16","bf16","fp32","fp8"]},
+    {"name":"transpose","type":"enum","description":"Logical A and B transpose flags","default":"NN","values":["NN","NT","TN","TT"]},
+    {"name":"epilogue","type":"enum","description":"Optional per-column output bias and GELU","default":"none","values":["none","bias","bias_gelu"]},
+    {"name":"batch_count","type":"int","description":"Independent matrix products per call","default":1,"values":[1,8,32]},
+    {"name":"vector_add_warmup","type":"enum","description":"Run the vector warmer before each measured call","default":"true","values":["true","false"]}
+  ],
+  "sweep_groups": [
+    {"shape":["square"],"size":[64,96,128,192,256,320,384,448,512,640,768,896,1024,1280,1536,1792,2048,4096],"dtype":["fp16","bf16","fp32"],"transpose":["NN","NT","TN","TT"],"epilogue":["none"],"batch_count":[1]},
+    {"shape":["tall_skinny","short_wide","large_k"],"size":[64,96,128,192,256,320,384,448,512,640,768,896,1024,1280,1536,1792,2048,4096],"dtype":["fp16","bf16","fp32"],"transpose":["NN"],"epilogue":["none"],"batch_count":[1]},
+    {"shape":["square"],"size":[64,96,128,192,256,320,384,448,512,640,768,896,1024,1280,1536,1792,2048,4096],"dtype":["fp8"],"transpose":["NT"],"epilogue":["none"],"batch_count":[1]},
+    {"shape":["projection","qkv","ffn_up","ffn_down"],"size":[1,2,4,8,16,24,32,48,64,96,128,192,256,384,512,768,1024,1536,2048,4096],"dtype":["fp16","bf16"],"transpose":["NN"],"epilogue":["none","bias"],"batch_count":[1]},
+    {"shape":["ffn_up"],"size":[1,2,4,8,16,24,32,48,64,96,128,192,256,384,512,768,1024,1536,2048,4096],"dtype":["fp16","bf16"],"transpose":["NN"],"epilogue":["bias_gelu"],"batch_count":[1]},
+    {"shape":["projection","qkv","ffn_up","ffn_down"],"size":[1,2,4,8,16,24,32,48,64,96,128,192,256,384,512,768,1024,1536,2048,4096],"dtype":["fp8"],"transpose":["NT"],"epilogue":["none"],"batch_count":[1]},
+    {"shape":["qk"],"size":[32,48,64,96,128,192,256,384,512,768,1024,2048],"dtype":["fp16","bf16"],"transpose":["NT"],"epilogue":["none"],"batch_count":[1,8,32]},
+    {"shape":["pv"],"size":[32,48,64,96,128,192,256,384,512,768,1024,2048],"dtype":["fp16","bf16"],"transpose":["NN"],"epilogue":["none"],"batch_count":[1,8,32]}
+  ],
+  "kernels":["hipblasLtMatmul"]
+}

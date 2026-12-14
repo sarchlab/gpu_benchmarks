@@ -72,6 +72,9 @@ tier3/*/*
 !tier3/aiter_rmsnorm/cases.py
 !tier3/aiter_rmsnorm/collect.py
 !tier3/aiter_rmsnorm/fetch.py
+!tier3/blas_common/*.py
+!tier3/rocblas/params.json
+!tier3/rocblas/*.py
 !tier3/hipblaslt_gemm/params.json
 !tier3/hipblaslt_gemm/cases.py
 !tier3/hipblaslt_gemm/collect.py

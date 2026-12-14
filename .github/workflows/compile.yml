@@ -83,6 +83,10 @@ jobs:
           python3 tests/collect_rocm.py
           python3 tests/collect_empty_kernel_relaunch.py
           python3 tests/hipblaslt_trace.py
+          python3 tests/rocblas_trace.py
+          make -C tier3/rocblas cases.inc
+          c++ -std=c++17 tests/rocblas_reference.cpp -o /tmp/rocblas-reference
+          /tmp/rocblas-reference
           python3 tests/aiter_rmsnorm_trace.py
           python3 tests/aiter_ops_trace.py
           c++ -std=c++17 tests/aiter_attention_reference.cpp -o /tmp/attention-reference

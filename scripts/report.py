@@ -126,6 +126,10 @@ def load_gt(path, profiler=None):
     con.close()
     cfgs = {}
     for r in runs:
+        if r['tier'] == 3 and '_' in r['benchmark']:
+            # tier3 is one suite (vendor_library) in params.json; group it by library
+            # instead: cublas_sgemm -> suite cublas, benchmark shown as sgemm.
+            r['suite'] = r['benchmark'].split('_', 1)[0]
         c = tc.Config(r['tier'], r['benchmark'], r['scaling_param_name'], r['scaling_param_value'],
                       json.loads(r['non_scaling_params_json'] or '{}'))
         g = cfgs.setdefault(c.trace_id, {

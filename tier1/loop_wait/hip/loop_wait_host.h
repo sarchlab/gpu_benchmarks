@@ -26,10 +26,11 @@ static const int OPS_PER_ITER_VALUES[] = {LW_FOR_EACH_OPS_PER_ITER(LW_OPS_PER_IT
 static const int DEFAULT_OPS_PER_ITER = 4;
 
 // ---------------------------------------------------------------------------
-// main
+// Shared legacy entry point
 // ---------------------------------------------------------------------------
 
-static int run_loop_wait(const char *default_layout, const char *default_instruction, int default_ops)
+static int run_loop_wait(const char *default_layout, const char *default_instruction, int default_ops,
+                         const char *pattern = nullptr)
 {
     /* Line-buffer stdout so JSON lines are flushed promptly. */
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -65,11 +66,15 @@ static int run_loop_wait(const char *default_layout, const char *default_instruc
         static_cast<LkValu>(instruction),
         static_cast<uint64_t>(ops_per_iter) * static_cast<uint64_t>(launch.iterations)) : 0;
 
-    char workload_params[160];
+    char workload_params[192];
     snprintf(workload_params, sizeof(workload_params),
              "\"layout\":\"%s\",\"instruction\":\"%s\",\"ops_per_iter\":%d", layout,
              instruction_name, ops_per_iter);
 
+    if (pattern) {
+        const size_t n = strlen(workload_params);
+        snprintf(workload_params + n, sizeof(workload_params) - n, ",\"pattern\":\"%s\"", pattern);
+    }
     lk_run(_binary_loop_wait_kernels_hsaco_start, kernel_name, workload_params, launch,
            expected);
     return EXIT_SUCCESS;

@@ -138,7 +138,7 @@
 
 .macro emit pair, gap, mode
     .ifc \pair,valu_lds
-        sequence seq_\pair\()_\mode\()_g\gap, \pair, \mode, \gap, 4096
+        sequence seq_\pair\()_\mode\()_g\gap, \pair, \mode, \gap, SEQ_LDS_BYTES
     .else
         sequence seq_\pair\()_\mode\()_g\gap, \pair, \mode, \gap, 0
     .endif

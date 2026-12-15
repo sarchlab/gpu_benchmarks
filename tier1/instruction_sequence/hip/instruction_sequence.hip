@@ -24,7 +24,7 @@ int main()
         if (placement != (strncmp(layout, "entry_offset_", 13) == 0))
             lk_fail("layout does not match pattern");
         return run_loop_wait(layout, placement ? "v_add_u32" : LK_VALU_NAMES[0],
-                             placement ? 2 : DEFAULT_OPS_PER_ITER);
+                             placement ? 2 : DEFAULT_OPS_PER_ITER, pattern);
     }
     if (strcmp(pattern, "dependency_chain")) lk_fail("unknown pattern");
 

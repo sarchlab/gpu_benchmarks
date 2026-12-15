@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Measure the disjoint page sweeps of the existing strided read/write benchmarks."""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+import uuid
+
+from collect_rocm import ROOT, campaign_clock_log, run_clamped, select_gpu
+
+
+KIB = 1024
+PAGE = 2 << 20
+KERNELS = {"strided_read": "strided_access", "strided_write": "strided_store"}
+DIMS = [f"{kind}_Size_{axis}" for kind in ("Grid", "Workgroup") for axis in "XYZ"]
+
+
+def geometries(benchmark):
+    """Yield (waves per group, byte stride, policy, groups)."""
+    for waves, scale in ((4, 1), (2, 2)):
+        for stride in range(192, 385, 8):
+            yield waves, scale * stride * KIB, "T", 1
+    for waves in (2, 4, 8, 16):
+        for policy in ("T", "NT"):
+            yield waves, 2 * PAGE // waves, policy, 1
+    for stride in (508 * KIB, 512 * KIB, 512 * KIB + 128, 516 * KIB, 520 * KIB):
+        yield 4, stride, "T", 1
+    if benchmark == "strided_read":
+        for groups in (8, 16, 32, 64, 128, 304):
+            yield 4, 512 * KIB, "T", groups
+
+
+def plan():
+    for benchmark in KERNELS:
+        for waves, stride, policy, groups in geometries(benchmark):
+            pitch = (63 * stride + 4 + 127) // 128 * 128
+            pages = {(w * pitch + lane * stride) // PAGE
+                     for w in range(waves) for lane in range(64)}
+            for rounds in (64, 512):
+                yield dict(benchmark=benchmark, sweep="page", wave_layout="private",
+                           lane_stride_bytes=stride, num_waves=waves, num_blocks=groups,
+                           cache_policy=policy, rounds=rounds, pages_2mib=len(pages))
+
+
+def params(case):
+    settings = {k: v for k, v in case.items() if k not in ("benchmark", "rounds", "pages_2mib")}
+    axis = "reads_per_lane" if case["benchmark"] == "strided_read" else "writes_per_lane"
+    settings[axis] = case["rounds"]
+    return settings
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_sample(folder, case):
+    name = KERNELS[case["benchmark"]]
+    with (folder / "command.log").open() as f:
+        records = [json.loads(line) for line in f if line.startswith('{"type":"kernel"')]
+    if len(records) != 1 or records[0]["name"] != name:
+        raise ValueError(f"{folder}: unexpected benchmark output")
+    observed = records[0]["params"]
+    if (observed.get("verification") != "full_cpu_v1" or
+            any(observed.get(k) != v for k, v in params(case).items())):
+        raise ValueError(f"{folder}: wrong parameters or missing verification")
+    trace, = folder.glob("*kernel_trace.csv")
+    with trace.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    target, = (r for r in rows if r["Kernel_Name"].partition("(")[0] == name)
+    start, end = int(target["Start_Timestamp"]), int(target["End_Timestamp"])
+    threads = case["num_waves"] * 64
+    geometry = [threads * case["num_blocks"], 1, 1, threads, 1, 1]
+    if end <= start or [int(target[k]) for k in DIMS] != geometry:
+        raise ValueError(f"{folder}: invalid target timing or geometry")
+    warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"
+            and r["Agent_Id"] == target["Agent_Id"]]
+    if not warm or max(int(r["End_Timestamp"]) for r in warm) > start:
+        raise ValueError(f"{folder}: missing or late vector-add warmer")
+    return dict(**case, kernel=name, grid_x=geometry[0], block_x=threads,
+                start_ns=start, end_ns=end, trace_sha256=digest(trace))
+
+
+def executable(benchmark):
+    return ROOT / "tier1" / benchmark / "hip" / benchmark
+
+
+def collect(case, index, dest):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
+    env.update(HIP_VISIBLE_DEVICES=str(index), BENCH_PARAM_vector_add_warmup="true",
+               BENCH_PARAM_verify="true")
+    env.update({f"BENCH_PARAM_{k}": str(v) for k, v in params(case).items()})
+    # Only a successfully verified run is visible to resume.
+    work = dest.with_name(dest.name + ".incomplete-" + uuid.uuid4().hex)
+    work.mkdir()
+    with (work / "command.log").open("w") as stream:
+        subprocess.run(["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                        "--output-directory", str(work), "--output-file", "trace", "--",
+                        str(executable(case["benchmark"]))], env=env, check=True,
+                       stdout=stream, stderr=subprocess.STDOUT, timeout=120)
+    row = read_sample(work, case)
+    work.rename(dest)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-revision", help="GPU Benchmarks git SHA when collecting outside a checkout")
+    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--plan", action="store_true", help="emit the 264 configurations without a GPU")
+    args = parser.parse_args()
+    cases = list(plan())
+    if args.plan:
+        print(json.dumps(cases, indent=2))
+        return
+    if not args.output:
+        parser.error("specify --output")
+    index, pci, gpu = select_gpu(args.gpu)
+    if "MI300X" not in gpu.upper():
+        parser.error("the page sweep is defined for MI300X")
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    files = [executable(b) for b in KERNELS]
+    for name in ("strided_read_page", "strided_write"):
+        for suffix in (".hsaco", "_nt.hsaco"):
+            files.append(executable(name.removesuffix("_page")).with_name(name + suffix))
+    revision = args.source_revision or subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
+        parser.error("specify a full git SHA")
+    metadata = dict(revision=revision, gpu=gpu, pci=pci, cases=cases, clock_mhz=1680, repetitions=7,
+                    sha256={f.name: digest(f) for f in files},
+                    profiler=subprocess.check_output(["rocprofv3", "--version"], text=True).strip())
+
+    def sweep(sample):
+        last = time.monotonic()
+        with (output / "samples.tmp").open("w", newline="") as f:
+            writer = None
+            for rep in range(1, 8):
+                for i, case in enumerate(cases):
+                    dest = output / f"case{i:03d}-r{rep}"
+                    row = read_sample(dest, case) if dest.exists() else collect(case, index, dest)
+                    row["rep"] = rep
+                    if writer is None:
+                        writer = csv.DictWriter(f, fieldnames=list(row))
+                        writer.writeheader()
+                    writer.writerow(row)
+                    if time.monotonic() - last >= 30:
+                        print(f"{dest.name} complete", flush=True)
+                        sample()
+                        last = time.monotonic()
+        sample()
+        (output / "samples.tmp").replace(output / "samples.csv")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
+    with campaign_clock_log(output, pci, gpu, 1680) as log:
+        manifest = output / "metadata.json"
+        if manifest.exists():
+            if json.loads(manifest.read_text()) != metadata:
+                raise ValueError("page manifest or executable changed, choose a fresh output directory")
+        else:
+            if any(output.glob("case*")):
+                raise ValueError("missing manifest for existing samples")
+            manifest.write_text(json.dumps(metadata, indent=2) + "\n")
+        run_clamped(pci, gpu, 1680, log, sweep)
+
+
+if __name__ == "__main__":
+    main()

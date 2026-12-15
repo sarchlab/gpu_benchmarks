@@ -63,3 +63,44 @@ The global objects take input and output pointers, lane stride and loop count
 at argument offsets 0, 8, 16 and 20. The buffer objects take a 16-byte SRD
 by value, output pointer, record-index step and loop count at offsets 0, 16,
 24 and 28. All four objects export the kernel symbol `strided_access`.
+
+## MI300X page sweep
+
+Use the separate plan in [collect_strided_page.py](../../../scripts/collect_strided_page.py)
+for paired TLB experiments. It adds 138 global reads and 126 writes without
+multiplying the legacy byte and buffer-mode grids in `params.json`.
+
+From the repository root on a single MI300X with ROCm on PATH:
+
+```sh
+make -C tier1/strided_read/hip PLATFORM=rocm
+make -C tier1/strided_write/hip PLATFORM=rocm
+python3 scripts/collect_strided_page.py --plan
+python3 scripts/collect_strided_page.py --gpu 0 --output page-results
+```
+
+An exported source tree needs `--source-revision <40-character git SHA>`.
+Run the same command to resume. Records include the campaign metadata, clock
+readbacks, raw rocprofv3 kernel traces and `samples.csv`. The collector sets
+both GFX limits to 1680 MHz, verifies each configuration and collects seven
+fresh processes per case with the vector-add warmer. Timing uses only the
+target dispatch after a completed warmer. Failed runs retain a diagnostic
+directory and do not count toward the seven.
+
+Set `BENCH_PARAM_sweep=page` and `BENCH_PARAM_wave_layout=private`. For a
+2 MiB-aligned base, a lane accesses `wave * pitch + lane * stride`, with
+`pitch = round_up(63 * stride + 4, 128)` in bytes. Each page read wave has
+its own region within a workgroup. All workgroups share the input and store
+their checksums in disjoint output ranges. Input words contain their local
+thread index plus one. The host checks every thread's accumulated value.
+The reported page count describes distinct virtual 2 MiB regions accessed
+per group and does not imply a hardware page size or placement guarantee.
+
+Both operations use 64 and 512 rounds with a wait after every global dword.
+The one-group plan covers temporal strides 192–384 KiB by 8 KiB at four
+waves and 384–768 KiB by 16 KiB at two waves. Mapping controls use four waves
+at 508, 512, 516 and 520 KiB plus 512 KiB + 128 B. Both temporal and
+non-temporal runs test 2/4/8/16 waves at 2048/1024/512/256 KiB respectively
+(127 distinct virtual pages each). The extra reads vary
+`BENCH_PARAM_num_blocks` over 8, 16, 32, 64, 128 and 304 workgroups
+at four waves, 512 KiB and temporal policy.

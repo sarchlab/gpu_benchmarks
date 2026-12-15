@@ -34,9 +34,9 @@ The rules split cleanly by implementation language: everything that matters when
 
 1. **Preserve the upstream algorithm; source-level identity is not required.** A Tier 2 benchmark may be an independent HIP/CUDA reimplementation rather than a copy of the upstream source. It is faithful when it preserves the upstream workload's problem definition, mathematical operations or recurrence, algorithmic stages and data dependencies, boundary and termination rules, and asymptotic work and parameter scaling. Exact source text, host scaffolding, memory layout, tiling, thread/block mapping, and kernel decomposition may differ, and portability or correctness fixes are allowed, provided they do not change those algorithmic semantics. Material implementation differences must be documented. Omitting a defining stage, substituting a different algorithm or numerical problem, changing update or convergence semantics, moving defining GPU work out of the measured workload, or changing how work scales is not faithful; such a variant must be brought into alignment or identified as a different benchmark rather than presented as the upstream workload.
 
-2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. Benchmarks with gfx942-specific assembly declare `"platforms": ["rocm"]` in their manifests.
+2. **HIP and CUDA share one source.** A portable benchmark uses a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each portable benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. Benchmarks with gfx942-specific assembly declare `"platforms": ["rocm"]` in their manifests.
 
-3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation. `instruction_cost` and `loop_wait` additionally share their kernel scaffolding and host code through `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`, which no other benchmark includes.
+3. **Shared infrastructure is header-only.** Portable benchmarks use `common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h` and `common_hip/bench_warmup.h`. The gfx942 assembly benchmarks `instruction_cost`, `instruction_sequence` and `loop_wait` also share `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`. Their Makefiles assemble and embed code objects. The two legacy patterns of `instruction_sequence` reuse the `loop_wait` host header and assembly source, building the objects in their own directory.
 
 **Measurement:**
 
@@ -229,6 +229,7 @@ gpu_benchmarks/
 │   ├── atomic_operations/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
+│   ├── instruction_sequence/       # ROCm only: matched gfx942 producer/consumer pairs
 │   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
 │   ├── strided_read/       # ROCm only: wave64 dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
@@ -418,6 +419,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `warp_shuffle` | Gops/s | Warp/SIMD shuffle issue rate (single SM/CU, dependent chain) |
 | `cache_bandwidth` | GB/s | Cache-hierarchy bandwidth vs working-set size (shared/private modes) |
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
+| `instruction_sequence` | ns/iteration | [Matched gfx942 producer/consumer pairs](tier1/instruction_sequence/hip/README.md) with a controlled instruction gap and register dependencies, AMD ROCm only |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
 | `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides on AMD ROCm |

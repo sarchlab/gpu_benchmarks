@@ -130,9 +130,11 @@ def main():
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--diagnostic", action="store_true")
     parser.add_argument("--start", type=int, default=0)
-    parser.add_argument("--stop", type=int, default=1584)
+    parser.add_argument("--stop", type=int)
     args = parser.parse_args()
     matrix = list(cases())
+    if args.stop is None:
+        args.stop = len(matrix)
     if not 0 <= args.start < args.stop <= len(matrix):
         parser.error("expected a nonempty zero-based half-open case range")
     if args.plan:
@@ -178,7 +180,8 @@ def main():
     def interrupt(signum, frame):
         raise KeyboardInterrupt
 
-    signal.signal(signal.SIGTERM, interrupt)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupt)
     with campaign_clock_log(output, bdf, name, 1680) as log:
         path = output / "metadata.json"
         if path.exists() and json.loads(path.read_text()) != metadata:

@@ -607,7 +607,11 @@ checks the four quarter stores, the consumer load and checksum store, and the
 identical producer loop in the timed and diagnostic objects. It also checks
 that hardware register reads appear only in the diagnostic producer and that
 the tile geometry covers every dword exactly once with 1, 2, or 4 writer
-workgroups per line. The gfx942 CI job runs this target.
+workgroups per line. The block pattern checks the 4 and 8 KiB vector streams,
+the load-before-store wait, and diagnostic placement writes for both launches.
+The gfx942 CI job also runs `python3 tests/collect_block_handoff.py` to
+compare the collector with the manifest and check trace pairing and the
+rotation-aware diagnostic join.
 
 For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
 the addresses and their disjointness in all 42 phase/placement series, physical

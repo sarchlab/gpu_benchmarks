@@ -8,7 +8,7 @@
   ],
   "scaling_param": {
     "name": "payload_kib",
-    "description": "Payload size in KiB, in whole 512-KiB tiles.",
+    "description": "Payload size in KiB, tiled in 512 KiB for line handoff or whole wave chunks for block handoff.",
     "type": "int",
     "values": [
       512,
@@ -167,6 +167,15 @@
       ],
       "bytes_per_wave": [
         4096
+      ],
+      "writers_per_line": [
+        1,
+        2,
+        4
+      ],
+      "consumer_buffer": [
+        "same",
+        "other"
       ]
     },
     {
@@ -199,6 +208,30 @@
       ],
       "writers_per_line": [
         1
+      ],
+      "consumer_buffer": [
+        "same",
+        "other"
+      ],
+      "consumer_op": [
+        "read",
+        "read_write",
+        "write"
+      ],
+      "producer_op": [
+        "write",
+        "read_write"
+      ],
+      "rotation": [
+        0,
+        1,
+        2,
+        4,
+        8
+      ],
+      "bytes_per_wave": [
+        4096,
+        8192
       ]
     }
   ],

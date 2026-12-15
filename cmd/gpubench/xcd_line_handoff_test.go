@@ -8,9 +8,17 @@ import (
 )
 
 func TestXCDHandoffSweep(t *testing.T) {
-	data, err := os.ReadFile("../../tier1/xcd_line_handoff/hip/params.json")
+	const path = "../../tier1/xcd_line_handoff/hip/params.json"
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var raw map[string]interface{}
+	if err = json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if errs, _ := validateParams(raw, path); len(errs) > 0 {
+		t.Fatal(errs)
 	}
 	var b BenchmarkParams
 	if err = json.Unmarshal(data, &b); err != nil {

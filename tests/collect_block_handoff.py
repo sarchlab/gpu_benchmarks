@@ -1,6 +1,7 @@
 """Check the rotated sweep, independent trace timing, and diagnostic join."""
 import csv
 import io
+import itertools
 import json
 from pathlib import Path
 import sys
@@ -17,6 +18,16 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(len(matrix), 1584)
         self.assertEqual(len({tuple(c.items()) for c in matrix}), 1584)
         self.assertEqual({c["rotation"] for c in matrix if c["consumer_buffer"] == "other"}, {0})
+        path = Path(__file__).resolve().parents[1] / "tier1/xcd_line_handoff/hip/params.json"
+        manifest = json.loads(path.read_text())
+        group, = [g for g in manifest["sweep_groups"] if g["pattern"] == ["block_handoff"]]
+        self.assertEqual(group.pop("writers_per_line"), [1])
+        expected = set()
+        for values in itertools.product(*group.values()):
+            params = dict(zip(group, values))
+            if not any(rule.items() <= params.items() for rule in manifest["exclude_non_scaling"]):
+                expected.add(tuple(sorted(params.items())))
+        self.assertEqual(expected, {tuple(sorted(c.items())) for c in matrix})
         for case in matrix:
             self.assertEqual(key("xcd_line_handoff", "payload_kib", 2048, case),
                              key("xcd_line_handoff", "payload_kib", 2048, dict(case, writers_per_line=1)))

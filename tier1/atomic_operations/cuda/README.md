@@ -82,5 +82,5 @@ appropriate count and raw time; no derived throughput is emitted. CAS results
 can differ between processes while attempted work remains fixed.
 
 **[TODO for cuda]** The evidence in this paragraph was collected for [`../hip/`](../hip/); it has not yet been rerun for this CUDA build. `tests/atomic_host.py` checks integer admission, count bounds and modulo behavior.
-`tests/atomic_measured_result.py` qualifies every declared H100 configuration,
+`tests/atomic_measured_result.py` exercises the legacy single-counter cases,
 checks emitted work counts, and corrupts actual device results to prove rejection.

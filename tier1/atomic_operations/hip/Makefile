@@ -37,10 +37,14 @@ else ifeq ($(PLATFORM),rocm)
   ROCM_PATH ?= /opt/rocm
   ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
   CC     := $(ROCM_PATH)/bin/hipcc
-  HSACOS := $(TARGET).hsaco
-  BLOBS := $(TARGET)_blob.o
-  ROCM_DEPS := $(HSACOS) $(BLOBS) atomic_sweep.h
-  ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=gfx942 -Wl,$(TARGET)_blob.o
+  OFFLOAD_ARCH ?= gfx942
+  ifeq ($(OFFLOAD_ARCH),gfx942)
+    HSACOS := $(TARGET).hsaco
+    BLOBS := $(TARGET)_blob.o
+    ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=gfx942 -Wl,$(TARGET)_blob.o
+  else
+    ROCM_FLAGS := --offload-arch=$(OFFLOAD_ARCH)
+  endif
   SRC    := atomic_operations.hip
   CFLAGS := -O3 -std=c++14
 
@@ -55,10 +59,10 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): $(SRC) $(ROCM_DEPS) atomic_reference.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
+$(TARGET): $(SRC) $(HSACOS) $(BLOBS) atomic_sweep.h atomic_reference.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
 	$(CC) $(CFLAGS) $< $(ROCM_FLAGS) -o $@
 
-ifeq ($(PLATFORM),rocm)
+ifneq ($(HSACOS),)
 $(TARGET).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@

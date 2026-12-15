@@ -2,7 +2,7 @@
   "benchmark": "atomic_operations",
   "tier": 1,
   "suite": "microbench",
-  "description": "gfx942 per-lane global atomics on one shared address, private dwords, strided dwords or addresses shared across groups. Returned old values or CAS successes are accumulated per thread.",
+  "description": "Per-thread global atomics on one shared address, private dwords, strided dwords or addresses shared across groups. Returned old values or CAS successes are accumulated per thread.",
   "scaling_param": {
     "name": "ops_per_thread",
     "description": "Number of selected atomic attempts per thread; CAS additionally performs one atomic read per attempt.",
@@ -27,7 +27,7 @@
     },
     {
       "name": "threads_per_block",
-      "description": "Four wave64s per workgroup.",
+      "description": "Threads per workgroup (four wave64s or eight warps).",
       "type": "int",
       "default": 256,
       "values": [

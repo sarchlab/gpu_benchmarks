@@ -66,7 +66,11 @@ tier1/atomic_operations/hip/atomic_operations
 
 Omitting all five new controls (`datatype`, `return_value`, `address_pattern`,
 `lane_stride_bytes`, `sharing_degree`) retains the original CLI, including
-the archived `params_selected.json` settings. The CUDA manifest is unchanged.
+the archived `params_selected.json` settings. The native CUDA port runs the same 441-case sweep via inline PTX.
+Building this HIP directory manually with nvcc or with a different ROCm
+target such as `make PLATFORM=rocm OFFLOAD_ARCH=gfx90a` supports legacy
+mode only and rejects the new controls. Use `make clean` when changing
+platforms or architectures.
 
 One timed kernel has all threads contend on one unsigned 32-bit counter,
 initially zero. Each thread makes exactly `ops_per_thread` attempts. Repetition
@@ -137,5 +141,5 @@ appropriate count and raw time; no derived throughput is emitted. CAS results
 can differ between processes while attempted work remains fixed.
 
 `tests/atomic_host.py` checks integer admission, count bounds and modulo behavior.
-`tests/atomic_measured_result.py` qualifies every declared H100 configuration,
+`tests/atomic_measured_result.py` exercises the legacy single-counter cases,
 checks emitted work counts, and corrupts actual device results to prove rejection.

@@ -76,7 +76,7 @@ def main():
     # Exercise the original single-counter sweep independently of the
     # new 441-case address/return manifest.
     legacy_ops = [v for i in range(2,17) for v in (1 << i, 3 << (i-1)) if v <= 65536]
-    cases=[(ops,2048,256,op,{}) for ops in legacy_ops] for op in ['atomicAdd','atomicCAS','atomicMin']]
+    cases=[(ops,2048,256,op,{}) for ops in legacy_ops for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(ops,blocks,block,op,{}) for ops,blocks,block in [(1,1,1),(3,1,1),(7,3,17),(31,2,1024)] for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(7,3,17,op,{'ATOMIC_TEST_COUNTER':'1'}) for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(7,3,17,'atomicCAS',{'ATOMIC_TEST_COUNT_CELL':str(i)}) for i in [0,1,25,50]]

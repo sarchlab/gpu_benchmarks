@@ -124,9 +124,10 @@ def check(repo):
             code_object.unlink()
             # HIP assembly objects are ROCm-only. The legacy nvcc build
             # of atomic_operations does not link an AMD code object.
-            if target[1] == 'atomic_operations':
-                target = (target[0], target[1], ['rocm'])
-            query('code object missing', code_object.relative_to(tree), 1, [target])
+            directory, name, supported = target
+            rocm_only = [p for p in supported if p == 'rocm']
+            query('code object missing', code_object.relative_to(tree), 1,
+                  [(directory, name, rocm_only)])
             code_object.touch()
             os.utime(code_object, (1600000005, 1600000005))
     return dict(benchmarks=len(makefiles), targets=len(targets), results=results)

@@ -1,8 +1,7 @@
 // Fixed-attempt atomic microbenchmark. See README.md.
 #include "../../../common_hip/bench_timing.h"
-#include "atomic_reference.h"
-#ifdef ATOMIC_GFX942
 #include "atomic_sweep.h"
+#ifdef ATOMIC_GFX942
 extern "C" const unsigned char _binary_atomic_operations_hsaco_start[];
 
 static int run_atomic_sweep(const atomic_bench::Sweep& s) {
@@ -94,6 +93,9 @@ int main(int argc,char** argv)try {
     const atomic_bench::Problem p=atomic_bench::parameters(argc,argv);
 #ifdef ATOMIC_GFX942
     if (atomic_bench::is_sweep()) return run_atomic_sweep(atomic_bench::sweep_parameters(p));
+#else
+    if (atomic_bench::is_sweep())
+        throw std::invalid_argument("atomic sweep requires the gfx942 ROCm build or native CUDA port");
 #endif
     const bool is_cas=atomic_bench::cas(p);
     const uint64_t num_threads=atomic_bench::threads(p),attempts=atomic_bench::attempts(p);

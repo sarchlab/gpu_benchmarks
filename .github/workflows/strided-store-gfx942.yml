@@ -5,6 +5,7 @@ on:
       - 'tier1/strided_read/hip/**'
       - 'scripts/collect_strided_page.py'
       - 'tests/collect_strided_page.py'
+      - 'tests/strided_tile_isa.py'
       - 'tier1/atomic_operations/hip/**'
       - 'tests/atomic_isa.py'
       - 'tier1/strided_write/hip/**'
@@ -55,10 +56,11 @@ jobs:
         run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
-      - name: Build the strided read host and check the page sweep and dispatch validation
+      - name: Build the strided read host and check page and tile sweeps
         run: |
           make -C tier1/strided_read/hip PLATFORM=rocm HIPCC="/opt/rocm/bin/hipcc --offload-arch=gfx942"
           python3 tests/collect_strided_page.py
+          python3 tests/strided_tile_isa.py /opt/rocm/lib/llvm/bin/llvm-objdump
       - name: Build the vector bandwidth hosts and verify each timed instruction stream
         run: |
           make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
@@ -88,6 +90,12 @@ jobs:
           reject BENCH_PARAM_writes_per_lane=0 "Unsupported value for BENCH_PARAM_writes_per_lane"
           reject BENCH_PARAM_cache_policy=nt "BENCH_PARAM_cache_policy must be T or NT"
           reject BENCH_PARAM_wave_layout=both "BENCH_PARAM_wave_layout must be shared or private"
+          reject BENCH_PARAM_tile_width=8 "Tile parameters require sweep=tile"
+          export BENCH_PARAM_sweep=tile
+          reject BENCH_PARAM_cache_policy=NT "Tile requires global T, lane_stride_bytes=4 and 1 shared or 4/16 shared or private waves"
+          reject BENCH_PARAM_row_stride_bytes=0 "Unsupported value for BENCH_PARAM_row_stride_bytes"
+          export BENCH_PARAM_lane_order=interleave
+          reject BENCH_PARAM_num_waves=4 "Interleave requires 1 or 16 shared waves, width 8 and 448 or 512 byte row stride"
       - name: Build and inspect the arbitration kernel and reject invalid placements
         run: |
           make -C tier1/strided_store_arbitration/hip PLATFORM=rocm all check-isa

@@ -134,3 +134,16 @@ adds 126 store configurations with `BENCH_PARAM_sweep=page`,
 `BENCH_PARAM_wave_layout=private`, and a 2 MiB-aligned output. It uses the
 same T and NT store code objects and the full allocation verification above.
 Only the read side of the plan varies workgroup count.
+
+## MI300X tile sweep
+
+The [paired tile plan](../../strided_read/hip/README.md#mi300x-tile-sweep)
+adds 480 temporal store configurations and 16 same-address permutation
+controls with `BENCH_PARAM_sweep=tile`. The store payload still encodes
+the physical lane and zero-based round. Shared waves store identical
+values at each address. Verification checks every word, including gaps
+that must retain the original fill value.
+
+Both `strided_write_tile.hsaco` and `strided_write_tile_interleave.hsaco`
+export `strided_store`. Tile arguments at byte offsets 0, 8, 12, 16 and
+20 are base pointer, row stride, wave pitch, round count and log2(tile_width).

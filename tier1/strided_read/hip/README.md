@@ -104,3 +104,46 @@ non-temporal runs test 2/4/8/16 waves at 2048/1024/512/256 KiB respectively
 (127 distinct virtual pages each). The extra reads vary
 `BENCH_PARAM_num_blocks` over 8, 16, 32, 64, 128 and 304 workgroups
 at four waves, 512 KiB and temporal policy.
+
+## MI300X tile sweep
+
+Use `BENCH_PARAM_sweep=tile` to place each wave's 64 global dwords in short
+contiguous rows. This separates row width and spacing, which a single stride
+cannot vary independently. The paired read/write plan uses one workgroup and
+temporal accesses only. Build both hosts as in the page sweep, then run
+
+```sh
+python3 scripts/collect_strided_page.py --sweep tile --plan
+python3 scripts/collect_strided_page.py --sweep tile --gpu 0 --output tile-results
+```
+
+The same resume, verification, vector-add warmup and clock rules apply.
+The separate plan has 496 configurations per operation. It leaves the
+byte grid in `params.json` and the default page plan unchanged.
+
+| Parameter (prefix with `BENCH_PARAM_`) | Linear sweep |
+| --- | --- |
+| `reads_per_lane` or `writes_per_lane` | 1, 8, 64, 512 |
+| `tile_width` | 2, 4, 8, 16 lanes |
+| `row_stride_bytes` | 256, 384, 448, 512, 576, 1024 |
+| `num_waves` and `wave_layout` | 1 shared, 4 shared/private, 16 shared/private |
+| `lane_order` | linear |
+
+Leave `lane_stride_bytes` at 4. A physical lane `p` in [0,63] normally uses
+logical index `j = p`. Its byte offset is
+`wave * pitch + (j / tile_width) * row_stride_bytes + 4 * (j % tile_width)`,
+using integer division. Shared waves use pitch zero. Private waves round
+`(64 / tile_width - 1) * row_stride_bytes + 4 * tile_width` up to 128 bytes.
+
+The 16 extra cases per operation set `lane_order=interleave` at width 8,
+448 or 512 byte rows and 1 or 16 shared waves. Each 16-lane group alternates
+between two rows using `j = (p / 16) * 16 + (p % 2) * 8 + (p % 16) / 2`.
+The address set is unchanged. Compare the slopes of kernel time against
+round count to separate per-round costs from address setup and launch time.
+
+Both tile variants compute offsets before the 64-byte-aligned loop. The read
+host checks each thread's sum against its input word times the round count
+modulo 2^32. The `strided_access` tile arguments at byte offsets 0, 8, 16,
+20, 24 and 28 are input pointer, output pointer, row stride, round count,
+wave pitch and log2(tile_width). The objects are `strided_read_tile.hsaco`
+and `strided_read_tile_interleave.hsaco`.

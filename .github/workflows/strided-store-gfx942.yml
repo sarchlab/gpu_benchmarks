@@ -2,6 +2,9 @@ name: Check gfx942 strided store
 on:
   pull_request:
     paths: &inputs
+      - 'tier1/strided_read/hip/**'
+      - 'scripts/collect_strided_page.py'
+      - 'tests/collect_strided_page.py'
       - 'tier1/strided_write/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
@@ -44,6 +47,10 @@ jobs:
         run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target
         run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
+      - name: Build the strided read host and check the page sweep and dispatch validation
+        run: |
+          make -C tier1/strided_read/hip PLATFORM=rocm HIPCC="/opt/rocm/bin/hipcc --offload-arch=gfx942"
+          python3 tests/collect_strided_page.py
       - name: Build the vector bandwidth hosts and verify each timed instruction stream
         run: |
           make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa

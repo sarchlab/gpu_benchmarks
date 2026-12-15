@@ -90,10 +90,11 @@
 
 /* The metadata entry of one kernel. SGPRS is the number of scalar registers
    the kernel may use, as given to lk_kernel_end. */
-#define LK_METADATA(KERNEL, SGPRS)                                        \
+#define LK_METADATA(KERNEL, SGPRS) LK_METADATA_LDS(KERNEL, SGPRS, 0)
+#define LK_METADATA_LDS(KERNEL, SGPRS, LDS)                                        \
     { .name: KERNEL, .symbol: KERNEL.kd, .args: LK_METADATA_ARGS,         \
       .kernarg_segment_size: 272, .kernarg_segment_align: 8,              \
-      .group_segment_fixed_size: 0, .private_segment_fixed_size: 0,       \
+      .group_segment_fixed_size: LDS, .private_segment_fixed_size: 0,       \
       .sgpr_count: SGPRS, .sgpr_spill_count: 0, .vgpr_count: 40,          \
       .vgpr_spill_count: 0, .agpr_count: 0, .wavefront_size: 64,          \
       .max_flat_workgroup_size: 1024, .uniform_work_group_size: 1,        \
@@ -209,7 +210,7 @@
 /* After the loop: store v[result:result+1] to out[global thread index], end
    the kernel and emit its descriptor. `sgprs` is the number of scalar
    registers the kernel may use; the code here uses s0..s5. */
-.macro lk_kernel_end name, result, sgprs
+.macro lk_kernel_end name, result, sgprs, lds=0
 	/* out[workgroup id x * workgroup size x + v0] = result */
 	s_load_dword	s3, s[0:1], 0x1c		// hidden_group_size_x (16 bits)
 	s_load_dwordx2	s[4:5], s[0:1], 0x0		// out
@@ -231,7 +232,7 @@
 	.section	.rodata,"a",@progbits
 	.p2align	6, 0x0
 	.amdhsa_kernel \name
-		.amdhsa_group_segment_fixed_size 0
+		.amdhsa_group_segment_fixed_size \lds
 		.amdhsa_private_segment_fixed_size 0
 		.amdhsa_kernarg_size 272
 		.amdhsa_user_sgpr_count 2

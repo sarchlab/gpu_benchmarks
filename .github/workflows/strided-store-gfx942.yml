@@ -5,6 +5,8 @@ on:
       - 'tier1/strided_read/hip/**'
       - 'scripts/collect_strided_page.py'
       - 'tests/collect_strided_page.py'
+      - 'tier1/atomic_operations/hip/**'
+      - 'tests/atomic_isa.py'
       - 'tier1/strided_write/hip/**'
       - 'tier1/strided_store_arbitration/hip/**'
       - 'tier1/global_memory_concurrency/hip/**'
@@ -43,6 +45,8 @@ jobs:
         run: |
           /opt/rocm/bin/hipcc --version
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Verify lane-wise native atomic operations
+        run: make -C tier1/atomic_operations/hip PLATFORM=rocm all check-isa
       - name: Build the empty-dispatch host and AQL code object
         run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target

@@ -22,7 +22,7 @@ CFLAGS    := -O3 -std=c++14 -arch=$(CUDA_ARCH)
 
 all: $(TARGET)
 
-$(TARGET): $(SRC) atomic_reference.h ../../../common_cuda/bench_timing.h ../../../common_cuda/bench_warmup.h
+$(TARGET): $(SRC) atomic_native.h ../hip/atomic_reference.h ../hip/atomic_sweep.h ../../../common_cuda/bench_timing.h ../../../common_cuda/bench_warmup.h
 	$(NVCC) $(CFLAGS) $< -o $@
 
 clean:

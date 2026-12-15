@@ -1,10 +1,15 @@
-# atomic_operations — fixed-attempt atomic microbenchmark (native CUDA)
+# Atomic operations (native CUDA)
 
-Native CUDA version of this benchmark. Kernels, driver, verification and
-output are identical to [`../hip/`](../hip/); only runtime API names differ.
-It builds with `nvcc` only, uses no architecture-specific features, and targets
-A100 (sm_80) and H100 (sm_90). Shared timing/warmup headers come from
-`common_cuda/`.
+This port runs the [same 441 cases](../hip/README.md) and shares the
+host-side address layout and verification code with the HIP benchmark.
+The CUDA kernels use inline PTX global atomics and reductions to preserve
+the requested per-thread operation count. Returning modes consume the
+old values and produce a per-thread checksum or CAS success count.
+The four-wave AMD workgroup corresponds to eight NVIDIA warps.
+Build with nvcc for A100 or H100. The standalone executable uses
+`common_cuda` for timing and warmup.
+
+## Legacy single-counter mode
 
 One timed kernel has all threads contend on one unsigned 32-bit counter,
 initially zero. Each thread makes exactly `ops_per_thread` attempts. Repetition
@@ -77,5 +82,5 @@ appropriate count and raw time; no derived throughput is emitted. CAS results
 can differ between processes while attempted work remains fixed.
 
 **[TODO for cuda]** The evidence in this paragraph was collected for [`../hip/`](../hip/); it has not yet been rerun for this CUDA build. `tests/atomic_host.py` checks integer admission, count bounds and modulo behavior.
-`tests/atomic_measured_result.py` qualifies every declared H100 configuration,
+`tests/atomic_measured_result.py` exercises the legacy single-counter cases,
 checks emitted work counts, and corrupts actual device results to prove rejection.

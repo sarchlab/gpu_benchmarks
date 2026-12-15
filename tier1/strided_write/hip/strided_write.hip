@@ -1,4 +1,5 @@
 #include "../../../common_hip/bench_timing.h"
+#include "../../../common_hip/strided_page.h"
 
 #include "store_layout.h"
 
@@ -32,13 +33,13 @@ static uint32_t parameter(const char *name, uint32_t fallback,
     fail((std::string("Unsupported value for ") + name).c_str());
 }
 
-static uint32_t stride_parameter()
+static uint32_t stride_parameter(bool page)
 {
     const char *value = getenv("BENCH_PARAM_lane_stride_bytes");
-    if (!value) return 4;
+    if (!value) return page ? 524288 : 4;
     char *end = nullptr;
     const unsigned long parsed = std::strtoul(value, &end, 10);
-    if (end == value || *end != '\0' || !supported_stride(parsed) ||
+    if (end == value || *end != '\0' || (page ? !strided_page::valid_stride(parsed) : !supported_stride(parsed)) ||
         std::to_string(parsed) != value) {
         fail("Unsupported value for BENCH_PARAM_lane_stride_bytes");
     }
@@ -58,8 +59,12 @@ int main()
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
     const bool nt = setting("BENCH_PARAM_cache_policy", "T", "NT");
     const bool private_waves = setting("BENCH_PARAM_wave_layout", "shared", "private");
-    uint32_t stride = stride_parameter();
+    const bool page = setting("BENCH_PARAM_sweep", "bytes", "page");
+    uint32_t stride = stride_parameter(page);
     uint32_t count = parameter("BENCH_PARAM_writes_per_lane", 512, {1, 8, 64, 512});
+    if (page && (!private_waves || (count != 64 && count != 512)))
+        fail("Page sweep requires private waves and 64 or 512 writes");
+    parameter("BENCH_PARAM_num_blocks", 1, {1});
     const unsigned threads = wave_size * waves;
     const StoreLayout layout{stride, waves, private_waves};
     uint32_t pitch = layout.pitch();
@@ -80,9 +85,10 @@ int main()
                                                      : _binary_strided_write_hsaco_start));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
-    uint8_t *d_data;
+    uint8_t *allocation;
     const size_t bytes = layout.bytes();
-    BENCH_TIMING_CHECK(hipMalloc(&d_data, bytes));
+    BENCH_TIMING_CHECK(hipMalloc(&allocation, bytes + (page ? strided_page::padding : 0)));
+    uint8_t *d_data = page ? strided_page::align(allocation) : allocation;
     if (reinterpret_cast<uintptr_t>(d_data) % line_bytes != 0) fail("Data base must be 128-byte aligned");
 
     BENCH_TIMING_CHECK(hipMemset(d_data, 0xff, bytes));
@@ -108,7 +114,7 @@ int main()
         }
     }
 
-    BENCH_TIMING_CHECK(hipFree(d_data));
+    BENCH_TIMING_CHECK(hipFree(allocation));
     BENCH_TIMING_CHECK(hipModuleUnload(module));
     char params[512];
     snprintf(params, sizeof(params),
@@ -116,9 +122,10 @@ int main()
              "\"wave_layout\":\"%s\",\"cache_policy\":\"%s\",\"wave_pitch_bytes\":%u,"
              "\"store_width_bytes\":4,\"cache_entry\":\"unprimed\","
              "\"num_blocks\":1,\"threads_per_block\":%u,"
-             "\"verification\":\"%s\"",
+             "\"verification\":\"%s\"%s",
              waves, stride, count, private_waves ? "private" : "shared", nt ? "NT" : "T", pitch,
-             threads, bench_verification_label("full_cpu_v1"));
+             threads, bench_verification_label("full_cpu_v1"),
+             page ? ",\"sweep\":\"page\"" : "");
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

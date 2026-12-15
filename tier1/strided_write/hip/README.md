@@ -126,3 +126,11 @@ base pointer, the lane stride, the wave pitch and the loop count, at offsets 0,
 The cross-build establishes the instructions, and the host checks cover the
 addresses and the verification rule. The benchmark has not yet run on an
 MI300X: its execution, verification and timings on gfx942 hardware are pending.
+
+## MI300X page sweep
+
+The [paired page plan](../../strided_read/hip/README.md#mi300x-page-sweep)
+adds 126 store configurations with `BENCH_PARAM_sweep=page`,
+`BENCH_PARAM_wave_layout=private`, and a 2 MiB-aligned output. It uses the
+same T and NT store code objects and the full allocation verification above.
+Only the read side of the plan varies workgroup count.

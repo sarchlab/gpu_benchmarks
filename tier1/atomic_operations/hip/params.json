@@ -2,56 +2,32 @@
   "benchmark": "atomic_operations",
   "tier": 1,
   "suite": "microbench",
-  "description": "Single shared uint32 counter with fixed atomicAdd, atomicCAS or atomicMin attempts. CAS includes a value-preserving atomic read per attempt and one success-count store per thread; min retains zero. Raw times and attempted-work counts are emitted; actual results are verified.",
+  "description": "gfx942 per-lane global atomics on one shared address, private dwords, strided dwords or addresses shared across groups. Returned old values or CAS successes are accumulated per thread.",
   "scaling_param": {
     "name": "ops_per_thread",
     "description": "Number of selected atomic attempts per thread; CAS additionally performs one atomic read per attempt.",
     "type": "int",
     "values": [
-      4,
-      6,
       8,
-      12,
-      16,
-      24,
-      32,
-      48,
       64,
-      96,
-      128,
-      192,
-      256,
-      384,
-      512,
-      768,
-      1024,
-      1536,
-      2048,
-      3072,
-      4096,
-      6144,
-      8192,
-      12288,
-      16384,
-      24576,
-      32768,
-      49152,
-      65536
+      512
     ]
   },
   "non_scaling_params": [
     {
       "name": "num_blocks",
-      "description": "Number of thread blocks in the grid",
+      "description": "Workgroups per launch.",
       "type": "int",
-      "default": 2048,
+      "default": 1,
       "values": [
-        2048
+        1,
+        512,
+        4096
       ]
     },
     {
       "name": "threads_per_block",
-      "description": "Number of threads per block",
+      "description": "Four wave64s per workgroup.",
       "type": "int",
       "default": 256,
       "values": [
@@ -60,13 +36,70 @@
     },
     {
       "name": "atomic_op",
-      "description": "Type of atomic operation to benchmark",
+      "description": "Native global opcode family. CAS also reads via add of zero.",
       "type": "enum",
       "default": "atomicAdd",
       "values": [
         "atomicAdd",
-        "atomicCAS",
-        "atomicMin"
+        "atomicMin",
+        "atomicCAS"
+      ]
+    },
+    {
+      "name": "datatype",
+      "description": "Counter representation. FP32 is available for add.",
+      "type": "enum",
+      "default": "uint32",
+      "values": [
+        "uint32",
+        "fp32"
+      ]
+    },
+    {
+      "name": "return_value",
+      "description": "Consume the returned value. CAS counts successes.",
+      "type": "enum",
+      "default": "false",
+      "values": [
+        "false",
+        "true"
+      ]
+    },
+    {
+      "name": "address_pattern",
+      "description": "Counter sharing among threads and workgroups.",
+      "type": "enum",
+      "default": "shared",
+      "values": [
+        "shared",
+        "private",
+        "strided",
+        "grouped"
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Byte distance between consecutive thread counters. Zero for a single shared word.",
+      "type": "int",
+      "default": 0,
+      "values": [
+        0,
+        4,
+        16,
+        64,
+        128
+      ]
+    },
+    {
+      "name": "sharing_degree",
+      "description": "Consecutive workgroups per address set in grouped mode. One in other modes.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        8,
+        64
       ]
     },
     {
@@ -81,8 +114,179 @@
     }
   ],
   "kernels": [
-    "atomicAdd_kernel",
-    "atomicCAS_kernel",
-    "atomicMin_kernel"
+    "atomic_add_u32",
+    "atomic_add_u32_ret",
+    "atomic_add_f32",
+    "atomic_add_f32_ret",
+    "atomic_min_u32",
+    "atomic_min_u32_ret",
+    "atomic_cas_u32_ret"
+  ],
+  "sweep_groups": [
+    {
+      "ops_per_thread": [
+        8,
+        64,
+        512
+      ],
+      "num_blocks": [
+        1,
+        512,
+        4096
+      ],
+      "threads_per_block": [
+        256
+      ],
+      "atomic_op": [
+        "atomicAdd",
+        "atomicMin",
+        "atomicCAS"
+      ],
+      "datatype": [
+        "uint32",
+        "fp32"
+      ],
+      "return_value": [
+        "false",
+        "true"
+      ],
+      "address_pattern": [
+        "shared"
+      ],
+      "lane_stride_bytes": [
+        0
+      ],
+      "sharing_degree": [
+        1
+      ]
+    },
+    {
+      "ops_per_thread": [
+        8,
+        64,
+        512
+      ],
+      "num_blocks": [
+        1,
+        512,
+        4096
+      ],
+      "threads_per_block": [
+        256
+      ],
+      "atomic_op": [
+        "atomicAdd",
+        "atomicMin",
+        "atomicCAS"
+      ],
+      "datatype": [
+        "uint32",
+        "fp32"
+      ],
+      "return_value": [
+        "false",
+        "true"
+      ],
+      "address_pattern": [
+        "private"
+      ],
+      "lane_stride_bytes": [
+        4
+      ],
+      "sharing_degree": [
+        1
+      ]
+    },
+    {
+      "ops_per_thread": [
+        8,
+        64,
+        512
+      ],
+      "num_blocks": [
+        1,
+        512,
+        4096
+      ],
+      "threads_per_block": [
+        256
+      ],
+      "atomic_op": [
+        "atomicAdd",
+        "atomicMin",
+        "atomicCAS"
+      ],
+      "datatype": [
+        "uint32",
+        "fp32"
+      ],
+      "return_value": [
+        "false",
+        "true"
+      ],
+      "address_pattern": [
+        "strided"
+      ],
+      "lane_stride_bytes": [
+        16,
+        64,
+        128
+      ],
+      "sharing_degree": [
+        1
+      ]
+    },
+    {
+      "ops_per_thread": [
+        8,
+        64,
+        512
+      ],
+      "num_blocks": [
+        512,
+        4096
+      ],
+      "threads_per_block": [
+        256
+      ],
+      "atomic_op": [
+        "atomicAdd",
+        "atomicMin",
+        "atomicCAS"
+      ],
+      "datatype": [
+        "uint32",
+        "fp32"
+      ],
+      "return_value": [
+        "false",
+        "true"
+      ],
+      "address_pattern": [
+        "grouped"
+      ],
+      "lane_stride_bytes": [
+        4
+      ],
+      "sharing_degree": [
+        2,
+        8,
+        64
+      ]
+    }
+  ],
+  "exclude_non_scaling": [
+    {
+      "atomic_op": "atomicMin",
+      "datatype": "fp32"
+    },
+    {
+      "atomic_op": "atomicCAS",
+      "datatype": "fp32"
+    },
+    {
+      "atomic_op": "atomicCAS",
+      "return_value": "false"
+    }
   ]
 }

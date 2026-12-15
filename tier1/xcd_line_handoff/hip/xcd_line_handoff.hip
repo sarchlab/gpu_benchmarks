@@ -37,8 +37,16 @@ static bool option(const char *name, const char *first, const char *second)
     fail((std::string("Unsupported ") + name).c_str());
 }
 
+#include "block_handoff.h"
+
 int main()
 {
+    if (option("BENCH_PARAM_pattern", "line_handoff", "block_handoff"))
+        return block_handoff();
+    number("BENCH_PARAM_rotation", {0});
+    number("BENCH_PARAM_bytes_per_wave", {4096});
+    const char *producer_op = getenv("BENCH_PARAM_producer_op");
+    if (producer_op && strcmp(producer_op, "write")) fail("Unsupported BENCH_PARAM_producer_op");
     const unsigned kib = number("BENCH_PARAM_payload_kib",
         {512,1024,4096,16384,32768,65536,131072,196608,229376,262144,294912,327680,393216});
     const unsigned writers = number("BENCH_PARAM_writers_per_line", {1,2,4});

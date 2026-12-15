@@ -2,7 +2,7 @@
   "benchmark": "xcd_line_handoff",
   "tier": 1,
   "suite": "microbench",
-  "description": "Time adjacent producer and consumer dispatches as different workgroups write quarters of each 128-byte line on gfx942.",
+  "description": "Time consecutive producer and consumer dispatches with shared 128-byte line ownership or rotation of contiguous workgroup chunks on gfx942.",
   "platforms": [
     "rocm"
   ],
@@ -13,11 +13,23 @@
     "values": [
       512,
       1024,
+      2048,
       4096,
+      6144,
+      8192,
+      10240,
+      12288,
       16384,
+      20480,
+      24576,
+      28672,
       32768,
+      40960,
+      49152,
       65536,
+      98304,
       131072,
+      163840,
       196608,
       229376,
       262144,
@@ -40,7 +52,7 @@
     },
     {
       "name": "consumer_buffer",
-      "description": "Read the producer allocation or an equally sized allocation containing identical final values.",
+      "description": "Use the producer allocation or a distinct allocation with identical initial consumer values.",
       "type": "enum",
       "default": "same",
       "values": [
@@ -50,12 +62,56 @@
     },
     {
       "name": "consumer_op",
-      "description": "Sum each input dword or sum and increment it in place.",
+      "description": "Read, read and update, or (block handoff only) overwrite each chunk.",
       "type": "enum",
       "default": "read",
       "values": [
         "read",
+        "read_write",
+        "write"
+      ]
+    },
+    {
+      "name": "pattern",
+      "description": "Split lines across writers or assign whole chunks to rotated workgroups.",
+      "type": "enum",
+      "default": "line_handoff",
+      "values": [
+        "line_handoff",
+        "block_handoff"
+      ]
+    },
+    {
+      "name": "producer_op",
+      "description": "Block producer writes each chunk or reads it before updating.",
+      "type": "enum",
+      "default": "write",
+      "values": [
+        "write",
         "read_write"
+      ]
+    },
+    {
+      "name": "rotation",
+      "description": "Consumer workgroup offset in chunks, wrapping once.",
+      "type": "int",
+      "default": 0,
+      "values": [
+        0,
+        1,
+        2,
+        4,
+        8
+      ]
+    },
+    {
+      "name": "bytes_per_wave",
+      "description": "Chunk size for one wave64 in block handoff.",
+      "type": "int",
+      "default": 4096,
+      "values": [
+        4096,
+        8192
       ]
     },
     {
@@ -72,6 +128,96 @@
   "kernels": [
     "xcd_line_producer",
     "xcd_line_consumer",
-    "xcd_line_consumer_rmw"
+    "xcd_line_consumer_rmw",
+    "xcd_block_consumer_read",
+    "xcd_block_consumer_read_write",
+    "xcd_block_consumer_write",
+    "xcd_block_producer_read_write",
+    "xcd_block_producer_write"
+  ],
+  "sweep_groups": [
+    {
+      "pattern": [
+        "line_handoff"
+      ],
+      "payload_kib": [
+        512,
+        1024,
+        4096,
+        16384,
+        32768,
+        65536,
+        131072,
+        196608,
+        229376,
+        262144,
+        294912,
+        327680,
+        393216
+      ],
+      "consumer_op": [
+        "read",
+        "read_write"
+      ],
+      "producer_op": [
+        "write"
+      ],
+      "rotation": [
+        0
+      ],
+      "bytes_per_wave": [
+        4096
+      ]
+    },
+    {
+      "pattern": [
+        "block_handoff"
+      ],
+      "payload_kib": [
+        2048,
+        4096,
+        6144,
+        8192,
+        10240,
+        12288,
+        16384,
+        20480,
+        24576,
+        28672,
+        32768,
+        40960,
+        49152,
+        65536,
+        98304,
+        131072,
+        163840,
+        196608,
+        229376,
+        262144,
+        327680,
+        393216
+      ],
+      "writers_per_line": [
+        1
+      ]
+    }
+  ],
+  "exclude_non_scaling": [
+    {
+      "consumer_buffer": "other",
+      "rotation": 1
+    },
+    {
+      "consumer_buffer": "other",
+      "rotation": 2
+    },
+    {
+      "consumer_buffer": "other",
+      "rotation": 4
+    },
+    {
+      "consumer_buffer": "other",
+      "rotation": 8
+    }
   ]
 }

@@ -62,3 +62,41 @@ physical line group, invert the owner mapping above for the four quarters and
 count distinct XCC IDs. Treat those counts as observed placement of the
 diagnostic dispatch. The separate timed code object `xcd_line_handoff.hsaco`
 contains all three uninstrumented symbols for hardware and simulation.
+
+## Contiguous block handoff
+
+Set `BENCH_PARAM_pattern=block_handoff` to give one wave64 a contiguous
+4 or 8 KiB chunk. The producer writes A. The consumer accesses chunk
+`(workgroup + rotation) % num_blocks` on A or, as a control, B. A starts
+with dword index i and B with i + 1. Both producer modes leave i + 1 in A.
+A write consumer sets i + workgroup + 3. A read/write consumer adds
+workgroup + 3 to its input. A read consumer returns each lane's unsigned
+32-bit sum. The CPU checks both final arrays and every checksum slot
+after the pair. For an unconditional overwrite of A, the intermediate
+producer values are only observable in the matched read or B controls.
+
+Lane l touches four dwords starting at byte offset 16*l in each 1 KiB
+row. Read/write performs all vector loads before any store, with no
+atomics. Both launches follow the same synchronized timing convention
+as line handoff. The 22 payload sizes, two producer operations, three
+consumer operations, two chunk sizes and six buffer/rotation combinations
+give 1,584 cases. The original line sweep still has 156 cases.
+
+Run from the repository root after the build above. Use separate directories
+for timing and placement. Omit the range to collect every case. Reuse the
+same directory to resume with the same executable and device.
+
+```sh
+python3 scripts/collect_block_handoff.py --plan
+python3 scripts/collect_block_handoff.py --gpu 0 --output timed --start 0 --stop 1
+python3 scripts/collect_block_handoff.py --gpu 0 --output observed --diagnostic --start 0 --stop 1
+```
+
+Timing uses seven fresh processes per case at a 1680 MHz graphics clock
+setting. Each compressed record preserves the harness log and the raw
+kernel trace. The full sweep writes dispatches.csv. Use each target's
+median duration separately. Diagnostic mode runs once per case and
+records the XCD IDs for both workgroups in chunk order. Its placement.csv
+reports the fraction of chunks crossing XCDs for A only. B compares
+placement without data reuse. Rotation changes logical ownership and
+cannot guarantee the placement of a separate timed launch.

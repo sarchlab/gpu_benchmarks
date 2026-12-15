@@ -45,6 +45,33 @@ def check_isa(objdump, timed, diagnostic):
     assert loop(produce) == loop(instrumented)
 
 
+def check_block(objdump, timed, diagnostic):
+    def disasm(path):
+        return subprocess.check_output([objdump, "-d", "--mcpu=gfx942", path], text=True)
+    clean, diag = disasm(timed), disasm(diagnostic)
+    for role, modes in (("producer", ["write", "read_write"]), ("consumer", ["read", "write", "read_write"])):
+        for op in modes:
+            symbol = f"xcd_block_{role}_{op}"
+            body = instructions(clean, symbol)
+            observed = instructions(diag, symbol + "_diag")
+            assert not any("s_getreg" in line or "exec" in line for line in body)
+            assert sum("s_getreg" in line for line in observed) == 1
+            memory = [line for line in body if line.startswith("global_")]
+            assert [line for line in observed if line.startswith("global_")] == memory + [
+                "global_store_dword v3, v4, s[12:13]"]
+            start = next(i for i, line in enumerate(body) if line.startswith("s_cbranch_scc0")) + 1
+            split = next(i for i, line in enumerate(body) if line.startswith("s_branch"))
+            for rows, arm in ((4, body[start:split]), (8, body[split+1:])):
+                actual = [line.split()[0] for line in arm if line.startswith("global_")]
+                expected = [] if op == "write" else ["global_load_dwordx4"] * rows
+                expected += ["global_store_dword"] if op == "read" else ["global_store_dwordx4"] * rows
+                assert actual == expected, (symbol, actual)
+                if op == "read_write":
+                    last_load = max(i for i, line in enumerate(arm) if line.startswith("global_load"))
+                    first_store = next(i for i, line in enumerate(arm) if line.startswith("global_store"))
+                    assert "s_waitcnt vmcnt(0)" in arm[last_load+1:first_store]
+
+
 def check_geometry():
     for writers in (1, 2, 4):
         stores = Counter()
@@ -65,6 +92,7 @@ def check_geometry():
 
 
 if __name__ == "__main__":
-    check_isa(*sys.argv[1:])
+    check_isa(*sys.argv[1:4])
+    check_block(sys.argv[1], *sys.argv[4:])
     check_geometry()
-    print("Verified both code objects and all dword addresses in each of three tile layouts.")
+    print("Verified all four code objects and all dword addresses in each of three tile layouts.")

@@ -1,0 +1,57 @@
+"""Check the rotated sweep, independent trace timing, and diagnostic join."""
+import csv
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from collect_block_handoff import DIMS, cases, dispatches, symbols, validate
+from export_dispatch_reference import key
+
+
+class BlockTest(unittest.TestCase):
+    def test_sweep(self):
+        matrix = list(cases())
+        self.assertEqual(len(matrix), 1584)
+        self.assertEqual(len({tuple(c.items()) for c in matrix}), 1584)
+        self.assertEqual({c["rotation"] for c in matrix if c["consumer_buffer"] == "other"}, {0})
+        for case in matrix:
+            self.assertEqual(key("xcd_line_handoff", "payload_kib", 2048, case),
+                             key("xcd_line_handoff", "payload_kib", 2048, dict(case, writers_per_line=1)))
+        self.assertEqual(key("xcd_line_handoff", "payload_kib", 512, {}),
+                         key("xcd_line_handoff", "payload_kib", 512, dict(
+                             pattern="line_handoff", rotation=0, bytes_per_wave=4096, producer_op="write")))
+
+    def test_diagnostic(self):
+        case = dict(next(cases()), rotation=2)
+        log = "\n".join(json.dumps(dict(type="kernel", name=s, params=dict(case, verification="full_cpu_v1")))
+                        for s in symbols(case, True)) + "\n"
+        chunks = "".join(f"chunk,{i},1,{(i-2)%512},{i%2}\n" for i in range(512))
+        self.assertEqual(validate(log + chunks, case, True)[0]["handoff_fraction"], 0.5)
+        with self.assertRaises(ValueError):
+            validate(log + chunks.replace("0,1,510,", "0,1,511,"), case, True)
+
+    def test_dispatches(self):
+        case = next(cases())
+
+        def trace(queue=0, warm=True):
+            output = io.StringIO()
+            writer = csv.writer(output)
+            writer.writerow(["Kernel_Name", "Agent_Id", "Queue_Id", "Dispatch_Id",
+                             "Start_Timestamp", "End_Timestamp", *DIMS])
+            if warm:
+                writer.writerow(["bench_warmer_kernel()", 1, 0, 1, 10, 30, 64, 1, 1, 64, 1, 1])
+            for i, name in enumerate(symbols(case)):
+                writer.writerow([name, 1, i*queue, i+2, 40+i*100, 100+i*120, 32768, 1, 1, 64, 1, 1])
+            return output.getvalue()
+
+        self.assertEqual([r["duration_ns"] for r in dispatches(trace(), case, 1, "test")], [60, 80])
+        for broken in (trace(queue=2), trace(warm=False)):
+            with self.assertRaises(ValueError):
+                dispatches(broken, case, 1, "test")
+
+
+if __name__ == "__main__":
+    unittest.main()

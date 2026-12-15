@@ -28,6 +28,13 @@ def key(name, axis, x, params):
     params.pop("vector_add_warmup", None)  # checked separately against measured traces
     name = LEGACY.get(name, name)
     if name == "xcd_line_handoff":
+        if params.get("pattern", "line_handoff") == "line_handoff":
+            for field, default in (("pattern", "line_handoff"), ("rotation", 0),
+                                   ("bytes_per_wave", 4096), ("producer_op", "write")):
+                if params.get(field) == default:
+                    del params[field]
+        elif params.get("pattern") == "block_handoff" and params.get("writers_per_line") == 1:
+            del params["writers_per_line"]
         params.setdefault("consumer_op", "read")  # original read-only handoff reference
     if name == "memory_bandwidth" and isinstance(params.get("use_pinned_memory"), bool):
         params["use_pinned_memory"] = str(params["use_pinned_memory"]).lower()

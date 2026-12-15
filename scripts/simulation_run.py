@@ -5,7 +5,8 @@ Reads the trace index written by trace_collect.py (index.db, status='ok' rows),
 keeps the configurations listed in each benchmark's params_selected.json (one
 non-scaling combination x up to 20 scaling values, written by the `select` mode below;
 benchmarks whose file says "excluded", or that have
-none, are skipped; --all-params keeps every traced configuration instead), and
+none, are skipped; --all-params keeps every traced configuration instead;
+benchmarks in SIM_EXCLUDED are never simulated), and
 for every one of them:
   1. symlinks its .tracez files into a scratch directory and expands each one
      to the .traceg text the simulator reads, with Accel-Sim's traceDsm (same
@@ -55,7 +56,7 @@ Usage (from the repo root on the server):
   python3 scripts/simulation_run.py demo    # smallest trace of every benchmark
   python3 scripts/simulation_run.py run     # the selected configurations (in tmux)
   python3 scripts/simulation_run.py run --all-params   # every traced configuration
-  python3 scripts/simulation_run.py run --quick   # 14 benchmarks, ~15 min: check a change
+  python3 scripts/simulation_run.py run --quick   # 13 benchmarks, ~15 min: check a change
   python3 scripts/simulation_run.py run --reuse-db OLD.db
       # first copy matching results (same trace_id, sim_version and trace sizes,
       # ok/timeout) from an earlier simulation.db or <stamp>.db instead of
@@ -111,12 +112,17 @@ DEFAULT_GT_DB = os.path.join('ground_truth_h100_all', 'ground_truth_all.db')
 DEVICE = 'H100'
 DSM_PARALLEL = 4          # traceDsm processes per configuration
 BACKFILL_SEC = 600        # how long smaller jobs may overtake one waiting for memory
+# Never simulated, whatever the options: the simulator does not model what they
+# measure. Their profiles, traces and params_selected.json stay as they are.
+SIM_EXCLUDED = {
+    (1, 'atomic_operations'): 'global atomics are not modeled',
+}
 # --quick: one or two benchmarks per error pattern of the nvidia-v1.0 report, each
 # job under ~12 minutes, so a simulator change can be checked in ~15 minutes
 QUICK_BENCHMARKS = (
     'empty_kernel', 'fp32_throughput',                   # hardware floor, block dispatch
     'shoc_reduction', 'cuda_transpose', 'heteromark_aes',  # shared memory
-    'atomic_operations', 'altis_gups', 'warp_shuffle',     # atomics, shuffles
+    'altis_gups', 'warp_shuffle',                          # atomics, shuffles
     'shoc_triad', 'shared_mem_bandwidth', 'mixbench',      # memory system
     'lonestar_bh', 'graph_cc', 'polybench_gramschmidt',    # already close / irregular
 )
@@ -422,16 +428,21 @@ class Simulator:
         con.close()
         tiers = set(int(t) for t in self.a.tiers.split(',') if t.strip())
         ranks = {}
-        jobs = []
+        jobs, dropped = [], set()
         for r in rows:
             if r['tier'] not in tiers:
                 continue
             if self.a.benchmarks and r['benchmark'] not in self.a.benchmarks:
                 continue
             key = (r['tier'], r['benchmark'])
+            if key in SIM_EXCLUDED:
+                dropped.add(key)
+                continue
             if key not in ranks:
                 ranks[key] = tc.scaling_ranks(self.repo, r['tier'], r['benchmark'])
             jobs.append(Job(r, ranks[key].get(r['scaling_value'], 1 << 30)))
+        for key in sorted(dropped):
+            self.say('not simulated: %s (%s)' % (key[1], SIM_EXCLUDED[key]))
         if not self.a.all_params:
             jobs = self.select(jobs)
         jobs.sort(key=lambda j: (j.tier, j.bench, j.ns_json, j.rank, j.sp_value))

@@ -13,7 +13,7 @@ so this is a non-atomic read-modify-write without inter-lane sharing.
 Both versions wait for the load before using its value. The `vmcnt(0)`
 at this point in the RMW loop also drains prior outstanding stores.
 
-The 13 payload sizes in `params.json` span 512 KiB to 384 MiB. A 512-KiB tile
+The line-handoff group in `params.json` has 13 payload sizes from 512 KiB to 384 MiB. A 512-KiB tile
 contains 4096 aligned 128-byte lines. For each tile, every workgroup issues
 four wave stores. Each instruction writes one contiguous 32-byte sector in
 each of eight different lines, with all lanes active. Let `w` be the workgroup,

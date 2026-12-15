@@ -431,7 +431,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `sequential_memory_scan` | ns/dword | [One-lane sequential reads at 128-byte intervals after a host copy or GPU read/write](tier1/sequential_memory_scan/hip/README.md) |
 | `h2d_overwrite` | µs/dispatch | [First and second GPU reads after a pinned host overwrite](tier1/h2d_overwrite/hip/README.md) with disjoint-copy and sweep controls |
 | `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
-| `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, read or in-place read-write consumers and a separate-buffer control |
+| `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, a separate-buffer control, and rotated 4 or 8 KiB chunks with read, write and in-place read/write consumers |
 | `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |
 | `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy |
 | `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts |

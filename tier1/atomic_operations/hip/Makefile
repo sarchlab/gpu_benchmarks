@@ -37,7 +37,9 @@ else ifeq ($(PLATFORM),rocm)
   ROCM_PATH ?= /opt/rocm
   ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
   CC     := $(ROCM_PATH)/bin/hipcc
-  ROCM_DEPS := $(TARGET).hsaco $(TARGET)_blob.o atomic_sweep.h
+  HSACOS := $(TARGET).hsaco
+  BLOBS := $(TARGET)_blob.o
+  ROCM_DEPS := $(HSACOS) $(BLOBS) atomic_sweep.h
   ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=gfx942 -Wl,$(TARGET)_blob.o
   SRC    := atomic_operations.hip
   CFLAGS := -O3 -std=c++14

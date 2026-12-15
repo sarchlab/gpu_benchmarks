@@ -82,6 +82,21 @@ as line handoff. The 22 payload sizes, two producer operations, three
 consumer operations, two chunk sizes and six buffer/rotation combinations
 give 1,584 cases. The original line sweep still has 156 cases.
 
+The full Tier 1 sweep intentionally includes both patterns. Seven
+repetitions add 11,088 processes for block handoff. The dedicated collector
+below is an alternative for collecting just those cases and the independent
+placement diagnostic. Its dispatches.csv is the input to MGPUSim's block
+reference importer. Do not combine repetitions from the two collectors.
+Use a new output directory when switching from a prior manifest.
+
+To check both patterns through the generic output parser on a gfx942 host,
+run from the repository root after building the executable.
+
+```sh
+GPUBENCH_XCD_HANDOFF_BINARY="$PWD/tier1/xcd_line_handoff/hip/xcd_line_handoff" \
+  go test ./cmd/gpubench -run '^TestXCDHandoffOutput$' -count=1
+```
+
 Run from the repository root after the build above. Use separate directories
 for timing and placement. Omit the range to collect every case. Reuse the
 same directory to resume with the same executable and device.

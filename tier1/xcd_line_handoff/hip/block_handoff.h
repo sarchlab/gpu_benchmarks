@@ -120,6 +120,7 @@ static int block_handoff()
     BENCH_TIMING_CHECK(hipModuleUnload(module));
     char params[384];
     snprintf(params, sizeof(params),
+        "\"writers_per_line\":1,"
         "\"pattern\":\"block_handoff\",\"payload_kib\":%u,\"producer_op\":\"%s\","
         "\"consumer_op\":\"%s\",\"consumer_buffer\":\"%s\",\"rotation\":%u,"
         "\"bytes_per_wave\":%u,\"num_blocks\":%u,\"threads_per_block\":64,\"verification\":\"%s\"",

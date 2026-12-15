@@ -93,6 +93,19 @@ def validate(log, case, diagnostic):
                  handoff_fraction=cross / blocks if case["consumer_buffer"] == "same" else "")]
 
 
+def run_binary(tmp, env, diagnostic):
+    binary = str(BENCH / "xcd_line_handoff")
+    if diagnostic:
+        return subprocess.check_output([binary], text=True, env=env)
+    # Capture only the application protocol. Profiler chatter is independent.
+    stdout = Path(tmp) / "benchmark.jsonl"
+    subprocess.run(["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                    "--output-directory", tmp, "--output-file", "trace", "--",
+                    "sh", "-c", 'exec "$1" >"$2"', "handoff", binary, str(stdout)],
+                   env=env, stdout=subprocess.DEVNULL, check=True)
+    return stdout.read_text()
+
+
 def collect_one(index, case, rep, gpu, output, diagnostic):
     raw = f"{index:04d}-r{rep}.json.gz"
     path = output / raw
@@ -105,10 +118,7 @@ def collect_one(index, case, rep, gpu, output, diagnostic):
         env.update(HIP_VISIBLE_DEVICES=str(gpu), BENCH_PARAM_verify="true",
                    BENCH_PARAM_vector_add_warmup="true", XCD_HANDOFF_DIAGNOSTIC=str(int(diagnostic)))
         with tempfile.TemporaryDirectory(dir=output) as tmp:
-            cmd = [] if diagnostic else ["rocprofv3", "--kernel-trace", "--output-format", "csv",
-                                         "--output-directory", tmp, "--output-file", "trace", "--"]
-            log = subprocess.check_output(cmd + [str(BENCH / "xcd_line_handoff")], text=True, env=env)
-            record = dict(log=log)
+            record = dict(log=run_binary(tmp, env, diagnostic))
             if not diagnostic:
                 trace, = Path(tmp).rglob("*kernel_trace.csv")
                 record["trace"] = trace.read_text()
@@ -178,9 +188,12 @@ def main():
         temp.replace(target)
 
     def interrupt(signum, frame):
+        # Repeated terminal signals must not interrupt clock restoration.
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, signal.SIG_IGN)
         raise KeyboardInterrupt
 
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, interrupt)
     with campaign_clock_log(output, bdf, name, 1680) as log:
         path = output / "metadata.json"

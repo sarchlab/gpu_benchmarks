@@ -5,14 +5,28 @@ import itertools
 import json
 from pathlib import Path
 import sys
+import tempfile
+from unittest.mock import patch
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_block_handoff import DIMS, cases, dispatches, symbols, validate
+from collect_block_handoff import DIMS, cases, dispatches, run_binary, symbols, validate
 from export_dispatch_reference import key
 
 
 class BlockTest(unittest.TestCase):
+    def test_profiler_stdout_is_not_benchmark_stdout(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("collect_block_handoff.BENCH", Path(tmp)):
+            for name, script in (
+                ("xcd_line_handoff", "echo benchmark"),
+                ("rocprofv3", 'printf banner; while [ "$1" != -- ]; do shift; done; shift; exec "$@"'),
+            ):
+                exe = Path(tmp) / name
+                exe.write_text("#!/bin/sh\n" + script + "\n")
+                exe.chmod(0o700)
+            for diagnostic in (False, True):
+                self.assertEqual(run_binary(tmp, {"PATH": tmp + ":/bin"}, diagnostic), "benchmark\n")
+
     def test_sweep(self):
         matrix = list(cases())
         self.assertEqual(len(matrix), 1584)

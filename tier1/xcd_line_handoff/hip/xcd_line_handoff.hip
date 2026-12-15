@@ -134,8 +134,9 @@ int main()
     BENCH_TIMING_CHECK(hipFree(control));
     BENCH_TIMING_CHECK(hipFree(sums));
     BENCH_TIMING_CHECK(hipModuleUnload(module));
-    char params[256];
+    char params[384];
     snprintf(params, sizeof(params),
+        "\"pattern\":\"line_handoff\",\"producer_op\":\"write\",\"rotation\":0,\"bytes_per_wave\":4096,"
         "\"payload_kib\":%u,\"writers_per_line\":%u,\"consumer_buffer\":\"%s\","
         "\"consumer_op\":\"%s\",\"num_blocks\":%u,\"threads_per_block\":%u,\"verification\":\"%s\"",
         kib, writers, other ? "other" : "same", rmw ? "read_write" : "read", groups, lanes, bench_verification_label("full_cpu_v1"));

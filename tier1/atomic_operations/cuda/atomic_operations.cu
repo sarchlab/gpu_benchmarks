@@ -1,6 +1,6 @@
 // Single-counter, fixed-attempt atomic microbenchmark. See README.md.
 #include "../../../common_cuda/bench_timing.h"
-#include "atomic_reference.h"
+#include "atomic_native.h"
 #define CUDA_CHECK(call) BENCH_TIMING_CHECK(call)
 static_assert(sizeof(unsigned int)==sizeof(uint32_t),"32-bit unsigned atomic counter required");
 
@@ -24,6 +24,7 @@ __global__ void atomicMin_kernel(unsigned int* counter,int ops) {
 int main(int argc,char** argv)try {
     setvbuf(stdout,nullptr,_IOLBF,0);
     const atomic_bench::Problem p=atomic_bench::parameters(argc,argv);
+    if (atomic_bench::is_sweep()) return run_atomic_sweep(atomic_bench::sweep_parameters(p));
     const bool is_cas=atomic_bench::cas(p);
     const uint64_t num_threads=atomic_bench::threads(p),attempts=atomic_bench::attempts(p);
     int device=0;CUDA_CHECK(cudaGetDevice(&device));cudaDeviceProp prop;

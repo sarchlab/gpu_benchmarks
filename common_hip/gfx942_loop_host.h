@@ -272,7 +272,8 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
     hipFunction_t kernel;
     HIP_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
-    /* A sentinel no kernel stores, so a thread that stored nothing is caught. */
+    /* A sentinel no kernel stores, so a thread that stored nothing is caught. The instruction_sequence valu_vmem kernel
+       reads this sentinel as input, so each byte must remain 0xff. */
     uint64_t *d_out = nullptr;
     HIP_CHECK(hipMalloc(&d_out, total_threads * sizeof(uint64_t)));
     HIP_CHECK(hipMemset(d_out, 0xff, total_threads * sizeof(uint64_t)));

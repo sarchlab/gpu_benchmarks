@@ -34,7 +34,7 @@ def instrument(s):
 def build(repo,work,platform,hooks):
     work.mkdir(parents=True);shutil.copytree(repo/'common_hip',work/'common_hip')
     folder=work/'tier1/atomic_operations/hip';folder.mkdir(parents=True)
-    for name in ['Makefile','atomic_reference.h','params.json']:shutil.copy2(repo/'tier1/atomic_operations/hip'/name,folder/name)
+    for name in ['Makefile','atomic_reference.h','atomic_sweep.h','atomic_operations.S','params.json']:shutil.copy2(repo/'tier1/atomic_operations/hip'/name,folder/name)
     source=(repo/'tier1/atomic_operations/hip/atomic_operations.hip').read_text()
     (folder/'atomic_operations.hip').write_text(instrument(source) if hooks else source)
     with (work/'build.log').open('w') as log:
@@ -73,8 +73,10 @@ def main():
     hooks=build(repo,work/'instrumented',args.platform,True)
     if args.compile_only:print('Atomic result/storage hooks compiled; GPU tests not executed');return
     production=build(repo,work/'production',args.platform,False)
-    manifest=json.loads((repo/'tier1/atomic_operations/hip/params.json').read_text())
-    cases=[(ops,2048,256,op,{}) for ops in manifest['scaling_param']['values'] for op in ['atomicAdd','atomicCAS','atomicMin']]
+    # Exercise the original single-counter sweep independently of the
+    # new 441-case address/return manifest.
+    legacy_ops = [v for i in range(2,17) for v in (1 << i, 3 << (i-1)) if v <= 65536]
+    cases=[(ops,2048,256,op,{}) for ops in legacy_ops for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(ops,blocks,block,op,{}) for ops,blocks,block in [(1,1,1),(3,1,1),(7,3,17),(31,2,1024)] for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(7,3,17,op,{'ATOMIC_TEST_COUNTER':'1'}) for op in ['atomicAdd','atomicCAS','atomicMin']]
     cases += [(7,3,17,'atomicCAS',{'ATOMIC_TEST_COUNT_CELL':str(i)}) for i in [0,1,25,50]]

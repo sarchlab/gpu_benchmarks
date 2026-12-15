@@ -176,3 +176,6 @@ scripts/logs_report/
 /tier1/l2_index_probe/hip/*.hsaco
 /tier1/l2_index_placement/hip/l2_index_placement
 /tier1/l2_index_placement/hip/*.hsaco
+
+/tier1/instruction_sequence/hip/instruction_sequence
+/tier1/instruction_sequence/hip/*.hsaco

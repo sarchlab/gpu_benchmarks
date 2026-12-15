@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the disjoint page sweeps of the existing strided read/write benchmarks."""
+"""Measure the disjoint page and tile sweeps of the existing strided read/write benchmarks."""
 
 import argparse
 import csv
@@ -46,6 +46,22 @@ def plan():
                 yield dict(benchmark=benchmark, sweep="page", wave_layout="private",
                            lane_stride_bytes=stride, num_waves=waves, num_blocks=groups,
                            cache_policy=policy, rounds=rounds, pages_2mib=len(pages))
+
+
+def tile_plan():
+    """Each row is contiguous. Permutation controls keep the address set fixed."""
+    for benchmark in KERNELS:
+        for width in (2, 4, 8, 16):
+            for stride in (256, 384, 448, 512, 576, 1024):
+                for waves in (1, 4, 16):
+                    for layout in (("shared",) if waves == 1 else ("shared", "private")):
+                        control = (width == 8 and stride in (448, 512)
+                                   and waves in (1, 16) and layout == "shared")
+                        for order in (("linear", "interleave") if control else ("linear",)):
+                            for rounds in (1, 8, 64, 512):
+                                yield dict(benchmark=benchmark, sweep="tile", num_waves=waves,
+                                           wave_layout=layout, tile_width=width, row_stride_bytes=stride,
+                                           lane_order=order, cache_policy="T", num_blocks=1, rounds=rounds)
 
 
 def params(case):
@@ -113,9 +129,10 @@ def main():
     parser.add_argument("--source-revision", help="GPU Benchmarks git SHA when collecting outside a checkout")
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--plan", action="store_true", help="emit the 264 configurations without a GPU")
+    parser.add_argument("--sweep", choices=("page", "tile"), default="page")
+    parser.add_argument("--plan", action="store_true", help="emit the configurations without a GPU")
     args = parser.parse_args()
-    cases = list(plan())
+    cases = list(tile_plan() if args.sweep == "tile" else plan())
     if args.plan:
         print(json.dumps(cases, indent=2))
         return
@@ -123,13 +140,19 @@ def main():
         parser.error("specify --output")
     index, pci, gpu = select_gpu(args.gpu)
     if "MI300X" not in gpu.upper():
-        parser.error("the page sweep is defined for MI300X")
+        parser.error("the selected sweep is defined for MI300X")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     files = [executable(b) for b in KERNELS]
-    for name in ("strided_read_page", "strided_write"):
-        for suffix in (".hsaco", "_nt.hsaco"):
-            files.append(executable(name.removesuffix("_page")).with_name(name + suffix))
+    for benchmark in KERNELS:
+        if args.sweep == "tile":
+            suffixes = ("_tile.hsaco", "_tile_interleave.hsaco")
+        elif benchmark == "strided_read":
+            suffixes = ("_page.hsaco", "_page_nt.hsaco")
+        else:
+            suffixes = (".hsaco", "_nt.hsaco")
+        for suffix in suffixes:
+            files.append(executable(benchmark).with_name(benchmark + suffix))
     revision = args.source_revision or subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
@@ -164,7 +187,7 @@ def main():
         manifest = output / "metadata.json"
         if manifest.exists():
             if json.loads(manifest.read_text()) != metadata:
-                raise ValueError("page manifest or executable changed, choose a fresh output directory")
+                raise ValueError("sweep manifest or executable changed, choose a fresh output directory")
         else:
             if any(output.glob("case*")):
                 raise ValueError("missing manifest for existing samples")

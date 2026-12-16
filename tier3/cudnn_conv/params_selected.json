@@ -8,12 +8,12 @@
     "description": "Spatial dimension of the input tensor (H=W); output size scales accordingly via stride/padding",
     "type": "int",
     "values": [
+      24,
       28,
       32,
-      56,
-      64,
-      96,
-      112
+      40,
+      48,
+      56
     ]
   },
   "non_scaling_params": [
@@ -71,7 +71,7 @@
     "status": "selected",
     "points": 6,
     "max_points": 6,
-    "min_points": 6,
+    "min_points": 3,
     "scaling_indices": [
       0,
       1,
@@ -80,14 +80,14 @@
       4,
       5
     ],
-    "declared_scaling_values": 20,
+    "declared_scaling_values": 23,
     "non_scaling_combination": {
       "batch_n": 32,
       "in_channels": 3,
       "out_channels": 64,
       "filter_size": 7
     },
-    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combination_rule": "defaults; scaling values small enough to trace and simulate",
     "combinations_considered": 1
   }
 }

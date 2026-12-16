@@ -76,7 +76,9 @@ params.json order). Its usable values are kept in declared order, at most
 SELECT_MAX_POINTS (the first ones). A benchmark with no trajectory of at least
 SELECT_MIN_POINTS usable values (too few points, no kernels, timeouts, never
 traced) gets an "excluded" file: empty scaling values, no non-scaling
-parameters, and the reason. cuda/ and hip/ get the same selection;
+parameters, and the reason. A benchmark that is already excluded stays excluded
+(--reconsider looks at it again), and one that was never traced keeps its file.
+cuda/ and hip/ get the same selection;
 non-scaling parameters that were not swept keep their default. Exception:
 benchmarks in SELECT_ALL_POINTS (tier1 pointer_chasing_scalar) keep every params.json
 scaling value with the default non-scaling combination.
@@ -112,10 +114,12 @@ DEFAULT_GT_DB = os.path.join('ground_truth_h100_all', 'ground_truth_all.db')
 DEVICE = 'H100'
 DSM_PARALLEL = 4          # traceDsm processes per configuration
 BACKFILL_SEC = 600        # how long smaller jobs may overtake one waiting for memory
-# Never simulated, whatever the options: the simulator does not model what they
-# measure. Their profiles, traces and params_selected.json stay as they are.
+# Never simulated, not even with --all-params: the simulator does not model what
+# they measure. Their params_selected.json is marked excluded as well.
 SIM_EXCLUDED = {
     (1, 'atomic_operations'): 'global atomics are not modeled',
+    (1, 'code_fetch_latency'): 'instruction caches are not modeled',
+    (1, 'tensor_throughput'): 'tensor-core instructions are not modeled',
 }
 # --quick: one or two benchmarks per error pattern of the nvidia-v1.0 report, each
 # job under ~12 minutes, so a simulator change can be checked in ~15 minutes
@@ -434,6 +438,8 @@ class Simulator:
                 continue
             if self.a.benchmarks and r['benchmark'] not in self.a.benchmarks:
                 continue
+            if not tc.in_repo(self.repo, r['tier'], r['benchmark']):
+                continue  # renamed or removed since it was traced
             key = (r['tier'], r['benchmark'])
             if key in SIM_EXCLUDED:
                 dropped.add(key)
@@ -450,34 +456,13 @@ class Simulator:
 
     def select(self, jobs):
         """Keep the jobs listed in params_selected.json (written by the select mode)."""
-        sel, notes = {}, []
-        for key in sorted(set((j.tier, j.bench) for j in jobs)):
-            path = os.path.join(tc.bench_dir(self.repo, key[0], key[1]), 'params_selected.json')
-            try:
-                with open(path) as f:
-                    doc = json.load(f)
-            except (OSError, ValueError):
-                sel[key] = None
-                notes.append('%s (no params_selected.json)' % key[1])
-                continue
-            if (doc.get('selection') or {}).get('status') != 'selected':
-                sel[key] = None
-                notes.append('%s (excluded)' % key[1])
-                continue
-            combo = {p['name']: tc.canon(p['values'][0]) for p in doc.get('non_scaling_params', [])}
-            sel[key] = (combo, set(tc.fmt_value(v) for v in doc['scaling_param']['values']))
-        kept = []
-        for j in jobs:
-            s = sel.get((j.tier, j.bench))
-            if s is None:
-                continue
-            ns = {k: tc.canon(v) for k, v in json.loads(j.ns_json).items()}
-            if all(s[0].get(k) == v for k, v in ns.items()) and tc.fmt_value(j.sp_value) in s[1]:
-                kept.append(j)
+        sel = {key: tc.load_selection(self.repo, *key) for key in set((j.tier, j.bench) for j in jobs)}
+        notes = ['%s' % key[1] for key in sorted(sel) if sel[key] is None]
+        kept = [j for j in jobs if tc.is_selected(sel[(j.tier, j.bench)], j.sp_value, json.loads(j.ns_json))]
         self.say('params_selected.json: %d of %d traced configurations selected, %d benchmarks kept'
                  % (len(kept), len(jobs), sum(1 for v in sel.values() if v)))
         if notes:
-            self.say('  skipped: ' + ', '.join(notes))
+            self.say('  excluded or without params_selected.json: ' + ', '.join(notes))
         return kept
 
     def reuse(self, jobs):
@@ -1007,14 +992,14 @@ def gt_kernel_check(sim, gt_db, version):
 
 
 # ── select: write params_selected.json ───────────────────────────────────
-SELECT_MIN_POINTS = 6      # fewer usable values: the benchmark is excluded
+SELECT_MIN_POINTS = 3      # fewer usable values: the benchmark is excluded
 SELECT_MAX_POINTS = 20     # at most this many (the first ones in declared order)
 SELECT_TIERS = (1, 2)
 # Benchmarks that keep every declared scaling value (default non-scaling
 # combination): the pointer_chasing_scalar curve needs the whole curve to show
 # the L1, L2 and DRAM plateaus.
 SELECT_ALL_POINTS = {(1, 'pointer_chasing_scalar')}
-SELECT_FILE = 'params_selected.json'
+SELECT_FILE = tc.SELECTION_FILE
 
 
 def ns_canon(d):
@@ -1172,6 +1157,10 @@ def select_params(a):
                 continue
             with open(files[0]) as f:
                 params = json.load(f)
+            if params.get('platforms') == ['rocm']:
+                continue
+            if params.get('platforms') == ['cuda']:
+                files = files[:1]  # hip/, if any, has parameters of its own
             values = [tc.fmt_value(v) for v in params['scaling_param']['values']]
             trajs = usable.get((tier, bench), {})
             if (tier, bench) in SELECT_ALL_POINTS:
@@ -1185,6 +1174,14 @@ def select_params(a):
                     if not a.dry_run:
                         with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
                             json.dump(select_all_doc(p), f, indent=2)
+                continue
+            try:
+                with open(os.path.join(os.path.dirname(files[0]), SELECT_FILE)) as f:
+                    current = (json.load(f).get('selection') or {}).get('status')
+            except (OSError, ValueError):
+                current = None
+            if (current == 'excluded' and not a.reconsider) or (current and (tier, bench) not in statuses):
+                print('  as is   tier%d %-28s %s' % (tier, bench, current))
                 continue
             best = select_best(params, trajs,
                                current_combo(os.path.join(os.path.dirname(files[0]), SELECT_FILE)))
@@ -1263,6 +1260,8 @@ def main():
                     help='allow an mgpusim branch other than %s' % MGPUSIM_BRANCH)
     ap.add_argument('--all-params', action='store_true',
                     help='simulate every traced configuration, not only those in params_selected.json')
+    ap.add_argument('--reconsider', action='store_true',
+                    help='select: also look at benchmarks that are excluded now')
     ap.add_argument('--reuse-db', default=None, metavar='PATH',
                     help='copy results of the same sim_version (ok/timeout) for the planned '
                          'configurations from an earlier simulation db instead of simulating them')

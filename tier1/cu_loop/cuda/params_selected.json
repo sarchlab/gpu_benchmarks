@@ -1,0 +1,89 @@
+{
+  "benchmark": "cu_loop",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Loops of integer arithmetic on one block, with serial or independent operations. Emits raw times.",
+  "scaling_param": {
+    "name": "rounds",
+    "description": "Loop iterations",
+    "type": "int",
+    "values": [
+      256,
+      512,
+      1024,
+      2048,
+      4096,
+      8192,
+      16384,
+      32768
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "program",
+      "description": "Loop body",
+      "type": "enum",
+      "default": "address_serial_k4",
+      "values": [
+        "address_serial_k4"
+      ]
+    },
+    {
+      "name": "waves_per_group",
+      "description": "Warps in the block",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cu_loop_loop_only",
+    "cu_loop_compare_branch",
+    "cu_loop_index_serial_k1",
+    "cu_loop_index_serial_k4",
+    "cu_loop_index_independent_k4",
+    "cu_loop_index_serial_k16",
+    "cu_loop_index_independent_k16",
+    "cu_loop_address_serial_k4",
+    "cu_loop_address_independent_k4",
+    "cu_loop_address_serial_k16",
+    "cu_loop_address_independent_k16"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 8,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "declared_scaling_values": 8,
+    "non_scaling_combination": {
+      "program": "address_serial_k4",
+      "waves_per_group": 1
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "benchmark": "memory_level_bandwidth",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Streams packed 16-byte accesses over a working set that is split evenly across the warps of many blocks. Emits raw times.",
+  "scaling_param": {
+    "name": "working_set_mib",
+    "description": "Working set in MiB",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      24,
+      32,
+      40,
+      48,
+      64,
+      96,
+      128
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Loads or stores",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read",
+        "write"
+      ]
+    },
+    {
+      "name": "workgroups",
+      "description": "Blocks of 256 threads; 114 is one per SM of an H100 PCIe",
+      "type": "int",
+      "default": 114,
+      "values": [
+        1,
+        8,
+        32,
+        64,
+        114
+      ]
+    },
+    {
+      "name": "burst",
+      "description": "Loads issued before using their data",
+      "type": "int",
+      "default": 8,
+      "values": [
+        8,
+        32
+      ]
+    },
+    {
+      "name": "passes",
+      "description": "Passes of at least 128 MiB",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "memory_level_bandwidth_read",
+    "memory_level_bandwidth_write"
+  ]
+}

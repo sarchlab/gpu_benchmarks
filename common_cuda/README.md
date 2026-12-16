@@ -9,5 +9,6 @@ compatibility layer.
 |------|-------------|----------|
 | `bench_timing.h` | `common_hip/bench_timing.h` | event/chrono timing brackets, `bench_time_op`, JSON emitters |
 | `bench_warmup.h` | `common_hip/bench_warmup.h` | cold-cache clock warmer (768 MB scratch, ~100 ms sustained load) |
+| `micro.h` | none | parameter parsing, result checks and store instructions of the tier1 memory, loop and instruction microbenchmarks |
 
 Keep both trees in sync when changing the measurement methodology.

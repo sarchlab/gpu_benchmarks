@@ -117,6 +117,7 @@ def load_gt(path, profiler=None):
         'SELECT id, session_id, tier, suite, benchmark, scaling_param_name, scaling_param_value,'
         ' non_scaling_params_json, repetition, status, error_message, total_time_ms, started_at,'
         ' finished_at' + extra + ' FROM runs')]
+    runs = [r for r in runs if tc.in_repo(REPO, r['tier'], r['benchmark'])]
     if profiler is not None:
         runs = [r for r in runs if r['profiler'] == profiler]
     kern = {}
@@ -172,16 +173,33 @@ def load_index(path):
     con = ro(path)
     rows = [dict(r) for r in con.execute('SELECT * FROM traces')]
     con.close()
+    rows = [r for r in rows if tc.in_repo(REPO, r['tier'], r['benchmark'])]
     return rows
 
 
 def load_sim(path):
     con = ro(path)
     sims = [dict(r) for r in con.execute('SELECT * FROM sims')]
+    sims = [s for s in sims if tc.in_repo(REPO, s['tier'], s['benchmark'])]
     runs = [dict(r) for r in con.execute('SELECT * FROM runs ORDER BY stamp')]
     con.close()
     versions = sorted(set(s['sim_version'] for s in sims))
     return sims, runs, versions
+
+
+# Instructions that the simulator reads from the trace but does not model.
+UNMODELED = re.compile(r'^(HMMA|HGMMA|DMMA|UTMA|UBLKCP|UBLKPF|UBLKRED)')
+
+
+def unmodeled_benchmarks(sims, version):
+    """Benchmarks whose simulated traces contain tensor-core or TMA instructions."""
+    out = set()
+    for s in sims:
+        if s['sim_version'] == version and s.get('opcode_mix_json'):
+            ops = json.loads(s['opcode_mix_json']).get('opcodes') or []
+            if any(UNMODELED.match(o['opcode']) for o in ops):
+                out.add(s['benchmark'])
+    return sorted(out)
 
 
 # ── kernel-name matching ─────────────────────────────────────────────────
@@ -770,7 +788,7 @@ def prefix_ids(body, pfx):
     return re.sub(r'(?<![\w-])(id|data-target|data-table)="', lambda m: '%s="%s' % (m.group(1), pfx), body)
 
 
-def report_tab(data, version, n_sim_ok, prof='event'):
+def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
     if not data['benches']:
         return ('<p class="headline">No simulated configuration matches a <b>%s</b> hardware measurement.</p>'
                 % e(GT_LABEL[prof])), '[]', '{}'
@@ -884,6 +902,11 @@ def report_tab(data, version, n_sim_ok, prof='event'):
         'logarithmic or linear axes (log is the default; on a log axis, values at or below zero cannot be '
         'drawn). It changes only the drawing: the data and every metric stay the same.',
     ]
+    if unmodeled:
+        notes.insert(1, '<b>Not modeled yet:</b> tensor-core instructions (HMMA, HGMMA, DMMA) and TMA copies '
+                        'take one cycle in the simulator, and TMA copies cause no memory traffic. The '
+                        'benchmarks that use them may look accurate only because errors cancel: %s.'
+                     % ', '.join('<code>%s</code>' % e(b) for b in unmodeled))
     note = '<div class="notes">%s</div>' % ''.join('<p>%s</p>' % n for n in notes)
     rows = []
     for s in data['suites']:
@@ -1776,11 +1799,12 @@ def main():
     index_ok = {r['trace_id']: r['benchmark'] for r in index_rows if r['status'] == 'ok'}
     t_style, t_main, t_script, t_tot = trace_tab(index_rows)
     n_sim_ok = sum(1 for s in sims if s['sim_version'] == version and s['status'] == 'ok')
+    unmodeled = unmodeled_benchmarks(sims, version)
     datas, rep_parts, js_parts, gjs_parts, prof_parts = {}, [], [], [], []
     for g in GT_ORDER:
         gt, gt_runs, plat, span = gts[g]
         datas[g] = report_data(gt, sims, version, g)
-        body, js, gjs = report_tab(datas[g], version, n_sim_ok, g)
+        body, js, gjs = report_tab(datas[g], version, n_sim_ok, g, unmodeled)
         rep_parts.append('<div class="gtv" data-gt="%s">%s</div>' % (g, body))
         js_parts.append('%s:%s' % (json.dumps(g), js))
         gjs_parts.append('%s:%s' % (json.dumps(g), gjs))

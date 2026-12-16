@@ -1,0 +1,79 @@
+{
+  "benchmark": "cu_grid",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "A fixed amount of integer work per block while the number of blocks grows. Emits raw times.",
+  "scaling_param": {
+    "name": "workgroups",
+    "description": "Blocks of 256 threads",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      32,
+      64,
+      114,
+      228,
+      456,
+      512,
+      1024,
+      2048,
+      4096,
+      8192
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "program",
+      "description": "empty: no instructions; control_read and control_write: 64 address calculations per thread, with and without a check",
+      "type": "enum",
+      "default": "control_read",
+      "values": [
+        "control_read"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cu_grid_empty",
+    "cu_grid_control_read",
+    "cu_grid_control_write"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 12,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "declared_scaling_values": 12,
+    "non_scaling_combination": {
+      "program": "control_read"
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

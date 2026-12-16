@@ -11,10 +11,10 @@
         "values": [
             128,
             256,
+            384,
             512,
-            1024,
-            2048,
-            4096
+            640,
+            768
         ]
     },
     "non_scaling_params": [
@@ -80,7 +80,7 @@
         "status": "selected",
         "points": 6,
         "max_points": 6,
-        "min_points": 6,
+        "min_points": 3,
         "scaling_indices": [
             1,
             2,
@@ -89,7 +89,7 @@
             5,
             6
         ],
-        "declared_scaling_values": 9,
+        "declared_scaling_values": 12,
         "non_scaling_combination": {
             "b": 2,
             "h": 16,
@@ -97,7 +97,7 @@
             "block_m": 128,
             "block_n": 64
         },
-        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combination_rule": "defaults; scaling values small enough to trace and simulate",
         "combinations_considered": 1
     }
 }

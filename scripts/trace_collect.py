@@ -16,8 +16,10 @@ Only .tracez, kernelslist.g, stats and meta.json are kept; .trace.xz is deleted
 after its size is recorded.
 
 Configurations: every configuration with a status='ok' run in the guidance DB
-(the ground-truth timing DB), vector_add_warmup excluded (gpubench forces it off
-while tracing). Per benchmark and non-scaling combination, sizes run smallest
+(the ground-truth timing DB) that is listed in the benchmark's
+params_selected.json (--all-params: also the others), vector_add_warmup excluded
+(gpubench forces it off while tracing). Rows of benchmarks that are no longer in
+the repository are ignored. Per benchmark and non-scaling combination, sizes run smallest
 first; once one times out, the larger sizes of that combination are skipped.
 
 Layout under the trace root (default /scratch/data/enze/gpu_benchmarks_trace):
@@ -329,12 +331,20 @@ class Collector:
         tiers = set(int(t) for t in self.a.tiers.split(','))
         seen = {}
         ranks = {}
+        selections = {}
         for tier, bench, spn, spv, nsp in rows:
             if int(tier) not in tiers:
                 continue
             if self.a.benchmarks and bench not in self.a.benchmarks:
                 continue
+            if not in_repo(self.repo, tier, bench):
+                continue
             c = Config(tier, bench, spn, spv, json.loads(nsp or '{}'))
+            if not self.a.all_params:
+                if bench not in selections:
+                    selections[bench] = load_selection(self.repo, tier, bench)
+                if not is_selected(selections[bench], c.sp_value, c.ns):
+                    continue
             if bench not in ranks:
                 p = os.path.join(bench_dir(self.repo, c.tier, bench), 'params.json')
                 with open(p) as f:
@@ -373,7 +383,7 @@ class Collector:
         self.say('compile tier%d/%s' % (tier, bench))
         try:
             rc, out = self.sh([self.gpubench, 'compile', '--tier', str(tier), '--benchmark',
-                               current_name(bench), '--platform', PLATFORM], timeout=900)
+                               bench, '--platform', PLATFORM], timeout=900)
         except subprocess.TimeoutExpired:
             rc, out = -1, 'compile timed out after 900s'
         with open(self.gb_log_path, 'a') as f:
@@ -381,7 +391,7 @@ class Collector:
         return rc, out
 
     def gpubench_args(self, cfg):
-        args = [self.gpubench, 'run', '--tier', str(cfg.tier), '--benchmark', current_name(cfg.bench),
+        args = [self.gpubench, 'run', '--tier', str(cfg.tier), '--benchmark', cfg.bench,
                 '--platform', PLATFORM, '--reps', '1', '--continue-on-error',
                 '--collect-trace', self.tracer_so, '--tracer', TRACER,
                 '--post-process', self.post_process, '--trace-output', self.staging,
@@ -450,7 +460,7 @@ class Collector:
         wall = time.time() - t0
         if rc is None:
             return 'interrupted', {'wall_sec': wall}, 'interrupted'
-        out_dir = os.path.join(self.staging, current_name(cfg.bench))
+        out_dir = os.path.join(self.staging, cfg.bench)
         cfg_dirs = [os.path.join(out_dir, d) for d in os.listdir(out_dir)] \
             if os.path.isdir(out_dir) else []
         if len(cfg_dirs) != 1:
@@ -729,22 +739,39 @@ def fmt_ratio(x):
     return '-' if x is None else '%.4f' % x
 
 
-# Benchmarks renamed since the H100 databases were collected: earlier name -> current name.
-# Ground truth, traces and simulations keep the earlier name (it is part of trace_id);
-# only the source directory and the gpubench calls use the current one.
-RENAMED = {'cache_latency': 'pointer_chasing_scalar'}
-
-
-def current_name(bench):
-    return RENAMED.get(bench, bench)
-
-
 def bench_dir(repo, tier, bench):
     """Source directory of a benchmark: tierN/<bench>/cuda when the benchmark has one tree per
     platform (tier1, tier2), else tierN/<bench> (tier3 keeps .cu and .hip side by side)."""
-    d = os.path.join(repo, 'tier%d' % int(tier), current_name(bench))
+    d = os.path.join(repo, 'tier%d' % int(tier), bench)
     sub = os.path.join(d, PLATFORM)
     return sub if os.path.isdir(sub) else d
+
+
+def in_repo(repo, tier, bench):
+    """False for rows of a benchmark that was renamed or removed since they were written."""
+    return os.path.isfile(os.path.join(bench_dir(repo, tier, bench), 'params.json'))
+
+
+SELECTION_FILE = 'params_selected.json'
+
+
+def load_selection(repo, tier, bench):
+    """(non-scaling combination, set of scaling values) of params_selected.json; None if the
+    benchmark has no such file or is excluded."""
+    try:
+        with open(os.path.join(bench_dir(repo, tier, bench), SELECTION_FILE)) as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (doc.get('selection') or {}).get('status') != 'selected':
+        return None
+    combo = {p['name']: canon(p['values'][0]) for p in doc.get('non_scaling_params', [])}
+    return combo, set(fmt_value(v) for v in doc['scaling_param']['values'])
+
+
+def is_selected(selection, scaling_value, ns):
+    return selection is not None and fmt_value(scaling_value) in selection[1] and \
+        all(selection[0].get(k) == canon(v) for k, v in ns.items())
 
 
 def scaling_ranks(repo, tier, bench):
@@ -1288,6 +1315,9 @@ def main():
                          '(default: <repo>/%s)' % DEFAULT_GUIDANCE_DB)
     ap.add_argument('--tiers', default='1,2')
     ap.add_argument('--benchmarks', default='', help='comma-separated subset (default: all)')
+    ap.add_argument('--all-params', action='store_true',
+                    help='trace every configuration of the timing DB, not only those in '
+                         'params_selected.json')
     ap.add_argument('--timeout', type=int, default=None,
                     help='per trace (and per post-processing), seconds (default: 600)')
     ap.add_argument('--min-free-gb', type=int, default=None,

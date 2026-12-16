@@ -1,0 +1,96 @@
+{
+  "benchmark": "wide_memory",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Warp loads and stores of 1 to 16 dwords per lane, issued as 32-, 64- and 128-bit instructions. Emits raw times.",
+  "scaling_param": {
+    "name": "dwords_per_lane",
+    "description": "Dwords each lane accesses per round: 1, 2 or multiples of a 4-dword instruction",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      4,
+      8,
+      12,
+      16
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Loads or stores",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read"
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Warps in the block (HIP: 64-thread waves)",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "rounds",
+      "description": "Rounds over the same addresses",
+      "type": "int",
+      "default": 512,
+      "values": [
+        512
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Bytes between neighbouring lanes; 0 packs them",
+      "type": "int",
+      "default": 0,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "wide_read",
+    "wide_write"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 6,
+    "non_scaling_combination": {
+      "operation": "read",
+      "num_waves": 1,
+      "rounds": 512,
+      "lane_stride_bytes": 0
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

@@ -11,9 +11,10 @@
     "values": [
       8,
       16,
+      24,
       32,
-      64,
-      128
+      48,
+      64
     ]
   },
   "non_scaling_params": [
@@ -77,17 +78,18 @@
   ],
   "selection": {
     "status": "selected",
-    "points": 5,
-    "max_points": 5,
-    "min_points": 5,
+    "points": 6,
+    "max_points": 6,
+    "min_points": 3,
     "scaling_indices": [
       0,
       1,
       2,
       3,
-      4
+      4,
+      5
     ],
-    "declared_scaling_values": 5,
+    "declared_scaling_values": 7,
     "non_scaling_combination": {
       "num_hidden_layers": 2,
       "hidden_size": 256,
@@ -95,7 +97,7 @@
       "num_experts": 8,
       "dtype": "bfloat16"
     },
-    "combination_rule": "defaults (tier5: a miniature small enough to trace and simulate)",
+    "combination_rule": "defaults; scaling values small enough to trace and simulate",
     "combinations_considered": 1
   }
 }

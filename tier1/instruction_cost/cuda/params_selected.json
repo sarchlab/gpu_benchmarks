@@ -1,0 +1,114 @@
+{
+  "benchmark": "instruction_cost",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "A loop of one repeated PTX instruction, chained or on independent accumulators. Emits raw times.",
+  "scaling_param": {
+    "name": "iterations",
+    "description": "Loop iterations",
+    "type": "int",
+    "values": [
+      256,
+      512,
+      1024,
+      2048,
+      4096,
+      8192,
+      16384,
+      32768
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "instruction",
+      "description": "Repeated instruction; cvt_i32_f32 is a pair of conversions",
+      "type": "enum",
+      "default": "rcp_f32",
+      "values": [
+        "rcp_f32"
+      ]
+    },
+    {
+      "name": "dependency",
+      "description": "chained: every instruction uses the result of the one before; independent: rotates over 8 accumulators",
+      "type": "enum",
+      "default": "chained",
+      "values": [
+        "chained"
+      ]
+    },
+    {
+      "name": "ops_per_iter",
+      "description": "Instructions per iteration",
+      "type": "int",
+      "default": 8,
+      "values": [
+        8
+      ]
+    },
+    {
+      "name": "threads_per_block",
+      "description": "Threads of the block",
+      "type": "int",
+      "default": 32,
+      "values": [
+        32
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "ic_fma_f32_chained",
+    "ic_fma_f32_independent",
+    "ic_mul_f32_chained",
+    "ic_mul_f32_independent",
+    "ic_add_f32_chained",
+    "ic_add_f32_independent",
+    "ic_fma_f64_chained",
+    "ic_fma_f64_independent",
+    "ic_add_f64_chained",
+    "ic_add_f64_independent",
+    "ic_mad_i32_chained",
+    "ic_mad_i32_independent",
+    "ic_rcp_f32_chained",
+    "ic_rcp_f32_independent",
+    "ic_cvt_i32_f32_chained",
+    "ic_cvt_i32_f32_independent"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 8,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "declared_scaling_values": 8,
+    "non_scaling_combination": {
+      "instruction": "rcp_f32",
+      "dependency": "chained",
+      "ops_per_iter": 8,
+      "threads_per_block": 32
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

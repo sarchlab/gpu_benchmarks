@@ -9,11 +9,11 @@
     "type": "int",
     "values": [
       32,
+      48,
       64,
       96,
       128,
-      160,
-      192
+      160
     ]
   },
   "non_scaling_params": [
@@ -44,7 +44,7 @@
     "status": "selected",
     "points": 6,
     "max_points": 6,
-    "min_points": 6,
+    "min_points": 3,
     "scaling_indices": [
       0,
       1,
@@ -53,11 +53,11 @@
       4,
       5
     ],
-    "declared_scaling_values": 20,
+    "declared_scaling_values": 21,
     "non_scaling_combination": {
       "batch_count": 64
     },
-    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combination_rule": "defaults; scaling values small enough to trace and simulate",
     "combinations_considered": 1
   }
 }

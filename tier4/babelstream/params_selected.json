@@ -13,8 +13,8 @@
             4096,
             32768,
             131072,
-            1048576,
-            4194304
+            262144,
+            1048576
         ]
     },
     "non_scaling_params": [
@@ -57,21 +57,21 @@
         "status": "selected",
         "points": 6,
         "max_points": 6,
-        "min_points": 6,
+        "min_points": 3,
         "scaling_indices": [
             0,
             2,
             5,
             7,
-            10,
-            12
+            8,
+            10
         ],
         "declared_scaling_values": 20,
         "non_scaling_combination": {
             "threads_per_block": 256,
             "scalar": 2.0
         },
-        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combination_rule": "defaults; scaling values small enough to trace and simulate",
         "combinations_considered": 1
     }
 }

@@ -2,91 +2,22 @@
   "benchmark": "atomic_operations",
   "tier": 1,
   "suite": "microbench",
-  "description": "Single shared uint32 counter with fixed atomicAdd, atomicCAS or atomicMin attempts. CAS includes a value-preserving atomic read per attempt and one success-count store per thread; min retains zero. Raw times and attempted-work counts are emitted; actual results are verified.",
+  "selection": {
+    "status": "excluded",
+    "reason": "global atomics are not modeled in the simulator"
+  },
   "scaling_param": {
     "name": "ops_per_thread",
-    "description": "Number of selected atomic attempts per thread; CAS additionally performs one atomic read per attempt.",
-    "type": "int",
-    "values": [
-      4,
-      6,
-      8,
-      12,
-      16,
-      24,
-      32,
-      48,
-      64,
-      96
-    ]
+    "values": []
   },
-  "non_scaling_params": [
-    {
-      "name": "num_blocks",
-      "description": "Number of thread blocks in the grid",
-      "type": "int",
-      "default": 2048,
-      "values": [
-        2048
-      ]
-    },
-    {
-      "name": "threads_per_block",
-      "description": "Number of threads per block",
-      "type": "int",
-      "default": 256,
-      "values": [
-        256
-      ]
-    },
-    {
-      "name": "atomic_op",
-      "description": "Type of atomic operation to benchmark",
-      "type": "enum",
-      "default": "atomicAdd",
-      "values": [
-        "atomicAdd"
-      ]
-    },
-    {
-      "name": "vector_add_warmup",
-      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
-      "type": "enum",
-      "default": "true",
-      "values": [
-        "true"
-      ]
-    }
-  ],
+  "non_scaling_params": [],
   "kernels": [
-    "atomicAdd_kernel",
-    "atomicCAS_kernel",
-    "atomicMin_kernel"
-  ],
-  "selection": {
-    "status": "selected",
-    "points": 10,
-    "max_points": 20,
-    "min_points": 6,
-    "scaling_indices": [
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9
-    ],
-    "declared_scaling_values": 29,
-    "non_scaling_combination": {
-      "atomic_op": "atomicAdd",
-      "num_blocks": 2048,
-      "threads_per_block": 256
-    },
-    "combination_rule": "kept combination",
-    "combinations_considered": 3
-  }
+    "atomic_add_u32",
+    "atomic_add_u32_ret",
+    "atomic_add_f32",
+    "atomic_add_f32_ret",
+    "atomic_min_u32",
+    "atomic_min_u32_ret",
+    "atomic_cas_u32_ret"
+  ]
 }

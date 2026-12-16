@@ -599,6 +599,17 @@ func validateParams(params map[string]interface{}, paramsPath string) (errs, war
 	return errs, warns
 }
 
+// separateManifests reports whether a hip/ and a cuda/ manifest each list only
+// their own platform.
+func separateManifests(hipData, cudaData []byte) bool {
+	var hip, cuda BenchmarkParams
+	if json.Unmarshal(hipData, &hip) != nil || json.Unmarshal(cudaData, &cuda) != nil {
+		return false
+	}
+	return hip.Benchmark == cuda.Benchmark &&
+		slices.Equal(hip.Platforms, []string{"rocm"}) && slices.Equal(cuda.Platforms, []string{"cuda"})
+}
+
 func cmdValidate(tierStr, suite, benchmark string) int {
 	return validateManifestFiles(findRepoRoot(), parseTier(tierStr), suite, benchmark)
 }
@@ -652,10 +663,13 @@ func validateManifestFiles(repoRoot string, tier *int, suite, benchmark string) 
 
 		es, ws := validateParams(params, pp)
 		// Both platform variants describe the same benchmark and must sweep the
-		// same configurations, so the cuda/ manifest must match hip/ exactly.
+		// same configurations, so the cuda/ manifest must match hip/ exactly,
+		// unless each manifest names its own platform: those kernels are written
+		// for one architecture and have parameters of their own.
 		if manifestVariant(pp) == cudaVariant {
 			hipPath := filepath.Join(bdir, hipVariant, "params.json")
-			if hipData, err := os.ReadFile(hipPath); err == nil && string(hipData) != string(data) {
+			if hipData, err := os.ReadFile(hipPath); err == nil && string(hipData) != string(data) &&
+				!separateManifests(hipData, data) {
 				es = append(es, "params.json differs from "+filepath.Join(hipVariant, "params.json"))
 			}
 		}

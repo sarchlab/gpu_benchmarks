@@ -12,9 +12,9 @@
             64,
             128,
             256,
+            384,
             512,
-            1024,
-            2048
+            768
         ]
     },
     "non_scaling_params": [
@@ -62,22 +62,22 @@
         "status": "selected",
         "points": 6,
         "max_points": 6,
-        "min_points": 6,
+        "min_points": 3,
         "scaling_indices": [
             0,
             1,
             2,
             3,
-            5,
-            7
+            4,
+            5
         ],
-        "declared_scaling_values": 23,
+        "declared_scaling_values": 24,
         "non_scaling_combination": {
             "m": 4096,
             "dtype": "float32",
             "num_warps": 4
         },
-        "combination_rule": "defaults (tier4: 6 roughly log-spaced scaling values up to a trace-affordable cap)",
+        "combination_rule": "defaults; scaling values small enough to trace and simulate",
         "combinations_considered": 1
     }
 }

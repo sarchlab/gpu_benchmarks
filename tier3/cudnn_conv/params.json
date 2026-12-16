@@ -8,8 +8,11 @@
     "description": "Spatial dimension of the input tensor (H=W); output size scales accordingly via stride/padding",
     "type": "int",
     "values": [
+      24,
       28,
       32,
+      40,
+      48,
       56,
       64,
       96,

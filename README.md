@@ -231,8 +231,8 @@ gpu_benchmarks/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
 │   ├── instruction_sequence/       # ROCm only: matched gfx942 producer/consumer pairs
-│   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
-│   ├── strided_read/       # ROCm only: wave64 dword reads at controlled lane strides
+│   ├── instruction_cost/           # one repeated instruction (gfx942 assembly, CUDA)
+│   ├── strided_read/               # dword reads at controlled lane strides
 │   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
 │   ├── cu_loop/                    # gfx942 loop control and dependencies
 │   ├── natural_workgroup_placement/ # unmasked gfx942 leader-wave placement by grid shape
@@ -244,7 +244,7 @@ gpu_benchmarks/
 │   ├── h2d_overwrite/              # gfx942 first/second read after host overwrite
 │   ├── global_memory_concurrency/  # gfx942 full-line reads/writes and matched controls
 │   ├── xcd_line_handoff/    # gfx942 workgroups sharing sectors across dispatches
-│   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
+│   ├── strided_write/              # dword stores at controlled lane strides
 │   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
 │   ├── wide_memory/                # gfx942 vector width and matched single-workgroup writes
 │   ├── sustained_memory/           # gfx942 packed bandwidth versus interval between drains
@@ -409,7 +409,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
 | `tensor_throughput` | cycles/instruction | [Tensor-core `mma.sync` and `wgmma` throughput and latency](tier1/tensor_throughput/cuda/README.md), CUDA only |
 | `pointer_chasing_scalar` | ns | L1/L2/global cache latency via pointer-chasing |
-| `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md) |
+| `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md); [CUDA version](tier1/pointer_chasing_vector/cuda/README.md) |
 | `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |
 | `instruction_startup` | ns, cycles | [Empty-dispatch first issue with matched PC conditioners](tier1/instruction_startup/hip/README.md) |
 | `instruction_page_chase` | ns/traversal | [Fixed-work branch chain distributed across virtual code regions](tier1/instruction_page_chase/hip/README.md) |
@@ -422,23 +422,23 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `cache_bandwidth` | GB/s | Cache-hierarchy bandwidth vs working-set size (shared/private modes) |
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
 | `instruction_sequence` | ns/iteration | [Matched gfx942 producer/consumer pairs](tier1/instruction_sequence/hip/README.md) with a controlled instruction gap and register dependencies, AMD ROCm only |
-| `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
+| `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; [CUDA version](tier1/instruction_cost/cuda/README.md) |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
-| `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides on AMD ROCm |
-| `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
-| `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
+| `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides; [CUDA version](tier1/strided_read/cuda/README.md) |
+| `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; [CUDA version](tier1/strided_write/cuda/README.md) |
+| `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls; CUDA versions: [cu_loop](tier1/cu_loop/cuda/README.md), [cu_grid](tier1/cu_grid/cuda/README.md), [cu_vmem](tier1/cu_vmem/cuda/README.md) |
 | `natural_workgroup_placement` | register IDs/workgroup | [Raw leader-wave hardware and XCC IDs](tier1/natural_workgroup_placement/hip/README.md) for linear and cubic grids |
 | `l2_index_placement` | ns/load | [XOR tile ring with independently selected backing windows](tier1/l2_index_placement/hip/README.md) |
 | `l2_index_probe` | ns/load | [Dependent reads with contrasting candidate L2 index patterns](tier1/l2_index_probe/hip/README.md) |
-| `sequential_memory_scan` | ns/dword | [One-lane sequential reads at 128-byte intervals after a host copy or GPU read/write](tier1/sequential_memory_scan/hip/README.md) |
+| `sequential_memory_scan` | ns/dword | [One-lane sequential reads at 128-byte intervals after a host copy or GPU read/write](tier1/sequential_memory_scan/hip/README.md); [CUDA version](tier1/sequential_memory_scan/cuda/README.md) |
 | `h2d_overwrite` | µs/dispatch | [First and second GPU reads after a pinned host overwrite](tier1/h2d_overwrite/hip/README.md) with disjoint-copy and sweep controls |
-| `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
+| `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls; [CUDA version](tier1/global_memory_concurrency/cuda/README.md) |
 | `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, a separate-buffer control, and rotated 4 or 8 KiB chunks with read, write and in-place read/write consumers |
-| `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |
-| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy |
-| `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts |
+| `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts; [CUDA version](tier1/wide_memory/cuda/README.md) |
+| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy; [CUDA version](tier1/memory_level_bandwidth/cuda/README.md) |
+| `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts; [CUDA version](tier1/sustained_memory/cuda/README.md) |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
-| `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits |
+| `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits; [CUDA version](tier1/grouped_memory_access/cuda/README.md) |
 
 ---
 

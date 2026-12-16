@@ -1,0 +1,104 @@
+{
+  "benchmark": "cu_vmem",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Blocks of one warp issue groups of K global accesses in their own 512 KiB region and wait for the loaded data after each group. Emits raw times.",
+  "scaling_param": {
+    "name": "workgroups",
+    "description": "Blocks of one warp",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32,
+      64,
+      114,
+      228
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Accesses, or the same arithmetic without them (control)",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read"
+      ]
+    },
+    {
+      "name": "ops_per_group",
+      "description": "Accesses per group (K)",
+      "type": "int",
+      "default": 4,
+      "values": [
+        4
+      ]
+    },
+    {
+      "name": "pattern",
+      "description": "rotate: 128 bytes between accesses, 8 KiB between groups; reuse: always the same dword",
+      "type": "enum",
+      "default": "rotate",
+      "values": [
+        "rotate"
+      ]
+    },
+    {
+      "name": "rounds",
+      "description": "Groups",
+      "type": "int",
+      "default": 64,
+      "values": [
+        64
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cu_vmem_read",
+    "cu_vmem_write",
+    "cu_vmem_control_read",
+    "cu_vmem_control_write"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 9,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "declared_scaling_values": 9,
+    "non_scaling_combination": {
+      "operation": "read",
+      "ops_per_group": 4,
+      "pattern": "rotate",
+      "rounds": 64
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

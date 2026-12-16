@@ -1,0 +1,96 @@
+{
+  "benchmark": "sustained_memory",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "One block streams packed 16-byte accesses over a 16 KiB ring and waits for the data after every burst of loads. Emits raw times.",
+  "scaling_param": {
+    "name": "burst",
+    "description": "Loads issued before waiting for their data",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Loads or stores",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read"
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Warps in the block (HIP: 64-thread waves)",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "footprint",
+      "description": "per_wave: a 16 KiB ring per warp; per_group: 16 KiB split among the warps",
+      "type": "enum",
+      "default": "per_wave",
+      "values": [
+        "per_wave"
+      ]
+    },
+    {
+      "name": "instructions_per_lane",
+      "description": "16-byte accesses per lane",
+      "type": "int",
+      "default": 512,
+      "values": [
+        512
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "sustained_read",
+    "sustained_write"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 20,
+    "min_points": 3,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 6,
+    "non_scaling_combination": {
+      "operation": "read",
+      "num_waves": 1,
+      "footprint": "per_wave",
+      "instructions_per_lane": 512
+    },
+    "combination_rule": "defaults",
+    "combinations_considered": 1
+  }
+}

@@ -98,6 +98,11 @@ static void initialize_input(uint8_t *input, uint32_t stride, const BufferLayout
     }
 }
 
+#include "../../../common_hip/strided_tile.h"
+
+extern "C" const unsigned char _binary_strided_read_tile_hsaco_start[];
+extern "C" const unsigned char _binary_strided_read_tile_interleave_hsaco_start[];
+
 int main()
 {
     const uint32_t waves = parameter("BENCH_PARAM_num_waves", 1, {1, 2, 4, 8, 16});
@@ -107,16 +112,18 @@ int main()
     const bool address_swizzle = setting("BENCH_PARAM_address_swizzle", "off", "on");
     if (!buffer && (cache_swizzle || address_swizzle))
         fail("Swizzle controls require buffer load mode");
-    const bool page = setting("BENCH_PARAM_sweep", "bytes", "page");
+    const bool tile = tile_sweep();
+    const bool page = !tile && setting("BENCH_PARAM_sweep", "bytes", "page");
     uint32_t stride = stride_parameter(page);
     uint32_t count = parameter("BENCH_PARAM_reads_per_lane", 512, {1, 8, 64, 512});
     const bool private_waves = setting("BENCH_PARAM_wave_layout", "shared", "private");
     const uint32_t blocks = parameter("BENCH_PARAM_num_blocks", 1, {1, 8, 16, 32, 64, 128, 304});
-    if (page != private_waves || (page && (buffer || (count != 64 && count != 512))) ||
-        (!page && blocks != 1))
+    const auto t = parse_tile(tile, waves, stride, !private_waves, !nt && !buffer && blocks == 1);
+    if (!tile && (page != private_waves || (page && (buffer || (count != 64 && count != 512))) ||
+        (!page && blocks != 1)))
         fail("Page sweep requires private global loads and 64 or 512 reads; only page supports multiple blocks");
     uint32_t threads = wave_size * waves;
-    uint32_t pitch = page ? strided_page::pitch(stride) : 0;
+    uint32_t pitch = tile && private_waves ? t.pitch() : page ? strided_page::pitch(stride) : 0;
 
     int device;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
@@ -130,20 +137,27 @@ int main()
 
     hipModule_t module;
     hipFunction_t kernel;
-    BENCH_TIMING_CHECK(hipModuleLoadData(&module, code_object(buffer, nt, page)));
+    const void *code = code_object(buffer, nt, page);
+    if (tile) code = t.interleave ? _binary_strided_read_tile_interleave_hsaco_start
+                                  : _binary_strided_read_tile_hsaco_start;
+    BENCH_TIMING_CHECK(hipModuleLoadData(&module, code));
     BENCH_TIMING_CHECK(hipModuleGetFunction(&kernel, module, kernel_name));
 
     uint8_t *allocation;
     uint32_t *d_output;
     const auto layout = BufferLayout::from_stride(stride, address_swizzle);
-    const size_t span = page ? (waves - 1) * size_t(pitch) + 63 * stride + load_bytes
+    const size_t span = tile ? (waves - 1) * pitch + t.span() : page ? (waves - 1) * size_t(pitch) + 63 * stride + load_bytes
                              : layout.byte_offset(wave_size - 1) + load_bytes;
     const size_t output_bytes = blocks * threads * sizeof(uint32_t);
     BENCH_TIMING_CHECK(hipMalloc(&allocation, span + (page ? strided_page::padding : 0)));
     uint8_t *d_input = page ? strided_page::align(allocation) : allocation;
     if (reinterpret_cast<uintptr_t>(d_input) % 128 != 0) fail("Input base must be 128-byte aligned");
     BENCH_TIMING_CHECK(hipMalloc(&d_output, output_bytes));
-    if (page) {
+    if (tile) {
+        std::vector<uint32_t> data(span / load_bytes);
+        for (size_t i = 0; i < data.size(); ++i) data[i] = input_at(i * load_bytes);
+        BENCH_TIMING_CHECK(hipMemcpy(d_input, data.data(), span, hipMemcpyHostToDevice));
+    } else if (page) {
         // One sparse region per wave, shared read-only by every workgroup.
         // Distinct values per local thread survive the 512-fold sum modulo 2^32.
         for (unsigned i = 0; i < threads; ++i) {
@@ -159,9 +173,10 @@ int main()
     const uintptr_t base = reinterpret_cast<uintptr_t>(d_input);
     if (buffer && (base >> 48)) fail("Input address does not fit the gfx942 buffer descriptor");
     BufferDescriptor descriptor = layout.descriptor(base, cache_swizzle);
-    uint32_t step = buffer ? layout.lane_index_step : stride;
+    uint32_t shift = tile ? t.shift() : 0;
+    uint32_t step = tile ? t.row_stride : buffer ? layout.lane_index_step : stride;
     void *input_arg = buffer ? static_cast<void *>(&descriptor) : static_cast<void *>(&d_input);
-    void *args[] = {input_arg, &d_output, &step, &count, &pitch, &threads};
+    void *args[] = {input_arg, &d_output, &step, &count, &pitch, tile ? &shift : &threads};
     const bool warm = setting("BENCH_PARAM_vector_add_warmup", "false", "true");
     if (warm) bench_pass_warm();
     bench_timer_t timer;
@@ -176,7 +191,7 @@ int main()
         std::vector<uint32_t> output(blocks * threads);
         BENCH_TIMING_CHECK(hipMemcpy(output.data(), d_output, output_bytes, hipMemcpyDeviceToHost));
         for (unsigned i = 0; i < blocks * threads; ++i) {
-            const uint32_t expected = count * (page ? i % threads + 1
+            const uint32_t expected = count * (tile ? input_at(t.offset(i, pitch)) : page ? i % threads + 1
                                                     : input_at((i % wave_size) * static_cast<size_t>(stride)));
             if (output[i] != expected) {
                 fprintf(stderr, "Thread %u stored %u, expected %u\n", i, output[i], expected);
@@ -188,7 +203,10 @@ int main()
     BENCH_TIMING_CHECK(hipFree(d_output));
     BENCH_TIMING_CHECK(hipFree(allocation));
     BENCH_TIMING_CHECK(hipModuleUnload(module));
-    char params[512];
+    const std::string extra = tile ? t.metadata() + ",\"wave_layout\":\"" +
+        (private_waves ? "private" : "shared") + "\"" :
+        page ? ",\"sweep\":\"page\",\"wave_layout\":\"private\"" : "";
+    char params[640];
     snprintf(params, sizeof(params),
              "\"num_waves\":%u,\"lane_stride_bytes\":%u,\"reads_per_lane\":%u,"
              "\"load_mode\":\"%s\",\"cache_swizzle\":\"%s\",\"address_swizzle\":\"%s\","
@@ -198,7 +216,7 @@ int main()
              waves, stride, count, buffer ? "buffer" : "global",
              cache_swizzle ? "on" : "off", address_swizzle ? "on" : "off", nt ? "NT" : "T", blocks, threads,
              bench_verification_label("full_cpu_v1"), warm ? "true" : "false",
-             page ? ",\"sweep\":\"page\",\"wave_layout\":\"private\"" : "");
+             extra.c_str());
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

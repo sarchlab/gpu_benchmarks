@@ -216,6 +216,7 @@ gpu_benchmarks/
 │   ├── fp64_throughput/
 │   ├── fp16_throughput/
 │   ├── int32_throughput/
+│   ├── tensor_throughput/           # CUDA only: tensor-core MMA instructions
 │   ├── pointer_chasing_scalar/
 │   ├── pointer_chasing_vector/       # gfx942 dependent VMEM pointer chase
 │   ├── instruction_pointer_chase/   # gfx942 dependent branch chain
@@ -406,6 +407,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `fp64_throughput` | GFLOPS | Double-precision FP64 FMA throughput (declared grid: one block) |
 | `fp16_throughput` | GFLOPS | Half-precision FP16 FMA throughput (declared grid: one block) |
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
+| `tensor_throughput` | cycles/instruction | [Tensor-core `mma.sync` and `wgmma` throughput and latency](tier1/tensor_throughput/cuda/README.md), CUDA only |
 | `pointer_chasing_scalar` | ns | L1/L2/global cache latency via pointer-chasing |
 | `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md) |
 | `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |

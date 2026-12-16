@@ -13,6 +13,9 @@ BENCHMARKS += natural_workgroup_placement pointer_chasing_vector sequential_memo
 BENCHMARKS += instruction_pointer_chase instruction_cost loop_wait strided_read strided_write strided_store_arbitration global_memory_concurrency h2d_overwrite grouped_memory_access xcd_line_handoff memory_level_bandwidth
 BENCHMARKS += instruction_startup instruction_page_chase
 
+# CUDA-only benchmarks (no hip/ tree), built for PLATFORM=cuda only.
+CUDA_BENCHMARKS := tensor_throughput
+
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -26,6 +29,7 @@ ifeq ($(PLATFORM),rocm)
   SUBDIRS := $(foreach b,$(BENCHMARKS),$(b)/hip)
 else
   SUBDIRS := $(foreach b,$(BENCHMARKS),$(if $(wildcard $(b)/cuda/Makefile),$(b)/cuda,$(b)/hip))
+  SUBDIRS += $(foreach b,$(CUDA_BENCHMARKS),$(b)/cuda)
 endif
 
 .PHONY: all clean $(SUBDIRS)

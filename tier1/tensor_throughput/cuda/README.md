@@ -34,7 +34,7 @@ host checks the exact sum of every thread.
 
 ```sh
 make                      # -arch=native
-make CUDA_ARCH=sm_90      # H100
+make CUDA_ARCH=sm_90      # H100 (compiled as sm_90a, which wgmma needs)
 BENCH_PARAM_op=hgmma_bf16 BENCH_PARAM_mode=latency BENCH_PARAM_threads_per_block=128 ./tensor_throughput 4096
 ```
 

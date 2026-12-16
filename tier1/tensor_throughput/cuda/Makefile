@@ -13,7 +13,20 @@ TARGET    := tensor_throughput
 SRC       := tensor_throughput.cu
 NVCC      ?= nvcc
 CUDA_ARCH ?= native
-CFLAGS    := -O3 -std=c++14 -arch=$(CUDA_ARCH)
+
+# The wgmma instructions exist only for the architecture-specific target sm_90a,
+# so an H100 (compute capability 9.0) never builds for plain sm_90.
+ARCH := $(CUDA_ARCH)
+ifeq ($(CUDA_ARCH),native)
+  ifeq ($(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1),9.0)
+    ARCH := sm_90a
+  endif
+endif
+ifeq ($(CUDA_ARCH),sm_90)
+  ARCH := sm_90a
+endif
+
+CFLAGS    := -O3 -std=c++14 -arch=$(ARCH)
 
 # ---------------------------------------------------------------------------
 # Targets

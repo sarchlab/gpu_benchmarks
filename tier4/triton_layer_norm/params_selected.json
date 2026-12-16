@@ -9,11 +9,11 @@
         "description": "Feature dimension (number of columns per row to normalize over)",
         "type": "int",
         "values": [
+            32,
             64,
             128,
             256,
             512,
-            768,
             1024
         ]
     },
@@ -69,9 +69,9 @@
             2,
             3,
             4,
-            5
+            6
         ],
-        "declared_scaling_values": 23,
+        "declared_scaling_values": 24,
         "non_scaling_combination": {
             "m": 4096,
             "eps": 1e-05,

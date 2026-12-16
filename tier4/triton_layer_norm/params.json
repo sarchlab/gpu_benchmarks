@@ -9,6 +9,7 @@
         "description": "Feature dimension (number of columns per row to normalize over)",
         "type": "int",
         "values": [
+            32,
             64,
             128,
             256,

@@ -4,7 +4,7 @@
   "suite": "microbench",
   "selection": {
     "status": "excluded",
-    "reason": "tensor-core instructions are not modeled in the simulator; profiled separately over the full sweep by scripts/run_all.py"
+    "reason": "tensor-core instructions are not modeled in the simulator; profiled separately over the full sweep"
   },
   "scaling_param": {
     "name": "ops_per_thread",

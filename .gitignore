@@ -185,3 +185,5 @@ gpu_benchmarks_trace*
 
 /tier1/instruction_sequence/hip/instruction_sequence
 /tier1/instruction_sequence/hip/*.hsaco
+
+status-dashboard/

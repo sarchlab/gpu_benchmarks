@@ -1,7 +1,7 @@
 {
   "benchmark": "glm_inference",
   "tier": 5,
-  "suite": "llm",
+  "suite": "ml_inference",
   "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight GLM-5.3 built with the official transformers model code; MoE decoder: multi-head latent attention with DeepSeek sparse attention.",
   "language": "python",
   "scaling_param": {

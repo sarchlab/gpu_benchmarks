@@ -1,7 +1,7 @@
 {
   "benchmark": "gpt_oss_inference",
   "tier": 5,
-  "suite": "llm",
+  "suite": "ml_inference",
   "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight gpt-oss-20b built with the official transformers model code; MoE decoder: alternating sliding-window and full attention, every MLP a mixture of experts.",
   "language": "python",
   "scaling_param": {

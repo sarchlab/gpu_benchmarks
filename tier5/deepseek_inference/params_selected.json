@@ -1,7 +1,7 @@
 {
   "benchmark": "deepseek_inference",
   "tier": 5,
-  "suite": "llm",
+  "suite": "ml_inference",
   "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight DeepSeek-V4-Flash built with the official transformers model code; MoE decoder: compressed sparse attention and heavily compressed attention, manifold-constrained hyper-connections.",
   "language": "python",
   "scaling_param": {

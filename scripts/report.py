@@ -130,6 +130,10 @@ def load_gt(path, profiler=None):
             # tier3 is one suite (vendor_library) in params.json; group it by library
             # instead: cublas_sgemm -> suite cublas, benchmark shown as sgemm.
             r['suite'] = r['benchmark'].split('_', 1)[0]
+        elif r['tier'] == 5 and '_' in r['benchmark']:
+            # tier5: every model is its own suite, named as its directory is:
+            # gpt_oss_inference -> suite gpt_oss, benchmark shown with its full name.
+            r['suite'] = r['benchmark'].rsplit('_', 1)[0]
         c = tc.Config(r['tier'], r['benchmark'], r['scaling_param_name'], r['scaling_param_value'],
                       json.loads(r['non_scaling_params_json'] or '{}'))
         g = cfgs.setdefault(c.trace_id, {
@@ -451,7 +455,9 @@ def report_data(gt, sims, version, prof='event'):
             clist.append(c)
         clist.sort(key=lambda c: (-len(c['points']), c['label']))
         suite = b['suite']
-        if name.startswith(suite + '_'):
+        if b['tier'] == 5:                         # "inference" alone would not say which model
+            short = name
+        elif name.startswith(suite + '_'):
             short = name[len(suite) + 1:]
         elif b['tier'] >= 2 and '_' in name:      # e.g. cuda_sdk: cuda_nbody -> nbody
             short = name.split('_', 1)[1]
@@ -900,7 +906,8 @@ def report_tab(data, version, n_sim_ok, prof='event'):
                 '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" '
                 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
                 'stroke-linejoin="round"/></svg></button>' % (len(rows), SUITE_ROWS_SHOWN, len(rows)))
-    mhead = ''.join('<th class="r">%s</th>' % metric_head(sh, better) for _, sh, _, better in METRICS)
+    mhead = ''.join('<th class="r" data-col="%s" data-full="%s">%s</th>' % (e(sh), e(full), metric_head(sh, better))
+                    for _, sh, full, better in METRICS)
     stable = ('<section><h2>Suites and benchmarks</h2><div class="tablewrap mid"><table class="plain" '
               'id="suite-table"><thead><tr><th>Tier</th><th>Suite</th><th>Benchmarks</th>'
               '<th class="r">Configurations</th>%s</tr></thead><tbody>%s</tbody></table>%s</div></section>'
@@ -1396,6 +1403,37 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     if (top + h > vh - 8) top = y - h - 14;
     t.style.left = Math.max(8, left) + 'px'; t.style.top = Math.max(8, top) + 'px';
   }
+  // the suite table is long: a cell names its column and its row next to the pointer
+  (function () {
+    var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+    var cellOf = function (ev) {
+      return ev.target.closest ? ev.target.closest('table[id$="suite-table"] tbody td') : null;
+    };
+    document.addEventListener('mouseover', function (ev) {
+      var td = cellOf(ev);
+      if (!td) return;
+      var th = td.closest('table').tHead.rows[0].cells[td.cellIndex], tr = td.parentNode;
+      if (!th || !td.textContent.trim()) { tipBox().hidden = true; return; }
+      var name = tr.querySelector('button.link'), full = th.getAttribute('data-full');
+      // the count behind a value is a native title: show it here instead of in a second bubble
+      Array.prototype.forEach.call(td.querySelectorAll('[title]'), function (x) {
+        x.setAttribute('data-note', x.title); x.removeAttribute('title');
+      });
+      var note = td.querySelector((MODE === 'anc' ? '.ma' : '.mr') + ' [data-note]');
+      tipBox().innerHTML = '<div class="ptip-h">' + esc(th.getAttribute('data-col') || th.textContent.trim()) + '</div>' +
+        (full ? '<div class="ptip-f">' + esc(full) + '</div>' : '') +
+        (full && name ? '<div class="ptip-f">' + esc(name.textContent) + '</div>' : '') +
+        (note ? '<div class="ptip-f">' + esc(note.getAttribute('data-note')) + '</div>' : '');
+      tipBox().hidden = false; placeTip(ev.clientX, ev.clientY);
+    });
+    document.addEventListener('mousemove', function (ev) {
+      if (cellOf(ev) && !tipBox().hidden) placeTip(ev.clientX, ev.clientY);
+    });
+    document.addEventListener('mouseout', function (ev) {
+      var td = cellOf(ev);
+      if (td && !td.contains(ev.relatedTarget)) tipBox().hidden = true;
+    });
+  })();
   function bindTip(svg, rowsOf) {
     var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
     var open = function (c, x, y) {

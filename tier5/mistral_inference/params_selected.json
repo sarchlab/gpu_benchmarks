@@ -1,7 +1,7 @@
 {
   "benchmark": "mistral_inference",
   "tier": 5,
-  "suite": "llm",
+  "suite": "ml_inference",
   "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight Ministral 3 built with the official transformers model code; dense decoder: grouped-query attention, SwiGLU MLP, yarn rope, tied embeddings.",
   "language": "python",
   "scaling_param": {

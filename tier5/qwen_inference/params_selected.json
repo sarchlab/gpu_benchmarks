@@ -1,7 +1,7 @@
 {
   "benchmark": "qwen_inference",
   "tier": 5,
-  "suite": "llm",
+  "suite": "ml_inference",
   "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight Qwen4-35B-A3B built with the official transformers model code; hybrid MoE decoder: gated linear attention layers plus sparse full-attention layers, hyper-connections, per-layer n-gram embedding.",
   "language": "python",
   "scaling_param": {

@@ -101,7 +101,7 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 | **Tier 2** | Application Benchmarks | Classic GPU benchmark suites: SHOC, PolyBench-GPU, Rodinia, Parboil, HeteroMark, CUDA SDK Extended, NPB-GPU, Altis, Lonestar GPU, Graph Analytics, Chai; financial workloads with unresolved upstream attribution |
 | **Tier 3** | Library Benchmarks | Vendor and third-party library kernels: cuBLAS, CUTLASS, cuFFT, cuSPARSE, cuDNN |
 | **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, BabelStream |
-| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, DeepSeek, Qwen, GLM, Phi, Mistral, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
+| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, DeepSeek, Qwen, GLM, Phi, Mistral, gpt-oss, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
 
 ---
 
@@ -212,7 +212,7 @@ gpu_benchmarks/
 │   ├── triton_layer_norm/
 │   ├── triton_dropout/
 │   └── triton_flash_attention/
-├── tier5/                          # ML workloads (31)
+├── tier5/                          # ML workloads (32)
 │   ├── Makefile
 │   ├── resnet50_train/
 │   ├── resnet50_infer/
@@ -393,12 +393,13 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `vllm_offline` | vLLM | Offline batch inference with PagedAttention |
 | `llamacpp_bench` | llama.cpp | llama.cpp subprocess inference throughput |
 | `ollama_bench` | Ollama | Ollama HTTP API inference throughput |
-| `llama_inference` | PyTorch | LLaMA architecture autoregressive generation |
-| `deepseek_inference` | PyTorch | DeepSeek-style model inference (GQA) |
-| `qwen_inference` | PyTorch | Qwen2 model autoregressive generation |
-| `glm_inference` | PyTorch | ChatGLM-style model autoregressive generation |
+| `llama_inference` | PyTorch/Transformers | Llama 3.1 prefill, miniature (dense decoder) |
+| `deepseek_inference` | PyTorch/Transformers | DeepSeek-V4-Flash prefill, miniature (MoE, compressed sparse attention) |
+| `qwen_inference` | PyTorch/Transformers | Qwen4-35B-A3B prefill, miniature (MoE, linear + full attention) |
+| `glm_inference` | PyTorch/Transformers | GLM-5.3 prefill, miniature (MoE, latent sparse attention) |
 | `phi_inference` | PyTorch | Microsoft Phi model inference (GQA) |
-| `mistral_inference` | PyTorch | Mistral model inference (Grouped Query Attention) |
+| `mistral_inference` | PyTorch/Transformers | Ministral 3 prefill, miniature (dense decoder) |
+| `gpt_oss_inference` | PyTorch/Transformers | gpt-oss-20b prefill, miniature (MoE, sliding-window + full attention) |
 | `bert_finetune` | PyTorch | BERT fine-tuning (forward + backward + optimizer) |
 | `whisper_inference` | PyTorch | OpenAI Whisper audio model inference |
 | `stable_diffusion_bench` | PyTorch/Diffusers | Stable Diffusion UNet denoising loop |

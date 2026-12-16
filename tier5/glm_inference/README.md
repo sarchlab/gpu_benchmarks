@@ -1,41 +1,29 @@
-# GLM Inference Benchmark
+# glm_inference
 
-PyTorch benchmark: ChatGLM-style model autoregressive text generation (inference),
-using GPT2Config as the base architecture with GLM-like parameters:
-n_layer=6, n_embd=512, n_head=8, n_inner=2048, vocab_size=32000.
-Generates 128 new tokens from a 32-token random prompt.
-Reports tokens/sec.
+Prefill of a miniature **GLM-5.3**: one forward pass over the prompt (batch 1) that fills the KV cache and
+returns the logits of the last position.
 
-Model instantiated from GPT2Config with random weights — no external model downloads required.
+- Architecture: MoE decoder: multi-head latent attention with DeepSeek sparse attention.
+- Source: `zai-org/GLM-5.3`. The model code is the official transformers class `GlmMoeDsaForCausalLM`; the released config is
+  shrunk and the weights are random, so nothing is downloaded.
 
-## Requirements
+Official: 78 layers (3 dense, then MoE), hidden 6144, 64 heads, 256 experts (8 per token) + 1 shared,
+expert MLP 2048, index top-k 2048, vocab 154880.
+Kept: latent attention, one dense layer followed by MoE layers, shared expert, an indexer on every
+layer. Shrunk: 2 experts per token, latent ranks, index top-k 16. The MTP layer is left out.
 
-- Python 3.8+
-- PyTorch 2.x
-- HuggingFace Transformers
-- CUDA GPU (NVIDIA) or ROCm GPU (AMD)
+## Parameters
 
-## Build & Run
+Scaling: `seq_len` (8 to 128). Others: `num_hidden_layers`, `hidden_size`, `vocab_size`, `num_experts`, `dtype`,
+`vector_add_warmup`. See `params.json`.
 
-### CUDA (NVIDIA)
+## Run
+
+Needs PyTorch >= 2.6 and transformers >= 5.27.
+
 ```
-make run PLATFORM=cuda
-```
-
-### ROCm (AMD)
-```
-make run PLATFORM=rocm
+BENCH_PARAM_seq_len=32 python3 bench.py
 ```
 
-## Output Format
-
-CSV: `benchmark_name,num_tokens,time_ms,tokens_per_sec`
-
-Example:
-```
-glm_inference,128,456.789,280.11
-```
-
-## Metric Formula
-
-tokens/sec = 128 / (avg_time_ms / 1000)
+The forward runs exactly once per process and is reported as one record named `forward` that covers
+all its kernels. Output: JSON lines, see `docs/output_protocol.md`.

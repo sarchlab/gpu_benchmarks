@@ -1,8 +1,8 @@
 """
 bench_timing.py  (Python / Triton)
 
-Python counterpart of common_cuda/bench_timing.h for the tier4 Triton
-benchmarks: same contract, output protocol and timing bracket.
+Python counterpart of common_cuda/bench_timing.h for the tier4 Triton and
+tier5 LLM benchmarks (llm_prefill.py): same contract, output protocol and timing bracket.
 
 Contract:
   - Each process runs the operation under test EXACTLY ONCE and times it.

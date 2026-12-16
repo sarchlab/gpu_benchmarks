@@ -1,42 +1,27 @@
-# Mistral Inference Benchmark
+# mistral_inference
 
-PyTorch benchmark: Mistral model autoregressive text generation (inference),
-num_hidden_layers=6, hidden_size=512, num_attention_heads=8, num_key_value_heads=4,
-intermediate_size=2048, vocab_size=32000.
-Uses Grouped Query Attention (GQA) with 8 query heads and 4 KV heads.
-Generates 128 new tokens from a 32-token random prompt.
-Reports tokens/sec.
+Prefill of a miniature **Ministral 3**: one forward pass over the prompt (batch 1) that fills the KV cache and
+returns the logits of the last position.
 
-Model instantiated from MistralConfig with random weights — no external model downloads required.
+- Architecture: dense decoder: grouped-query attention, SwiGLU MLP, yarn rope, tied embeddings.
+- Source: `mistralai/Ministral-3-3B-Instruct-2512 (text model)`. The model code is the official transformers class `Ministral3ForCausalLM`; the released config is
+  shrunk and the weights are random, so nothing is downloaded.
 
-## Requirements
+Official: 26 layers, hidden 3072, 32 heads, 8 KV heads, MLP 9216 (3x), vocab 131072.
+Kept: 4 heads per KV head, MLP ratio 3, yarn rope scaling, tied embeddings.
 
-- Python 3.8+
-- PyTorch 2.x
-- HuggingFace Transformers
-- CUDA GPU (NVIDIA) or ROCm GPU (AMD)
+## Parameters
 
-## Build & Run
+Scaling: `seq_len` (8 to 128). Others: `num_hidden_layers`, `hidden_size`, `vocab_size`, `dtype`,
+`vector_add_warmup`. See `params.json`.
 
-### CUDA (NVIDIA)
+## Run
+
+Needs PyTorch >= 2.6 and transformers >= 5.27.
+
 ```
-make run PLATFORM=cuda
-```
-
-### ROCm (AMD)
-```
-make run PLATFORM=rocm
+BENCH_PARAM_seq_len=32 python3 bench.py
 ```
 
-## Output Format
-
-CSV: `benchmark_name,num_tokens,time_ms,tokens_per_sec`
-
-Example:
-```
-mistral_inference,128,456.789,280.11
-```
-
-## Metric Formula
-
-tokens/sec = 128 / (avg_time_ms / 1000)
+The forward runs exactly once per process and is reported as one record named `forward` that covers
+all its kernels. Output: JSON lines, see `docs/output_protocol.md`.

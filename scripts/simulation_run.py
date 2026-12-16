@@ -653,7 +653,10 @@ class Simulator:
                 return st, fields, ('timeout after %ds' % self.a.timeout if st == 'timeout'
                                     else st), '\n'.join(raw)
             if rc != 0:
-                return 'error', fields, 'simulator exit %d: %s' % (rc, one_line(out[-400:])), \
+                # a Go panic says what went wrong first, then prints a long stack
+                at = re.search(r'^panic: ', out, re.M)
+                why = out[at.start():at.start() + 1500] if at else out[-400:]
+                return 'error', fields, 'simulator exit %d: %s' % (rc, one_line(why, 1500)), \
                     '\n'.join(raw)
 
             def grab(pat, cast):

@@ -1,0 +1,101 @@
+{
+  "benchmark": "gpt_oss_inference",
+  "tier": 5,
+  "suite": "llm",
+  "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight gpt-oss-20b built with the official transformers model code; MoE decoder: alternating sliding-window and full attention, every MLP a mixture of experts.",
+  "language": "python",
+  "scaling_param": {
+    "name": "seq_len",
+    "description": "Prompt length in tokens",
+    "type": "int",
+    "values": [
+      8,
+      16,
+      32,
+      64,
+      128
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "num_hidden_layers",
+      "description": "Number of decoder layers",
+      "type": "int",
+      "default": 2,
+      "values": [
+        2
+      ]
+    },
+    {
+      "name": "hidden_size",
+      "description": "Hidden size; one attention head per 64",
+      "type": "int",
+      "default": 256,
+      "values": [
+        256
+      ]
+    },
+    {
+      "name": "vocab_size",
+      "description": "Vocabulary size",
+      "type": "int",
+      "default": 1024,
+      "values": [
+        1024
+      ]
+    },
+    {
+      "name": "num_experts",
+      "description": "Number of routed experts per MoE layer (2 used per token)",
+      "type": "int",
+      "default": 8,
+      "values": [
+        8
+      ]
+    },
+    {
+      "name": "dtype",
+      "description": "Data type of weights and activations",
+      "type": "enum",
+      "default": "bfloat16",
+      "values": [
+        "bfloat16"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "forward"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 5,
+    "max_points": 5,
+    "min_points": 5,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "declared_scaling_values": 5,
+    "non_scaling_combination": {
+      "num_hidden_layers": 2,
+      "hidden_size": 256,
+      "vocab_size": 1024,
+      "num_experts": 8,
+      "dtype": "bfloat16"
+    },
+    "combination_rule": "defaults (tier5: a miniature small enough to trace and simulate)",
+    "combinations_considered": 1
+  }
+}

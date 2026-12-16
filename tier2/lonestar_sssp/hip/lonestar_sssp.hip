@@ -270,7 +270,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification (compare GPU result with CPU reference)
     // -------------------------------------------------------------------
-    {
+    if (bench_cpu_verify()) {
         std::vector<int> h_gpu_dist(N);
         HIP_CHECK(hipMemcpy(h_gpu_dist.data(), d_dist, N * sizeof(int), hipMemcpyDeviceToHost));
 
@@ -300,16 +300,24 @@ int main(int argc, char** argv) {
     }
 
     char params[512];
-    snprintf(params, sizeof(params),
-             "\"vertices\":%d,\"degree\":%d,\"block_size\":%d,"
-             "\"input\":\"xorshift32_seed42_v1\",\"algorithm\":\"topology_snapshot_v1\","
-             "\"verification\":\"full_cpu_distances_rounds_v2\","
-             "\"graph_edges\":%d,\"iterations\":%d,\"edge_relaxations\":%llu",
-             vertices, degree, block_size, num_edges, pass_iters, work.edge_relaxations);
+    if (bench_cpu_verify()) {
+        snprintf(params, sizeof(params),
+                 "\"vertices\":%d,\"degree\":%d,\"block_size\":%d,"
+                 "\"input\":\"xorshift32_seed42_v1\",\"algorithm\":\"topology_snapshot_v1\","
+                 "\"verification\":\"full_cpu_distances_rounds_v2\","
+                 "\"graph_edges\":%d,\"iterations\":%d,\"edge_relaxations\":%llu",
+                 vertices, degree, block_size, num_edges, pass_iters, work.edge_relaxations);
+    } else {
+        snprintf(params, sizeof(params),
+                 "\"vertices\":%d,\"degree\":%d,\"block_size\":%d,"
+                 "\"input\":\"xorshift32_seed42_v1\",\"algorithm\":\"topology_snapshot_v1\","
+                 "\"verification\":\"skipped\",\"graph_edges\":%d,\"iterations\":%d",
+                 vertices, degree, block_size, num_edges, pass_iters);
+    }
     bench_emit_iter("sssp_snapshot_kernel", 0, &snapshot_acc, params);
     bench_emit_iter("bellman_ford_kernel", 0, &acc, params);
     bench_emit_summary(snapshot_acc.gpu_ms + acc.gpu_ms);
-    fprintf(stderr, "Total GPU time: %.3f ms (%d BF iterations, %llu edge attempts)\n",
+    if (bench_cpu_verify()) fprintf(stderr, "Total GPU time: %.3f ms (%d BF iterations, %llu edge attempts)\n",
             snapshot_acc.gpu_ms + acc.gpu_ms, pass_iters, work.edge_relaxations);
 
     HIP_CHECK(hipFree(d_row_offsets));

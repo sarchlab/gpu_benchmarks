@@ -63,10 +63,11 @@ int main(int argc,char** argv)try {
         "\"size\":%d,\"seed\":12345,\"width\":128,\"height\":128,\"frames\":11,\"timesteps\":10,\"neighbors\":69,"
         "\"block_size\":512,\"kernel_launches\":10,\"particle_updates\":%llu,\"device_buffer_bytes\":%zu,"
         "\"algorithm\":\"altis_particlefilter_float_library_v1\",\"input\":\"fixed_video_safe_lcg_v1\","
-        "\"precision\":\"fp64\",\"verification\":\"full_final_aux_cpu_fp64_v1\"",n,10ULL*n,bytes);
+        "\"precision\":\"fp64\",\"verification\":\"%s\"",n,10ULL*n,bytes, bench_verification_label("full_final_aux_cpu_fp64_v1"));
     if(written<0||size_t(written)>=sizeof(params))throw std::runtime_error("Particle Filter metadata overflow");
     double total=0;for(int k=0;k<6;++k) {bench_emit_iter(names[k],0,&times[k],params);total+=times[k].gpu_ms;}bench_emit_summary(total);
     // No GPU rerun, mid-trajectory readbacks, host scans or sampled validation.
+    if (!bench_cpu_verify()) return EXIT_SUCCESS;
     const pf::Reference expected=pf::reference(n,in);
     Verification result;
     result.buffer("x",x,[&](size_t i){return expected.x[i];});

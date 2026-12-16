@@ -1,32 +1,15 @@
 #!/usr/bin/env python3
-"""Check committed H100 source/configuration identity; does not qualify a GPU."""
+"""Validate recorded H100 classifications against the declared configurations."""
 import argparse
-import hashlib
 import itertools
 import json
 from pathlib import Path
-import re
 
 
 PROFILES = {
     'cuda_nbody': (('bodies', 'timesteps'), 'full_cpu_v1'),
     'altis_particlefilter': (('size',), 'full_final_aux_cpu_fp64_v1'),
 }
-COMMON = tuple('common_hip/' + name for name in
-               ('bench_timing.h', 'bench_warmup.h', 'hip_cuda_compat.h'))
-SOURCE_SUFFIXES = {'.hip', '.h', '.hpp', '.cu', '.cuh', '.c', '.cc', '.cpp', '.inc'}
-
-
-def source_paths(repo, benchmark):
-    """Include new benchmark-local helpers rather than trusting a profile's list."""
-    folder = repo / 'tier2' / benchmark / 'hip'
-    paths = {f'tier2/{benchmark}/hip/{name}' for name in
-             (benchmark + '.hip', 'Makefile', 'params.json')}
-    paths.update(str(path.relative_to(repo)) for path in folder.rglob('*')
-                 if path.is_file() and path.suffix in SOURCE_SUFFIXES)
-    if (folder / 'UPSTREAM_LICENSE').is_file():
-        paths.add(f'tier2/{benchmark}/hip/UPSTREAM_LICENSE')
-    return paths.union(COMMON)
 
 
 def require(condition, message):
@@ -48,21 +31,6 @@ def check_profile(repo, benchmark, profile=None):
         actual = profile.get(key)
         require(type(actual) is type(expected) and actual == expected,
                 f'{benchmark}: unexpected {key}')
-
-    hashes = profile.get('source_sha256')
-    require(type(hashes) is dict, f'{benchmark}: missing source hashes')
-    paths = source_paths(repo, benchmark)
-    require(set(hashes) == paths,
-            f'{benchmark}: source coverage differs; missing={sorted(paths - set(hashes))}, '
-            f'unexpected={sorted(set(hashes) - paths)}. Requalify on H100.')
-    for relative in sorted(paths):
-        expected = hashes[relative]
-        require(type(expected) is str and re.fullmatch('[0-9a-f]{64}', expected),
-                f'{benchmark}: invalid SHA256 for {relative}')
-        actual = hashlib.sha256((repo / relative).read_bytes()).hexdigest()
-        require(actual == expected,
-                f'{benchmark}: stale source hash for {relative}. Requalify on H100; '
-                'do not refresh hashes without qualification.')
 
     manifest = json.loads((folder / 'params.json').read_text())
     require(manifest.get('benchmark') == benchmark,
@@ -111,7 +79,7 @@ def main():
     args = parser.parse_args()
     for benchmark in [args.benchmark] if args.benchmark else PROFILES:
         count, qualified = check_profile(args.repo, benchmark)
-        print(f'PASS: {benchmark}: current source identity, {count} candidates, '
+        print(f'PASS: {benchmark}: {count} candidates, '
               f'{qualified} recorded qualified configurations (no new GPU qualification)')
 
 

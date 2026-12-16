@@ -200,8 +200,8 @@ int main(int argc, char** argv) {
     char params[128];
     snprintf(params, sizeof(params),
              "\"size\":%d,\"num_taps\":%d,\"block_size\":%d,"
-             "\"verification\":\"full_cpu_v1\"",
-             size, num_taps, block_size);
+             "\"verification\":\"%s\"",
+             size, num_taps, block_size, bench_verification_label("full_cpu_v1"));
 
     // Single timed launch (bench_run_once). The kernel reads immutable
     // input/coeff arrays and fully overwrites the output array, so no
@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
     // Verification of every actual output from the measured launch
     // -------------------------------------------------------------------
     bool verify_ok = true;
-    {
+    if (bench_cpu_verify()) {
         HIP_CHECK(hipMemcpy(h_output, d_output, output_bytes, hipMemcpyDeviceToHost));
 
         float* h_ref = (float*)malloc(output_bytes);

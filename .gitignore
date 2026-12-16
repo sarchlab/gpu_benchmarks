@@ -11,6 +11,11 @@ tier1/*/cuda/*
 !tier1/*/hip/README.md
 !tier1/*/hip/*.hip
 !tier1/*/hip/*.h
+!tier1/*/hip/*.S
+!tier1/instruction_page_chase/hip/generate_pages.py
+tier1/instruction_page_chase/hip/instruction_page_chase_generated.S
+tier1/instruction_page_chase/hip/case_parameters.h
+tier1/cu_*/hip/*_generated.s
 !tier1/*/hip/params.json
 !tier1/*/hip/params_selected.json
 !tier1/*/hip/.gitkeep
@@ -55,6 +60,34 @@ tier3/*/*
 !tier3/*/*.mm
 !tier3/*/params.json
 !tier3/*/params_selected.json
+!tier3/aiter_common/*.py
+!tier3/aiter_common/sources.json
+!tier3/aiter_common/build.mk
+!tier3/aiter_common/attention.mk
+!tier3/aiter_flash_attention/params.json
+!tier3/aiter_paged_attention/params.json
+!tier3/aiter_moe_topk/params.json
+!tier3/aiter_per_token_quant/params.json
+!tier3/aiter_rope/params.json
+!tier3/aiter_silu_and_mul/params.json
+!tier3/aiter_rmsnorm/params.json
+!tier3/aiter_rmsnorm/cases.py
+!tier3/aiter_rmsnorm/collect.py
+!tier3/aiter_rmsnorm/fetch.py
+!tier3/blas_common/*.py
+!tier3/miopen/params.json
+!tier3/miopen/*.py
+!tier3/rocprim/params.json
+!tier3/rocprim/*.py
+!tier3/rocsparse/params.json
+!tier3/rocsparse/*.py
+!tier3/rocfft/params.json
+!tier3/rocfft/*.py
+!tier3/rocblas/params.json
+!tier3/rocblas/*.py
+!tier3/hipblaslt_gemm/params.json
+!tier3/hipblaslt_gemm/cases.py
+!tier3/hipblaslt_gemm/collect.py
 tier4/babelstream/babelstream
 
 # Python cache
@@ -112,10 +145,6 @@ compile_errors.log
 # Local agent state
 /.codex
 
-# Status dashboard dependencies/build output
-/status-dashboard/node_modules/
-/status-dashboard/dist/
-
 # scripts/trace_collect.py working files: only the scripts themselves are tracked
 scripts/logs/
 scripts/tmp/
@@ -133,3 +162,26 @@ scripts/logs_report/
 
 # local copies of server traces
 gpu_benchmarks_trace*
+
+# gfx942 bandwidth benchmark build products
+/tier1/wide_memory/hip/wide_memory
+/tier1/sustained_memory/hip/sustained_memory
+/tier1/memory_level_bandwidth/hip/memory_level_bandwidth
+/tier1/memory_level_bandwidth/hip/*.hsaco
+/tier1/*_memory/hip/*.bin
+/tier1/*_memory/hip/*.hsaco
+
+# H2D overwrite benchmark build products
+/tier1/h2d_overwrite/hip/h2d_overwrite
+/tier1/h2d_overwrite/hip/*.hsaco
+
+/tier1/sequential_memory_scan/hip/sequential_memory_scan
+/tier1/sequential_memory_scan/hip/*.hsaco
+
+/tier1/l2_index_probe/hip/l2_index_probe
+/tier1/l2_index_probe/hip/*.hsaco
+/tier1/l2_index_placement/hip/l2_index_placement
+/tier1/l2_index_placement/hip/*.hsaco
+
+/tier1/instruction_sequence/hip/instruction_sequence
+/tier1/instruction_sequence/hip/*.hsaco

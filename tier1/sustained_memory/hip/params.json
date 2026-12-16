@@ -1,0 +1,92 @@
+{
+  "benchmark": "sustained_memory",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure sustained single-workgroup dwordx4 read/write bandwidth as the number of outstanding operations and working set vary.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "instructions_per_lane",
+    "description": "Total vector memory instructions per lane across all 32-instruction tiles.",
+    "type": "int",
+    "values": [
+      64,
+      128,
+      256,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Temporal global dword-vector loads or stores.",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read",
+        "write"
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Number of wave64 waves in the single workgroup.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ]
+    },
+    {
+      "name": "burst",
+      "description": "Number of dwordx4 instructions between vmcnt(0) waits. Zero drains only after the final tile.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        4,
+        8,
+        16,
+        32,
+        0
+      ]
+    },
+    {
+      "name": "footprint",
+      "description": "Disjoint wave rings dividing 32 KiB per workgroup, or 32 KiB for each wave.",
+      "type": "enum",
+      "default": "per_group",
+      "values": [
+        "per_group",
+        "per_wave"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Use the suite vector-add clock warmer before each target dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "sustained_read_k1",
+    "sustained_read_k4",
+    "sustained_read_k8",
+    "sustained_read_k16",
+    "sustained_read_k32",
+    "sustained_read_k0",
+    "sustained_write_k1",
+    "sustained_write_k4",
+    "sustained_write_k8",
+    "sustained_write_k16",
+    "sustained_write_k32",
+    "sustained_write_k0"
+  ]
+}

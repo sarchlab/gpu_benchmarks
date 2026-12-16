@@ -34,7 +34,17 @@ ifeq ($(PLATFORM),cuda)
   CFLAGS := -O3 -std=c++14 -arch=$(CUDA_ARCH) -x cu
 
 else ifeq ($(PLATFORM),rocm)
-  CC     := hipcc
+  ROCM_PATH ?= /opt/rocm
+  ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
+  CC     := $(ROCM_PATH)/bin/hipcc
+  OFFLOAD_ARCH ?= gfx942
+  ifeq ($(OFFLOAD_ARCH),gfx942)
+    HSACOS := $(TARGET).hsaco
+    BLOBS := $(TARGET)_blob.o
+    ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=gfx942 -Wl,$(TARGET)_blob.o
+  else
+    ROCM_FLAGS := --offload-arch=$(OFFLOAD_ARCH)
+  endif
   SRC    := atomic_operations.hip
   CFLAGS := -O3 -std=c++14
 
@@ -49,8 +59,21 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): $(SRC) atomic_reference.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
-	$(CC) $(CFLAGS) $< -o $@
+$(TARGET): $(SRC) $(HSACOS) $(BLOBS) atomic_sweep.h atomic_reference.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
+	$(CC) $(CFLAGS) $< $(ROCM_FLAGS) -o $@
+
+ifneq ($(HSACOS),)
+$(TARGET).hsaco: $(TARGET).S
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
+	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
+
+$(TARGET)_blob.o: $(TARGET).hsaco
+	ld -r -b binary -z noexecstack $< -o $@
+
+.PHONY: check-isa
+check-isa: $(TARGET)
+	python3 ../../../tests/atomic_isa.py $(ROCM_LLVM) $(TARGET).hsaco $(TARGET)
+endif
 
 clean:
-	rm -f $(TARGET)
+	$(RM) $(TARGET) $(TARGET).o $(TARGET).hsaco $(TARGET)_blob.o

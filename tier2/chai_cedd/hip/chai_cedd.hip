@@ -431,15 +431,15 @@ int main(int argc,char** argv) {
     HIP_CHECK(hipMemset(d_theta,0,pixels));
     CeddLaps laps=run_cedd_pass(d_a,d_b,d_theta,width,height);
     char params[320];
-    snprintf(params,sizeof(params),"\"width\":%d,\"height\":%d,\"operator\":\"chai_61db988\",\"boundary\":\"input_a_zero_scratch_v1\",\"input_generator\":\"libc_rand42_mod256\",\"verification\":\"full_cpu_byte_v1\"",width,height);
+    snprintf(params,sizeof(params),"\"width\":%d,\"height\":%d,\"operator\":\"chai_61db988\",\"boundary\":\"input_a_zero_scratch_v1\",\"input_generator\":\"libc_rand42_mod256\",\"verification\":\"%s\"",width,height, bench_verification_label("full_cpu_byte_v1"));
     bench_emit_iter("gaussian_kernel",0,&laps.gaussian,params);
     bench_emit_iter("sobel_kernel",0,&laps.sobel,params);
     bench_emit_iter("non_max_supp_kernel",0,&laps.nms,params);
     bench_emit_iter("hyst_kernel",0,&laps.hysteresis,params);
     bench_emit_summary(laps.gaussian.gpu_ms+laps.sobel.gpu_ms+laps.nms.gpu_ms+laps.hysteresis.gpu_ms);
-    HIP_CHECK(hipMemcpy(output.data(),d_a,pixels,hipMemcpyDeviceToHost));
+    if (bench_cpu_verify()) HIP_CHECK(hipMemcpy(output.data(),d_a,pixels,hipMemcpyDeviceToHost));
     HIP_CHECK(hipFree(d_a));
     HIP_CHECK(hipFree(d_b));
     HIP_CHECK(hipFree(d_theta));
-    return verify_cedd(input,output,width,height)?EXIT_SUCCESS:EXIT_FAILURE;
+    return !bench_cpu_verify() || verify_cedd(input,output,width,height) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

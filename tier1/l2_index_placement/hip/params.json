@@ -1,0 +1,44 @@
+{
+  "benchmark": "l2_index_placement",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Compare two preselected backing windows with the same dependent XOR ring and virtual address.",
+  "scaling_param": {
+    "name": "base_count",
+    "description": "Number of sparse 4 KiB tiles in the ring.",
+    "type": "int",
+    "values": [56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 96, 112, 128]
+  },
+  "non_scaling_params": [
+    {
+      "name": "pattern",
+      "type": "enum",
+      "description": "Use the XOR tile pattern of l2_index_probe.",
+      "default": "xor",
+      "values": ["xor"]
+    },
+    {
+      "name": "layout",
+      "type": "enum",
+      "description": "Ring starting at zero or shifted by 128 KiB.",
+      "default": "tile",
+      "values": ["tile", "tile_shifted"]
+    },
+    {
+      "name": "placement",
+      "type": "enum",
+      "description": "Window with the lowest or highest median time in an independent 128-base scout.",
+      "default": "fast",
+      "values": ["fast", "slow"]
+    },
+    {
+      "name": "vector_add_warmup",
+      "type": "enum",
+      "description": "Warm the GPU before uploading each target ring.",
+      "default": "true",
+      "values": ["true"]
+    }
+  ],
+  "kernels": ["l2_index_probe"],
+  "platforms": ["rocm"]
+}

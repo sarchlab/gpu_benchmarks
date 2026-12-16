@@ -248,8 +248,8 @@ int main(int argc, char** argv) {
     char params[128];
     snprintf(params, sizeof(params),
              "\"array_size\":%d,\"block_size\":%d,"
-             "\"verification\":\"full_cpu_fp64accum_v1\"",
-             array_size, block_size);
+             "\"verification\":\"%s\"",
+             array_size, block_size, bench_verification_label("full_cpu_fp64accum_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -293,27 +293,31 @@ int main(int argc, char** argv) {
     // warmer). Repetition across processes is the harness's job.
     bench_timer_destroy(&timer);
     HIP_CHECK(hipDeviceSynchronize());
-    HIP_CHECK(hipMemcpy(h_output, d_output, bytes_orig, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_output, d_output, bytes_orig, hipMemcpyDeviceToHost));
 
-    scan_cpu(h_ref, h_input, N);
+        scan_cpu(h_ref, h_input, N);
 
-    int errors = 0;
-    for (int i = 0; i < N; ++i) {
-        float diff = fabsf(h_output[i] - h_ref[i]);
-        float tol  = 1e-3f * fabsf(h_ref[i]) + 1e-5f;
-        if (!std::isfinite(h_output[i]) || !std::isfinite(h_ref[i]) ||
-            diff > tol) {
-            if (errors < 10) {
-                fprintf(stderr, "Mismatch at %d: got %.6f, expected %.6f\n",
-                        i, h_output[i], h_ref[i]);
+        int errors = 0;
+        for (int i = 0; i < N; ++i) {
+            float diff = fabsf(h_output[i] - h_ref[i]);
+            float tol  = 1e-3f * fabsf(h_ref[i]) + 1e-5f;
+            if (!std::isfinite(h_output[i]) || !std::isfinite(h_ref[i]) ||
+                diff > tol) {
+                if (errors < 10) {
+                    fprintf(stderr, "Mismatch at %d: got %.6f, expected %.6f\n",
+                            i, h_output[i], h_ref[i]);
+                }
+                errors++;
             }
-            errors++;
         }
-    }
-    if (errors > 0) {
-        fprintf(stderr, "FAIL: %d errors out of %d\n", errors, N);
-    } else {
-        fprintf(stderr, "PASS\n");
+        if (errors > 0) {
+            fprintf(stderr, "FAIL: %d errors out of %d\n", errors, N);
+        } else {
+            fprintf(stderr, "PASS\n");
+        }
+        passed = errors == 0;
     }
 
     // Cleanup
@@ -327,5 +331,5 @@ int main(int argc, char** argv) {
     // so the harness keeps the timing data even when verification fails; the
     // non-zero exit code marks the run as failed. Matches shoc_reduction's
     // behavior.
-    return (errors > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

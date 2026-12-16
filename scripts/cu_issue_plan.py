@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Emit the three CU issue sweeps as JSON lines, one timed dispatch per row."""
+import itertools
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def cases():
+    for family in ("cu_loop", "cu_grid", "cu_vmem"):
+        directory = Path("tier1", family, "hip")
+        manifest = json.loads((ROOT / directory / "params.json").read_text())
+        axes = [*manifest["non_scaling_params"], manifest["scaling_param"]]
+        dims = [a["values"] if a["name"] != "vector_add_warmup" else ["false"] for a in axes]
+        for values in itertools.product(*dims):
+            params = dict(zip([a["name"] for a in axes], values))
+            if family == "cu_vmem":
+                k = params["shape"].split("_")[0]
+                symbol = f"{family}_{params['operation']}_{k}"
+            else:
+                symbol = f"{family}_{params['program']}"
+            yield {"benchmark": family, "executable": str(directory / family), "symbol": symbol,
+                   "params": params, "env": {"BENCH_PARAM_" + k: str(v) for k, v in params.items()}}
+
+
+if __name__ == "__main__":
+    for row in cases():
+        print(json.dumps(row, separators=(",", ":")))

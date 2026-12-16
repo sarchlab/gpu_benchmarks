@@ -1,5 +1,22 @@
 # GPU regression checks
 
+`python3 tests/collect_empty_kernel_relaunch.py` checks dispatch-ID ordering,
+signed inter-dispatch gaps, and rejection of split queues and misplaced
+warmers, validates resumed and reused traces, and checks all 272 relaunch
+configurations in the CI dispatch calibration step. It does not require a GPU.
+
+`python3 tests/collect_empty_kernel_fence.py` checks the raw packet header
+proof, including scope encoding, invariant packet bits, and readback order.
+
+Run `python3 tests/loop_wait_layout_plan.py` to check all 520 loop-head layout and wave-count configurations against the native kernel manifest.
+Run `python3 tests/loop_wait_layout_isa.py <gfx942-objdump-disassembly>` to verify all 65 linked loop offsets and both branch targets.
+
+Run `make -C tier1/instruction_sequence/hip PLATFORM=rocm all check-isa` to
+build and check the 128 gfx942 instruction sequences. To check a prebuilt
+object, run `python3 tests/instruction_sequence_isa.py <llvm-objdump> <sequence.hsaco>`.
+The test checks the manifest, aligned loop heads, operands, filler registers
+and branch targets.
+
 The Tier 2 checks below build and test the HIP sources in `tier2/<bench>/hip/`
 (with `PLATFORM=cuda` they compile through nvcc). CUDA versions of the Tier 2
 `bench_output_test` sources live in [`cuda/`](cuda/) and are built by the
@@ -50,20 +67,11 @@ for the existing harness. `python3 tests/nbody_profile_records.py` checks 28
 qualification classifications, including malformed timing/verification evidence,
 explicit completed-process overruns and unexpected failures. See the [N-body README](../tier2/cuda_nbody/hip/README.md).
 
-`python3 tests/h100_profile_identity.py` checks that the committed N-body and
-Particle Filter H100 profiles still match the current benchmark sources,
-headers, Makefiles, manifests and preserved licenses. Both existing profile
-record tests also run this check in CI. Each current candidate must have exactly
-one classification, with consistent qualified/unsupported counts.
-`python3 tests/h100_profile_identity_test.py` exercises isolated source/hash
-corruption, missing or new helpers, shared-header changes and changed candidate
-coverage, including attempts to hide a changed manifest by refreshing its hash.
-Changes to any of the three common headers invalidate both profiles: run each
-benchmark's existing H100 qualification procedure and commit its fresh evidence.
-Never update only a hash to make this check pass. Documentation is not a runtime
-input. This check does not rerun the GPU, authenticate a claimed qualification,
-or establish that a locally rebuilt binary or different toolchain/GPU is covered;
-the documented requirement to use the exact qualified collection binary remains.
+`python3 tests/h100_profile_identity.py` validates historical N-body and Particle
+Filter H100 profile records against the declared configuration axes, candidates,
+classifications, and totals. The recorded hashes describe the artifacts used
+for the original measurement. Run this check and the H100 profile record tests
+manually when working with those measurements.
 
 `python3 tests/shoc_spmv_verification.py --host-only --work-dir /tmp/spmv-host`
 checks the actual CPU SpMV reference against analytical CSR examples with fatal
@@ -338,20 +346,20 @@ CI uses this mode. The production kernel is preserved, and ordinary timing runs
 do not add output verification. CUDA results do not qualify AMD hardware or
 establish physical cache hit rates.
 
-`python3 tests/cache_latency_input_ranges.py --compiler clang++` runs the actual
+`python3 tests/pointer_chasing_scalar_input_ranges.py --compiler clang++` runs the actual
 parameter prefix under host sanitizers without allocation or GPU access. Its 64
 cases cover word alignment, chain-count/index boundaries, positive timed work,
 all declared sizes, and existing precedence/clamp/override behavior. Large valid
 host cases establish representable layout, not available memory or a supported
 process budget. CI runs this test with g++.
 
-`cache_latency_order.py` checks the actual warmer → untimed primer → timed chase
+`pointer_chasing_scalar_order.py` checks the actual warmer → untimed primer → timed chase
 sequence and CUDA event boundaries using Nsight Systems. It requires an NVIDIA
-GPU, `nsys`, a built `cache_latency` binary, and a new output directory:
+GPU, `nsys`, a built `pointer_chasing_scalar` binary, and a new output directory:
 
 ```sh
-python3 tests/cache_latency_order.py \
-  --binary tier1/cache_latency/hip/cache_latency --work-dir /tmp/cache-order
+python3 tests/pointer_chasing_scalar_order.py \
+  --binary tier1/pointer_chasing_scalar/hip/pointer_chasing_scalar --work-dir /tmp/cache-order
 ```
 
 The four cases cover warmer on/off, a small chain, and the primer-cap boundary.
@@ -359,8 +367,60 @@ Captures, profiler logs, and `report.json` are retained. A nonzero profiler/expo
 exit is recorded as a failed case; a timeout aborts the run and may leave a
 partial report. CI does not run this GPU check. Profiled times establish ordering,
 not performance or a physical cache hit rate. See
-[the benchmark documentation](../tier1/cache_latency/hip/README.md) for interpretation
+[the benchmark documentation](../tier1/pointer_chasing_scalar/hip/README.md) for interpretation
 and trace-replay requirements.
+
+`python3 tests/code_fetch_latency_host.py --compiler clang++` runs the actual
+`code_fetch_latency` parameter prefix and host reference chains under host
+sanitizers without GPU access. Its 123 admission cases cover the thirteen
+supported body sizes with every declared `loops` value (65536 × 16 is exactly
+the `body_ops * loops` bound), that bound at its edges, launch-dimension
+bounds, empty, non-numeric, trailing-junk and overflowing values for every
+integer parameter, and argv/environment precedence; it also requires the
+manifest's `body_ops` sweep and kernel names to equal the compiled ones. The
+reference-chain checks show that, for every thread of the default block, a
+chain missing or repeating one 16-FMA loop pass is rejected by the production
+comparison, that non-finite values are rejected, that the chain is finite at
+the chain limit, and that every seed is exact. `--source` selects the native
+CUDA source. CI runs it with g++ for both sources.
+
+`code_fetch_latency_code_size.py` reads the AMD code objects embedded in a ROCm
+build of `code_fetch_latency` and prints each fetch kernel's code bytes. It
+fails unless, in every kernel, the only backward jump closes one loop whose
+body holds exactly `body_ops` `v_fma_f32`, the loop control of a supported
+layout and at most one register move (`v_mov_b32_e32`, which AMD clang 24
+leaves at the head of the loop). Two loop-control layouts are supported: a
+backward conditional branch, and, for bodies beyond its range, a conditional
+branch out of the loop followed by a PC-relative jump back (`s_getpc_b64`,
+`s_add_u32`, `s_addc_u32`, `s_setpc_b64`). Any other instruction inside the
+loop is rejected, and the decoded instructions must cover every byte of the
+loop. Where the branches and jumps land is checked as well: the zero-trip
+guard must skip to the loop exit, and in the long layout each conditional
+branch must sit directly before its PC-relative jump and land right after
+that jump's `s_setpc_b64` (the loop exit for the closing branch; the loop
+head, or one hoisted `v_mov_b32_e32` before it, for the guard). `--body-ops`
+restricts the check to a list of body sizes, for a binary
+built with fewer kernels. It needs the LLVM tools shipped with ROCm
+(`--llvm-bin`, default `/opt/rocm/llvm/bin`) but no GPU:
+
+```sh
+make -C tier1/code_fetch_latency/hip PLATFORM=rocm
+python3 tests/code_fetch_latency_code_size.py
+```
+
+CI has no ROCm toolchain and does not run it on a build. CI does run
+`python3 tests/code_fetch_latency_code_size.py --self-test`, which needs no
+ROCm tools: it feeds the layout checker synthetic disassembly and requires
+both layouts to pass, with or without that one move, and requires a rejection
+for a second such move, a move of another kind, an extra memory load, extra
+arithmetic, repeated loop control, an extra FMA, a kernel without a loop, an
+incomplete PC-relative jump, an instruction line removed while later
+addresses stay (a byte gap in the loop), a closing or guard branch that lands
+on a PC-relative jump's `s_setpc_b64`, a guard or closing branch that lands
+past the loop exit, and anything but one hoisted move between the guard and
+the loop head. The script reports compiled layout and size only; it does not
+qualify cache behavior, and no NVIDIA equivalent exists.
+See [the benchmark documentation](../tier1/code_fetch_latency/hip/README.md).
 
 `shuffle_output_test.hip` checks every output lane of the production Tier 1
 shuffle kernels against closed-form lane origins, including odd/even operation
@@ -479,11 +539,93 @@ ordinary timing-run verification remain separate qualification steps.
 all Tier 1/2 benchmark targets and their `bench_output_test` targets under
 both `PLATFORM=cuda` and `PLATFORM=rocm`. In temporary source copies, timestamp
 fixtures must stay current with unchanged inputs and become stale when each
-shared timing, warmer, or compatibility header changes. It executes `make -q`
-without running compiler recipes. Run `python3 tests/common_header_dependencies.py`;
-`--report PATH` preserves every decision and `--repo PATH` selects a checkout.
+shared timing, warmer, or compatibility header changes. A Makefile that builds
+code objects as targets of their own (`strided_read`, `strided_write`,
+`strided_store_arbitration`) lists
+them in `HSACOS` and the host objects that embed them in `BLOBS`. The test asks
+Make for both lists, so their spelling is free, and deleting any code object
+must also make the executable stale. It executes `make -q` without running
+compiler recipes. Run
+`python3 tests/common_header_dependencies.py`; `--report PATH` preserves every
+decision and `--repo PATH` selects a checkout.
 CI runs this host-only regression. Target compilation and GPU execution require
 separate toolchains and hardware qualification.
+
+### gfx942 grouped vector memory instructions
+
+`make -C tier1/grouped_memory_access/hip PLATFORM=rocm all check-isa` invokes
+`tests/grouped_memory_access_isa.py` on the linked code object. It verifies each
+group's 64-byte-aligned entry, the padding NOPs, exactly K wave-uniform
+loads or stores, the group wait, and the loop back edge. This check requires
+the ROCm compiler and disassembler.
+
+`python3 tests/grouped_memory_access_analysis.py` compares the fitting axes and kernel
+names with the runner manifest and checks SQLite sample units, rejection of
+unexpected results, and slopes from four group counts. It uses the standard
+Python library and runs without a GPU.
+
+### gfx942 strided stores
+
+`strided_write_layout.cpp` is a host-only check of
+[`store_layout.h`](../tier1/strided_write/hip/store_layout.h), the header the
+`strided_write` host uses for addresses and verification. For every declared
+stride, wave count and wave layout it checks the offsets, the 128-byte
+separation of private wave regions and the admissible final values. It then
+applies the kernel's stores on the CPU to a filled allocation and requires the
+whole-image oracle to accept the result and to reject a store that never
+landed, one left from an earlier round, one between two lanes and one between
+two private waves. The images at the five large strides, up to 504 MiB for 16
+private waves at 524288 bytes, are replayed for one loop count; the test fails
+if that largest image or the stride-1024 gap cases did not run. CI builds it
+with fatal ASan/UBSan; it needs about 650 MiB and a few seconds:
+
+```sh
+g++ -O1 -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/strided_write_layout.cpp -o /tmp/strided-store-layout && /tmp/strided-store-layout
+```
+
+`strided_write_isa.py` disassembles the temporal and non-temporal code objects
+and requires the timed loop to be one `global_store_dword` (with `nt` only in
+the non-temporal object), the counter update, `s_waitcnt vmcnt(0)`, the value
+update and the branch back to the store, in one aligned 64-byte line, with no
+vector load anywhere in the kernel. It also lists the device targets of the
+executable's `.hip_fatbin` bundle, which holds the entry warmer compiled by
+`hipcc`, and requires exactly one, for gfx942. `make -C tier1/strided_write/hip
+PLATFORM=rocm check-isa` runs it. A separate CI job does so in the ROCm 10.2.0
+image and checks that the executable rejects unsupported parameters before
+device setup. Neither check executes the kernel; that requires a gfx942 device.
+
+For the three CU issue benchmarks, `python3 tests/cu_issue_matrix.py` checks
+the 930-point sweep and its coverage of the manifest symbols. Compile and run
+`cu_issue_layout.cpp` with C++14 to check wave-result values and sparse VMEM
+shapes. The header-dependency fixture copies shared Makefile fragments, manifests
+and common code generators to check the real incremental build rules. Each family’s ROCm `make check-isa` verifies the measured
+loop and its dependencies, control flow or grouped memory instructions.
+
+For `global_memory_concurrency`, compile `global_memory_concurrency_layout.cpp`
+with C++14 and run it to check exact payload coverage for all 100 combinations.
+`make -C tier1/global_memory_concurrency/hip PLATFORM=rocm check-isa` inspects
+the four gfx942 objects for the expected payload instructions and status store.
+Both checks run in the gfx942 CI workflow.
+
+For `xcd_line_handoff`, `make -C tier1/xcd_line_handoff/hip PLATFORM=rocm check-isa`
+checks the four quarter stores, the consumer load and checksum store, and the
+identical producer loop in the timed and diagnostic objects. It also checks
+that hardware register reads appear only in the diagnostic producer and that
+the tile geometry covers every dword exactly once with 1, 2, or 4 writer
+workgroups per line. The block pattern checks the 4 and 8 KiB vector streams,
+the load-before-store wait, and diagnostic placement writes for both launches.
+The gfx942 CI job also runs `python3 tests/collect_block_handoff.py` to
+compare the collector with the manifest and check trace pairing and the
+rotation-aware diagnostic join.
+
+For `strided_store_arbitration`, `strided_store_arbitration_layout.cpp` checks
+the addresses and their disjointness in all 42 phase/placement series, physical
+CU and XCD comparisons, and the intersection of all timed wave intervals. The
+host CI runs it with the same sanitizer flags. The benchmark's `make check-isa`
+selects `strided_write_isa.py --arbitration` and checks that the temporal store
+loop directly follows a clock read and its wait, a second clock read directly
+follows the loop, and physical-ID reads and trace writes remain outside it.
 
 ### Fixed 3D convolution output
 

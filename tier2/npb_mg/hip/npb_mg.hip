@@ -126,24 +126,28 @@ int main(int argc,char** argv) try {
             "\"npb_class\":\"%c\",\"grid_size\":%d,\"padded_grid_size\":%d,\"levels\":%d,\"num_vcycles\":%d,"
             "\"block_size\":%d,\"min_block_threads\":%u,\"max_block_threads\":%u,\"kernel_launches\":%u,\"launched_threads\":%llu,"
             "\"hierarchy_cells\":%zu,\"input_seed\":314159265,\"input_multiplier\":1220703125,\"reference_workers\":%u,"
-            "\"precision\":\"fp64\",\"boundary\":\"periodic\",\"algorithm\":\"npb_mg_vcycle_v1\",\"verification\":\"full_cpu_nas_l2_v1\"",
-            c.name,c.n,n,layout.levels(),c.iterations,block,min_block[k],max_block[k],launches[k],threads[k],layout.cells,workers);
+            "\"precision\":\"fp64\",\"boundary\":\"periodic\",\"algorithm\":\"npb_mg_vcycle_v1\",\"verification\":\"%s\"",
+            c.name,c.n,n,layout.levels(),c.iterations,block,min_block[k],max_block[k],launches[k],threads[k],layout.cells,workers, bench_verification_label("full_cpu_nas_l2_v1"));
         bench_emit_iter(names[k],0,&laps[k],params);total+=laps[k].gpu_ms;
     }
     bench_emit_summary(total);bench_timer_destroy(&timer);
     // Download the entire measured hierarchy, including every periodic ghost.
-    HIP_CHECK(hipMemcpy(actual.u.data(),d_u,hierarchy_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.r.data(),d_r,hierarchy_bytes,hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(actual.v.data(),d_v,v_bytes,hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(actual.u.data(),d_u,hierarchy_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.r.data(),d_r,hierarchy_bytes,hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(actual.v.data(),d_v,v_bytes,hipMemcpyDeviceToHost));
+        const nas_mg::Result expected=nas_mg::reference(c,layout,workers);
+        const size_t errors=nas_mg::compare(actual,expected);
+        const bool nas_ok=nas_mg::published_l2(actual.norms[2],c);
+        fprintf(stderr,"NAS class %c L2: GPU=%.17g expected=%.17g relative_error=%.9g (%s)\n",c.name,actual.norms[2],c.l2,std::fabs(actual.norms[2]-c.l2)/c.l2,nas_ok?"PASS":"FAIL");
+        const bool ok=errors==0 && nas_ok;
+        fprintf(stderr,"%s (verified %zu hierarchy/input values and 4 norms, %zu mismatches, %u CPU workers)\n",ok?"PASS":"FAIL",2*layout.cells+actual.v.size(),errors,workers);
+        passed = ok;
+    }
     HIP_CHECK(hipFree(d_u));HIP_CHECK(hipFree(d_r));HIP_CHECK(hipFree(d_v));
     HIP_CHECK(hipFree(d_a));HIP_CHECK(hipFree(d_c));HIP_CHECK(hipFree(d_norm));
-    const nas_mg::Result expected=nas_mg::reference(c,layout,workers);
-    const size_t errors=nas_mg::compare(actual,expected);
-    const bool nas_ok=nas_mg::published_l2(actual.norms[2],c);
-    fprintf(stderr,"NAS class %c L2: GPU=%.17g expected=%.17g relative_error=%.9g (%s)\n",c.name,actual.norms[2],c.l2,std::fabs(actual.norms[2]-c.l2)/c.l2,nas_ok?"PASS":"FAIL");
-    const bool ok=errors==0 && nas_ok;
-    fprintf(stderr,"%s (verified %zu hierarchy/input values and 4 norms, %zu mismatches, %u CPU workers)\n",ok?"PASS":"FAIL",2*layout.cells+actual.v.size(),errors,workers);
-    return ok?EXIT_SUCCESS:EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch(const std::exception& error) {
     fprintf(stderr,"FAIL: MG setup/reference/arithmetic unavailable: %s\n",error.what());return EXIT_FAILURE;
 }

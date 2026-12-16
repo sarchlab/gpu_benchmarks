@@ -661,8 +661,8 @@ int main(int argc, char** argv) {
     char params[128];
     snprintf(params, sizeof(params),
              "\"size\":%d,\"sort_block_size\":%d,\"scan_block_size\":%d,"
-             "\"verification\":\"full_pairs_v1\"",
-             size, SORT_BLOCK_SIZE, SCAN_BLOCK_SIZE);
+             "\"verification\":\"%s\"",
+             size, SORT_BLOCK_SIZE, SCAN_BLOCK_SIZE, bench_verification_label("full_pairs_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -717,17 +717,21 @@ int main(int argc, char** argv) {
 
     // Correctness check on the last pass's result.
     // Preserve pristine hKeys; hVals can now hold the measured source indices.
-    uint* hSortedKeys = (uint*)malloc(bytes);
-    bool sorted_ok = false;
-    if (!hSortedKeys) {
-        fprintf(stderr, "Sort verification unavailable: host allocation failed\n");
-    } else {
-        HIP_CHECK(hipMemcpy(hSortedKeys, dKeys, bytes, hipMemcpyDeviceToHost));
-        HIP_CHECK(hipMemcpy(hVals, dVals, bytes, hipMemcpyDeviceToHost));
-        sorted_ok = verifySort(hSortedKeys, hVals, hKeys, (size_t)size);
-        free(hSortedKeys);
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        uint* hSortedKeys = (uint*)malloc(bytes);
+        bool sorted_ok = false;
+        if (!hSortedKeys) {
+            fprintf(stderr, "Sort verification unavailable: host allocation failed\n");
+        } else {
+            HIP_CHECK(hipMemcpy(hSortedKeys, dKeys, bytes, hipMemcpyDeviceToHost));
+            HIP_CHECK(hipMemcpy(hVals, dVals, bytes, hipMemcpyDeviceToHost));
+            sorted_ok = verifySort(hSortedKeys, hVals, hKeys, (size_t)size);
+            free(hSortedKeys);
+        }
+        fprintf(stderr, "Correctness: %s\n", sorted_ok ? "PASS" : "FAIL");
+        passed = sorted_ok;
     }
-    fprintf(stderr, "Correctness: %s\n", sorted_ok ? "PASS" : "FAIL");
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -744,5 +748,5 @@ int main(int argc, char** argv) {
     free(hKeys);
     free(hVals);
 
-    return sorted_ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

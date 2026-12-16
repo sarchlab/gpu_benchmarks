@@ -137,11 +137,11 @@ int main(int argc,char** argv)try {
         "\"dt\":%.9g,\"upstream_dt\":%.9g,\"timestep_limited\":%s,\"simulated_time_seconds\":%.17g,"
         "\"absolute_error_bound\":%.17g,\"verification_workers\":%u,\"precision\":\"fp32_state_mixed_fp32_fp64_expression\","
         "\"boundary\":\"clamped_four_faces\",\"algorithm\":\"rodinia31_hotspot_pyramid_v1\","
-        "\"input\":\"libc_rand42_interleaved_v1\",\"verification\":\"full_cpu_fp64_bound_v1\"",
+        "\"input\":\"libc_rand42_interleaved_v1\",\"verification\":\"%s\"",
         p.n,p.steps,p.pyramid,geometry.blocks,geometry.blocks,static_cast<unsigned long long>(geometry.cells),static_cast<unsigned long long>(geometry.launches),
         static_cast<unsigned long long>(geometry.threads_per_launch),static_cast<unsigned long long>(geometry.launched_threads),
         static_cast<unsigned long long>(geometry.logical_updates),static_cast<unsigned long long>(geometry.executed_updates),
-        c.dt,c.upstream_dt,c.dt<c.upstream_dt?"true":"false",static_cast<double>(c.dt)*p.steps,bound,workers);
+        c.dt,c.upstream_dt,c.dt<c.upstream_dt?"true":"false",static_cast<double>(c.dt)*p.steps,bound,workers, bench_verification_label("full_cpu_fp64_bound_v1"));
     if(written<0 || static_cast<size_t>(written)>=sizeof(params))throw std::runtime_error("HotSpot metadata overflow");
     const dim3 block(16,16),grid(geometry.blocks,geometry.blocks);
     bench_timer_t timer;bench_timer_create(&timer);bench_lap_t elapsed;bench_lap_reset(&elapsed);
@@ -155,9 +155,13 @@ int main(int argc,char** argv)try {
     }
     bench_timer_destroy(&timer);bench_emit_iter("calculate_temp",0,&elapsed,params);bench_emit_summary(elapsed.gpu_ms);
     // Download the actual final measured buffer after the last swap.
-    std::vector<float> actual(cells);HIP_CHECK(hipMemcpy(actual.data(),src,bytes,hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        std::vector<float> actual(cells);HIP_CHECK(hipMemcpy(actual.data(),src,bytes,hipMemcpyDeviceToHost));
+        const auto expected=hotspot::reference(p,c,in,workers);const size_t errors=hotspot::compare(actual,expected,bound);
+        fprintf(stderr,"%s (verified %zu values in the complete measured final grid; %zu mismatches; bound=%.9g)\n",errors?"FAIL":"PASS",cells,errors,bound);
+        passed = errors == 0;
+    }
     HIP_CHECK(hipFree(a));HIP_CHECK(hipFree(b));HIP_CHECK(hipFree(power));
-    const auto expected=hotspot::reference(p,c,in,workers);const size_t errors=hotspot::compare(actual,expected,bound);
-    fprintf(stderr,"%s (verified %zu values in the complete measured final grid; %zu mismatches; bound=%.9g)\n",errors?"FAIL":"PASS",cells,errors,bound);
-    return errors?1:0;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: HotSpot setup/reference unavailable: %s\n",e.what());return 1;}

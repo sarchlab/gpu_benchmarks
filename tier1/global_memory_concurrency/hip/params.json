@@ -1,0 +1,21 @@
+{
+  "benchmark": "global_memory_concurrency",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Time a full-line global read or write stream at fixed offered grid sizes or with a five-plane CFD-like working set. Matched controls traverse the same addresses.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "payload_bytes",
+    "description": "Size of the useful data buffer, including the two padded five-field CFD sizes.",
+    "type": "int",
+    "values": [65536, 131072, 262144, 524288, 1048576, 1500160, 2097152, 3000320, 4194304, 8388608, 16777216,
+               25165824, 33554432, 41943040, 50331648, 58720256, 67108864, 75497472, 83886080,
+               92274688, 100663296, 109051904, 117440512, 125829120, 134217728]
+  },
+  "non_scaling_params": [
+    {"name": "grid", "description": "Fixed workgroup count or natural grid covering five field planes.", "type": "enum", "default": "fixed8", "values": ["fixed8", "fixed64", "fixed256", "cfd5"]},
+    {"name": "operation", "description": "Payload operation, or its matching address and loop control.", "type": "enum", "default": "write", "values": ["read", "write", "control_read", "control_write"]},
+    {"name": "vector_add_warmup", "description": "Run the standard vector-add clock and cache warmer immediately before timing.", "type": "enum", "default": "true", "values": ["true", "false"]}
+  ],
+  "kernels": ["global_memory_read", "global_memory_write", "global_memory_control_read", "global_memory_control_write"]
+}

@@ -1,0 +1,22 @@
+{
+  "benchmark": "rocfft",
+  "tier": 3,
+  "suite": "vendor_library",
+  "platforms": ["rocm"],
+  "description": "Out-of-place FP32 forward complex FFT using native rocFFT plans.",
+  "scaling_param": {
+    "name": "size", "description": "Length per dimension in complex elements", "type": "int",
+    "values": [2,4,8,16,32,64,128,256,512,1024,2048,4096]
+  },
+  "non_scaling_params": [
+    {"name":"rank","type":"int","description":"Number of transformed dimensions","default":1,"values":[1,2,3]},
+    {"name":"batch_count","type":"int","description":"Independent transforms per call","default":1,"values":[1,8]},
+    {"name":"vector_add_warmup","type":"enum","description":"Warm up with vector addition before each call","default":"true","values":["true","false"]}
+  ],
+  "sweep_groups": [
+    {"size":[16,32,64,128,256,512,1024,2048,4096],"rank":[1],"batch_count":[1,8]},
+    {"size":[4,8,16,32,64,128],"rank":[2],"batch_count":[1]},
+    {"size":[2,4,8,16,32],"rank":[3],"batch_count":[1]}
+  ],
+  "kernels":["rocfft_execute"]
+}

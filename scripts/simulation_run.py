@@ -78,7 +78,7 @@ SELECT_MIN_POINTS usable values (too few points, no kernels, timeouts, never
 traced) gets an "excluded" file: empty scaling values, no non-scaling
 parameters, and the reason. cuda/ and hip/ get the same selection;
 non-scaling parameters that were not swept keep their default. Exception:
-benchmarks in SELECT_ALL_POINTS (tier1 cache_latency) keep every params.json
+benchmarks in SELECT_ALL_POINTS (tier1 pointer_chasing_scalar) keep every params.json
 scaling value with the default non-scaling combination.
 run and demo rebuild the simulator first (go build is incremental).
 
@@ -1011,9 +1011,9 @@ SELECT_MIN_POINTS = 6      # fewer usable values: the benchmark is excluded
 SELECT_MAX_POINTS = 20     # at most this many (the first ones in declared order)
 SELECT_TIERS = (1, 2)
 # Benchmarks that keep every declared scaling value (default non-scaling
-# combination): the cache_latency pointer chase needs the whole curve to show
+# combination): the pointer_chasing_scalar curve needs the whole curve to show
 # the L1, L2 and DRAM plateaus.
-SELECT_ALL_POINTS = {(1, 'cache_latency')}
+SELECT_ALL_POINTS = {(1, 'pointer_chasing_scalar')}
 SELECT_FILE = 'params_selected.json'
 
 
@@ -1106,6 +1106,8 @@ def select_doc(params, best, n_traj, reason):
         }
     ns, chosen, how = best
     doc = json.loads(json.dumps(params))
+    # Selection already contains one legal combination.
+    doc.pop('exclude_non_scaling', None)
     combo = json.loads(ns)
     raw = params['scaling_param']['values']
     idx = [i for i, v in enumerate(raw) if tc.fmt_value(v) in set(chosen)]

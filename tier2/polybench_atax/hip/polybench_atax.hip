@@ -144,8 +144,8 @@ int main(int argc, char** argv) {
 
     char params[192];
     snprintf(params, sizeof(params),
-             "\"nx\":%d,\"ny\":%d,\"block_size\":%d,\"verification\":\"full_cpu_v1\"",
-             nx, ny, block_size);
+             "\"nx\":%d,\"ny\":%d,\"block_size\":%d,\"verification\":\"%s\"",
+             nx, ny, block_size, bench_verification_label("full_cpu_v1"));
 
     // One full ATAX pass (run exactly once): kernel1 writes d_tmp, kernel2
     // consumes it and writes d_y. A and x are never modified and both
@@ -184,23 +184,27 @@ int main(int argc, char** argv) {
     bench_timer_destroy(&timer);
 
     // Copy result back for correctness check
-    HIP_CHECK(hipMemcpy(h_y, d_y, bytes_y, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_y, d_y, bytes_y, hipMemcpyDeviceToHost));
 
-    // Correctness check against full CPU reference
-    std::vector<float> y_ref(ny);
-    cpu_atax(h_A, h_x, y_ref.data(), nx, ny);
-    bool pass = true;
-    for (int j = 0; j < ny; ++j) {
-        float rel = fabsf(h_y[j] - y_ref[j]) / (fabsf(y_ref[j]) + 1e-6f);
-        if (!std::isfinite(h_y[j]) || !std::isfinite(y_ref[j]) || !std::isfinite(rel) ||
-            rel > 1e-3f) {
-            fprintf(stderr, "MISMATCH at y[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
-                    j, h_y[j], y_ref[j], rel);
-            pass = false;
+        // Correctness check against full CPU reference
+        std::vector<float> y_ref(ny);
+        cpu_atax(h_A, h_x, y_ref.data(), nx, ny);
+        bool pass = true;
+        for (int j = 0; j < ny; ++j) {
+            float rel = fabsf(h_y[j] - y_ref[j]) / (fabsf(y_ref[j]) + 1e-6f);
+            if (!std::isfinite(h_y[j]) || !std::isfinite(y_ref[j]) || !std::isfinite(rel) ||
+                rel > 1e-3f) {
+                fprintf(stderr, "MISMATCH at y[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
+                        j, h_y[j], y_ref[j], rel);
+                pass = false;
+            }
         }
+        fprintf(stderr, "Correctness check (all %d elements): %s\n\n",
+                ny, pass ? "PASS" : "FAIL");
+        passed = pass;
     }
-    fprintf(stderr, "Correctness check (all %d elements): %s\n\n",
-            ny, pass ? "PASS" : "FAIL");
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -214,5 +218,5 @@ int main(int argc, char** argv) {
     free(h_x);
     free(h_y);
 
-    return pass ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

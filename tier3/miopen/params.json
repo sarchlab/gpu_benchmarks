@@ -1,0 +1,23 @@
+{
+  "benchmark": "miopen",
+  "tier": 3,
+  "suite": "vendor_library",
+  "platforms": ["rocm"],
+  "description": "FP32 MIOpen inference on MI300X with square or cubic spatial extents.",
+  "scaling_param": {
+    "name": "size", "description": "Length of each spatial dimension", "type": "int",
+    "values": [3,4,5,6,7,8,9,10,11,12,14,16,20,24,28,32,40,48,64]
+  },
+  "non_scaling_params": [
+    {"name":"operation","type":"enum","description":"Forward inference operator","default":"conv2d","values":["conv2d","conv3d","batchnorm"]},
+    {"name":"kernel_size","type":"int","description":"Filter edge size, zero for spatial batch normalization","default":3,"values":[0,1,3]},
+    {"name":"solver","type":"enum","description":"Requested convolution algorithm family or native BatchNorm","default":"direct","values":["direct","implicit_gemm","native"]},
+    {"name":"vector_add_warmup","type":"enum","description":"Warm up with vector addition before each measured call","default":"true","values":["true","false"]}
+  ],
+  "sweep_groups": [
+    {"size":[4,6,8,12,16,20,24,28,32,40,48,64],"operation":["conv2d"],"kernel_size":[1,3],"solver":["direct","implicit_gemm"]},
+    {"size":[3,4,5,6,7,8,9,10,11,12,14,16],"operation":["conv3d"],"kernel_size":[3],"solver":["direct","implicit_gemm"]},
+    {"size":[4,6,8,12,16,20,24,28,32,40,48,64],"operation":["batchnorm"],"kernel_size":[0],"solver":["native"]}
+  ],
+  "kernels":["miopenConvolutionForwardImmediate","miopenBatchNormalizationForwardInference"]
+}

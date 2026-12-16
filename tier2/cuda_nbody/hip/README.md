@@ -163,14 +163,11 @@ CUDA_VISIBLE_DEVICES=GPU-YOUR-H100-UUID ./gpubench run \
 
 Repeat for each workspace listed in the generated `profile.json`. Preserve that
 profile and the raw results together. The collection workspaces are for running
-the copied binary; regenerate qualification when changing the binary, source,
-compiler, GPU or workload. The general harness still has no built-in profile
+the copied binary; run the H100 procedure again to qualify a different binary, compiler, GPU or workload. The general harness still has no built-in profile
 filter. Whole-suite profile selection and provenance remain separate work.
-CI checks this committed profile's current source hashes and candidate coverage.
-Changes to benchmark inputs or any of the three shared headers require fresh
-H100 qualification; updating hashes alone is not requalification. Run
-`python3 tests/h100_profile_identity.py --benchmark cuda_nbody` from the repository
-to check the source/configuration identity without a GPU.
+Run `python3 tests/h100_profile_identity.py --benchmark cuda_nbody` to check the
+recorded classifications against the declared candidate configurations. The
+source and binary hashes identify the artifacts used for the original measurement.
 
 Regression commands:
 

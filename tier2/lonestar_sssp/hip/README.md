@@ -87,6 +87,7 @@ Both kernel records carry the same parameters:
   rounds skip unreachable sources. Do not sum the duplicated work descriptor
   across the two kernel records.
 
+The benchmark emits `edge_relaxations` only when CPU verification runs.
 Downstream attempted Medges/s can use `edge_relaxations / total_gpu_seconds / 1e6`,
 including the required snapshot cost. The binary reports raw timings and counts.
 

@@ -168,7 +168,7 @@ int main(int argc, char** argv) {
 
     char params[160];
     snprintf(params, sizeof(params),
-             "\"size\":%d,\"verification\":\"full_cpu_v1\"", N);
+             "\"size\":%d,\"verification\":\"%s\"", N, bench_verification_label("full_cpu_v1"));
 
     // Per-kernel accumulators: the single pass launches the three kernels
     // once each. No state reset is needed — inputs A/B/C/D are read-only and
@@ -214,30 +214,34 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // Verify all three measured products after timing, with no extra GPU pass.
-    const auto reference = cpu_3mm(h_A, h_B, h_C, h_D, NI, NJ, NK, NL, NM);
-    const std::vector<double>* expected[] = {&reference.e, &reference.f, &reference.g};
-    float* outputs[] = {d_E, d_F, d_G};
-    const char* names[] = {"E", "F", "G"};
-    size_t mismatches = 0, checked = 0;
-    for (int stage = 0; stage < 3; ++stage) {
-        // All dimensions are N here, so each output fits the original h_A
-        // buffer after the complete independent reference has consumed it.
-        HIP_CHECK(hipMemcpy(h_A, outputs[stage], expected[stage]->size() * sizeof(float),
-                            hipMemcpyDeviceToHost));
-        for (size_t i = 0; i < expected[stage]->size(); ++i) {
-            const double value = (*expected[stage])[i];
-            if (!mm3_value_matches(h_A[i], value, stage == 2)) {
-                if (mismatches < 10)
-                    fprintf(stderr, "MISMATCH %s[%zu]: GPU=%.9g CPU=%.17g\n",
-                            names[stage], i, h_A[i], value);
-                ++mismatches;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        const auto reference = cpu_3mm(h_A, h_B, h_C, h_D, NI, NJ, NK, NL, NM);
+        const std::vector<double>* expected[] = {&reference.e, &reference.f, &reference.g};
+        float* outputs[] = {d_E, d_F, d_G};
+        const char* names[] = {"E", "F", "G"};
+        size_t mismatches = 0, checked = 0;
+        for (int stage = 0; stage < 3; ++stage) {
+            // All dimensions are N here, so each output fits the original h_A
+            // buffer after the complete independent reference has consumed it.
+            HIP_CHECK(hipMemcpy(h_A, outputs[stage], expected[stage]->size() * sizeof(float),
+                                hipMemcpyDeviceToHost));
+            for (size_t i = 0; i < expected[stage]->size(); ++i) {
+                const double value = (*expected[stage])[i];
+                if (!mm3_value_matches(h_A[i], value, stage == 2)) {
+                    if (mismatches < 10)
+                        fprintf(stderr, "MISMATCH %s[%zu]: GPU=%.9g CPU=%.17g\n",
+                                names[stage], i, h_A[i], value);
+                    ++mismatches;
+                }
+                ++checked;
             }
-            ++checked;
         }
-    }
-    fprintf(stderr, "3MM verification: %s (%zu values, %zu mismatches)\n",
-            mismatches ? "FAIL" : "PASS", checked, mismatches);
+        fprintf(stderr, "3MM verification: %s (%zu values, %zu mismatches)\n",
+                mismatches ? "FAIL" : "PASS", checked, mismatches);
 
+        passed = mismatches == 0;
+    }
     // Cleanup
     HIP_CHECK(hipFree(d_A));
     HIP_CHECK(hipFree(d_B));
@@ -251,5 +255,5 @@ int main(int argc, char** argv) {
     free(h_C);
     free(h_D);
 
-    return mismatches ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

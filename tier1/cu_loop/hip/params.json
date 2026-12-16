@@ -1,0 +1,75 @@
+{
+  "benchmark": "cu_loop",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure loop control and vector address/index dependency chains in a single gfx942 workgroup.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "rounds",
+    "description": "Timed loop iterations or issue-and-wait groups.",
+    "type": "int",
+    "values": [
+      8,
+      16,
+      32,
+      64
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "program",
+      "description": "Instruction sequence.",
+      "type": "enum",
+      "values": [
+        "loop_only",
+        "index_serial_k1",
+        "index_serial_k4",
+        "index_independent_k4",
+        "index_serial_k16",
+        "index_independent_k16",
+        "compare_branch",
+        "address_serial_k4",
+        "address_independent_k4",
+        "address_serial_k16",
+        "address_independent_k16"
+      ],
+      "default": "loop_only"
+    },
+    {
+      "name": "waves_per_group",
+      "description": "Number of full wave64 wavefronts in the single workgroup.",
+      "type": "int",
+      "values": [
+        1,
+        4,
+        16
+      ],
+      "default": 1
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Use the untimed vector-add warmer before the timed dispatch.",
+      "type": "enum",
+      "values": [
+        "true",
+        "false"
+      ],
+      "default": "true"
+    }
+  ],
+  "kernels": [
+    "cu_loop_loop_only",
+    "cu_loop_index_serial_k1",
+    "cu_loop_index_serial_k4",
+    "cu_loop_index_independent_k4",
+    "cu_loop_index_serial_k16",
+    "cu_loop_index_independent_k16",
+    "cu_loop_compare_branch",
+    "cu_loop_address_serial_k4",
+    "cu_loop_address_independent_k4",
+    "cu_loop_address_serial_k16",
+    "cu_loop_address_independent_k16"
+  ]
+}

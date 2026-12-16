@@ -373,7 +373,7 @@ class Collector:
         self.say('compile tier%d/%s' % (tier, bench))
         try:
             rc, out = self.sh([self.gpubench, 'compile', '--tier', str(tier), '--benchmark',
-                               bench, '--platform', PLATFORM], timeout=900)
+                               current_name(bench), '--platform', PLATFORM], timeout=900)
         except subprocess.TimeoutExpired:
             rc, out = -1, 'compile timed out after 900s'
         with open(self.gb_log_path, 'a') as f:
@@ -381,7 +381,7 @@ class Collector:
         return rc, out
 
     def gpubench_args(self, cfg):
-        args = [self.gpubench, 'run', '--tier', str(cfg.tier), '--benchmark', cfg.bench,
+        args = [self.gpubench, 'run', '--tier', str(cfg.tier), '--benchmark', current_name(cfg.bench),
                 '--platform', PLATFORM, '--reps', '1', '--continue-on-error',
                 '--collect-trace', self.tracer_so, '--tracer', TRACER,
                 '--post-process', self.post_process, '--trace-output', self.staging,
@@ -450,9 +450,9 @@ class Collector:
         wall = time.time() - t0
         if rc is None:
             return 'interrupted', {'wall_sec': wall}, 'interrupted'
-        cfg_dirs = [os.path.join(self.staging, cfg.bench, d)
-                    for d in os.listdir(os.path.join(self.staging, cfg.bench))] \
-            if os.path.isdir(os.path.join(self.staging, cfg.bench)) else []
+        out_dir = os.path.join(self.staging, current_name(cfg.bench))
+        cfg_dirs = [os.path.join(out_dir, d) for d in os.listdir(out_dir)] \
+            if os.path.isdir(out_dir) else []
         if len(cfg_dirs) != 1:
             return 'error', {'wall_sec': wall}, \
                 'gpubench exit %s, %d config dirs (see %s)' % (rc, len(cfg_dirs), self.gb_log_path)
@@ -729,10 +729,20 @@ def fmt_ratio(x):
     return '-' if x is None else '%.4f' % x
 
 
+# Benchmarks renamed since the H100 databases were collected: earlier name -> current name.
+# Ground truth, traces and simulations keep the earlier name (it is part of trace_id);
+# only the source directory and the gpubench calls use the current one.
+RENAMED = {'cache_latency': 'pointer_chasing_scalar'}
+
+
+def current_name(bench):
+    return RENAMED.get(bench, bench)
+
+
 def bench_dir(repo, tier, bench):
     """Source directory of a benchmark: tierN/<bench>/cuda when the benchmark has one tree per
     platform (tier1, tier2), else tierN/<bench> (tier3 keeps .cu and .hip side by side)."""
-    d = os.path.join(repo, 'tier%d' % int(tier), bench)
+    d = os.path.join(repo, 'tier%d' % int(tier), current_name(bench))
     sub = os.path.join(d, PLATFORM)
     return sub if os.path.isdir(sub) else d
 

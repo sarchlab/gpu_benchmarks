@@ -31,15 +31,19 @@ int main(int argc,char** argv)try {
     const unsigned workers=lbm::reference_workers(p.n);
     char params[384];snprintf(params,sizeof(params),
         "\"grid_dim\":%d,\"num_timesteps\":%d,\"block_size\":%d,\"omega\":1.95,"
-        "\"verification\":\"full_fp32_upstream_v1\",\"population_tolerance\":1e-5,"
-        "\"velocity_tolerance\":1e-5,\"reference_workers\":%u",p.n,p.steps,p.n,workers);
+        "\"verification\":\"%s\",\"population_tolerance\":1e-5,"
+        "\"velocity_tolerance\":1e-5,\"reference_workers\":%u",p.n,p.steps,p.n,bench_verification_label("full_fp32_upstream_v1"),workers);
     bench_emit_iter("lbm_collide_stream_kernel",0,&lap,params);bench_emit_summary(lap.gpu_ms);
-    std::vector<float> actual(l.entries);
-    HIP_CHECK(hipMemcpy(actual.data(),src-l.margin,l.bytes(),hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        std::vector<float> actual(l.entries);
+        HIP_CHECK(hipMemcpy(actual.data(),src-l.margin,l.bytes(),hipMemcpyDeviceToHost));
+        const auto expected=lbm::reference(l,p.steps,workers);
+        const auto result=lbm::compare(l,actual,expected);
+        fprintf(stderr,"%s: cells=%zu populations=%zu errors=%zu max_population=%.9g max_velocity=%.9g\n",
+            result.errors?"FAIL":"PASS",result.cells,result.populations,result.errors,result.max_population,result.max_velocity);
+        passed = result.errors == 0;
+    }
     HIP_CHECK(hipFree(da));HIP_CHECK(hipFree(db));
-    const auto expected=lbm::reference(l,p.steps,workers);
-    const auto result=lbm::compare(l,actual,expected);
-    fprintf(stderr,"%s: cells=%zu populations=%zu errors=%zu max_population=%.9g max_velocity=%.9g\n",
-        result.errors?"FAIL":"PASS",result.cells,result.populations,result.errors,result.max_population,result.max_velocity);
-    return result.errors?1:0;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}

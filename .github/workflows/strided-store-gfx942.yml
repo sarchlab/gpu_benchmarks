@@ -1,0 +1,165 @@
+name: Check gfx942 strided store
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/strided_read/hip/**'
+      - 'scripts/collect_strided_page.py'
+      - 'tests/collect_strided_page.py'
+      - 'tests/strided_tile_isa.py'
+      - 'tier1/atomic_operations/hip/**'
+      - 'tests/atomic_isa.py'
+      - 'tier1/strided_write/hip/**'
+      - 'tier1/strided_store_arbitration/hip/**'
+      - 'tier1/global_memory_concurrency/hip/**'
+      - 'tier1/h2d_overwrite/hip/**'
+      - 'tier1/xcd_line_handoff/hip/**'
+      - 'tests/xcd_line_handoff_isa.py'
+      - 'tests/collect_block_handoff.py'
+      - 'scripts/collect_block_handoff.py'
+      - 'tier1/wide_memory/hip/**'
+      - 'tier1/sustained_memory/hip/**'
+      - 'tier1/memory_level_bandwidth/hip/**'
+      - 'tests/memory_level_bandwidth_isa.py'
+      - 'tests/vector_bandwidth_*.py'
+      - 'tests/global_memory_concurrency_*'
+      - 'tier1/natural_workgroup_placement/hip/**'
+      - 'tier1/cu_*/hip/**'
+      - 'tier1/instruction_sequence/hip/**'
+      - 'tests/instruction_sequence_isa.py'
+      - 'tier1/loop_wait/hip/**'
+      - 'tier1/empty_kernel/hip/**'
+      - 'scripts/loop_wait_layout_plan.py'
+      - 'tests/loop_wait_layout_*.py'
+      - 'scripts/cu_issue_plan.py'
+      - 'tests/cu_issue_*'
+      - 'common_hip/**'
+      - 'tests/strided_write_isa.py'
+      - '.github/workflows/strided-store-gfx942.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+jobs:
+  verify-isa:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain
+        run: |
+          /opt/rocm/bin/hipcc --version
+          /opt/rocm/lib/llvm/bin/llvm-objdump --version
+      - name: Verify lane-wise native atomic operations
+        run: make -C tier1/atomic_operations/hip PLATFORM=rocm all check-isa
+      - name: Build the empty-dispatch host and AQL code object
+        run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
+      - name: Build the gfx942 executable; inspect both code objects and the host's device target
+        run: make -C tier1/strided_write/hip PLATFORM=rocm all check-isa
+      - name: Build the strided read host and check page and tile sweeps
+        run: |
+          make -C tier1/strided_read/hip PLATFORM=rocm HIPCC="/opt/rocm/bin/hipcc --offload-arch=gfx942"
+          python3 tests/collect_strided_page.py
+          python3 tests/strided_tile_isa.py /opt/rocm/lib/llvm/bin/llvm-objdump
+      - name: Build the vector bandwidth hosts and verify each timed instruction stream
+        run: |
+          make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
+          make -C tier1/sustained_memory/hip PLATFORM=rocm all check-isa
+          python3 tests/vector_bandwidth_trace.py
+      - name: Build the memory-level bandwidth host, verify its code objects and reject unsupported sweeps
+        run: |
+          make -C tier1/memory_level_bandwidth/hip PLATFORM=rocm all check-isa
+          cd tier1/memory_level_bandwidth/hip
+          for setting in operation=copy cache_policy=nt workgroups=16 working_set_mib=1000 burst=16 passes=3; do
+            if env "BENCH_PARAM_$setting" ./memory_level_bandwidth >/tmp/mlb-reject.json 2>/dev/null; then
+              exit 1
+            fi
+            python3 -c 'import json, sys; assert json.load(open("/tmp/mlb-reject.json")) == {"type": "error", "severity": "fatal", "message": "Unsupported value for BENCH_PARAM_" + sys.argv[1]}' "${setting%%=*}"
+          done
+      - name: Reject unsupported parameters before device setup
+        run: |
+          cd tier1/strided_write/hip
+          reject() {
+            if env "$1" ./strided_write > /tmp/rejected.log 2>&1; then
+              exit 1
+            fi
+            grep -Fx "$2" /tmp/rejected.log
+          }
+          reject BENCH_PARAM_lane_stride_bytes=6 "Unsupported value for BENCH_PARAM_lane_stride_bytes"
+          reject BENCH_PARAM_num_waves=3 "Unsupported value for BENCH_PARAM_num_waves"
+          reject BENCH_PARAM_writes_per_lane=0 "Unsupported value for BENCH_PARAM_writes_per_lane"
+          reject BENCH_PARAM_cache_policy=nt "BENCH_PARAM_cache_policy must be T or NT"
+          reject BENCH_PARAM_wave_layout=both "BENCH_PARAM_wave_layout must be shared or private"
+          reject BENCH_PARAM_tile_width=8 "Tile parameters require sweep=tile"
+          export BENCH_PARAM_sweep=tile
+          reject BENCH_PARAM_cache_policy=NT "Tile requires global T, lane_stride_bytes=4 and 1 shared or 4/16 shared or private waves"
+          reject BENCH_PARAM_row_stride_bytes=0 "Unsupported value for BENCH_PARAM_row_stride_bytes"
+          export BENCH_PARAM_lane_order=interleave
+          reject BENCH_PARAM_num_waves=4 "Interleave requires 1 or 16 shared waves, width 8 and 448 or 512 byte row stride"
+      - name: Build and inspect the arbitration kernel and reject invalid placements
+        run: |
+          make -C tier1/strided_store_arbitration/hip PLATFORM=rocm all check-isa
+          cd tier1/strided_store_arbitration/hip
+          if BENCH_PARAM_placement=two_groups_two_cus BENCH_PARAM_num_waves=8 ./strided_store_arbitration >/tmp/arbitration.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "Two-workgroup placement requires 16 waves and phase_lines 0, 1 or 2" /tmp/arbitration.log
+      - name: Build and verify cross-workgroup line handoff
+        run: |
+          make -C tier1/xcd_line_handoff/hip PLATFORM=rocm all check-isa
+          python3 tests/collect_block_handoff.py
+      - name: Verify global read/write concurrency geometry and gfx942 code objects
+        run: |
+          g++ -std=c++14 -O2 -Wall -Wextra -Werror tests/global_memory_concurrency_layout.cpp -o /tmp/global-layout
+          /tmp/global-layout
+          make -C tier1/global_memory_concurrency/hip PLATFORM=rocm all check-isa
+      - name: Build the H2D overwrite experiment and verify the common read code object
+        run: |
+          make -C tier1/h2d_overwrite/hip PLATFORM=rocm
+          cmp tier1/global_memory_concurrency/hip/global_memory_read.hsaco tier1/h2d_overwrite/hip/global_memory_read.hsaco
+          if BENCH_PARAM_copy_target=invalid tier1/h2d_overwrite/hip/h2d_overwrite >/tmp/h2d-reject.json; then
+            exit 1
+          fi
+          python3 -c 'import json; assert json.load(open("/tmp/h2d-reject.json")) == {"type":"error","severity":"fatal","message":"Unsupported BENCH_PARAM_copy_target"}'
+      - name: Build the workgroup placement executable and standalone code object
+        working-directory: tier1/natural_workgroup_placement/hip
+        run: |
+          make PLATFORM=rocm all natural_workgroup_placement.hsaco
+          /opt/rocm/lib/llvm/bin/llvm-readelf --symbols natural_workgroup_placement.hsaco | grep -w natural_workgroup_placement
+      - name: Build CU issue benchmarks and verify their ISA and sampling matrix
+        run: |
+          python3 tests/cu_issue_matrix.py
+          g++ -std=c++14 -Wall -Wextra -Werror tests/cu_issue_layout.cpp -o /tmp/cu-issue-layout
+          /tmp/cu-issue-layout
+          for family in cu_loop cu_grid cu_vmem; do
+            make -C tier1/$family/hip PLATFORM=rocm all check-isa
+          done
+          if BENCH_PARAM_shape=k3_g64 tier1/cu_vmem/hip/cu_vmem >/tmp/cu-vmem.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "unsupported VMEM shape" /tmp/cu-vmem.log
+          if BENCH_PARAM_rounds=7 tier1/cu_loop/hip/cu_loop >/tmp/cu-loop.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "invalid numeric parameter: 7" /tmp/cu-loop.log
+      - name: Verify the linked loop placement kernels
+        run: |
+          make -C tier1/instruction_sequence/hip PLATFORM=rocm all check-isa
+          reject_sequence() {
+            expected="$1"
+            shift
+            if env "$@" tier1/instruction_sequence/hip/instruction_sequence >/tmp/sequence-reject.log 2>&1; then
+              exit 1
+            fi
+            grep -Fx "FAIL: $expected" /tmp/sequence-reject.log
+          }
+          reject_sequence "unsupported instruction_gap" BENCH_PARAM_instruction_gap=5
+          reject_sequence "unsupported num_waves" BENCH_PARAM_num_waves=2
+          reject_sequence "layout does not match pattern" BENCH_PARAM_pattern=loop_layout BENCH_PARAM_layout=head_offset_8
+          make -C tier1/loop_wait/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
+          /opt/rocm/lib/llvm/bin/llvm-objdump -d --mcpu=gfx942 tier1/loop_wait/hip/loop_wait_kernels.hsaco > /tmp/loop-wait.dis
+          python3 tests/loop_wait_layout_isa.py /tmp/loop-wait.dis
+          if BENCH_PARAM_layout=entry_offset_0 BENCH_PARAM_instruction=v_add_u32 BENCH_PARAM_ops_per_iter=4 tier1/loop_wait/hip/loop_wait >/tmp/loop-wait-reject.log 2>&1; then
+            exit 1
+          fi
+          grep -Fx "FAIL: entry_offset layouts require v_add_u32 and ops_per_iter=2" /tmp/loop-wait-reject.log

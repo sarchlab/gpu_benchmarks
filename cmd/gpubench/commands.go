@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -240,6 +242,10 @@ var validParamTypes = map[string]bool{
 	"int": true, "float": true, "string": true, "enum": true,
 }
 
+// validPlatforms are the platform names a manifest's optional "platforms"
+// list may contain: the values detectPlatform and --platform use.
+var validPlatforms = map[string]bool{"cuda": true, "rocm": true}
+
 // valueMatchesType reports whether a JSON-decoded value is compatible with a
 // declared params.json type. JSON numbers decode to float64, so "int" requires
 // an integral float64.
@@ -292,6 +298,71 @@ func checkDuplicateValues(vals []interface{}, prefix string) []string {
 	return out
 }
 
+// Exclusion terms refer to declared non-scaling values, using the same JSON types.
+func validateExclusions(raw interface{}, params []interface{}) []string {
+	rules, ok := raw.([]interface{})
+	if !ok {
+		return []string{"exclude_non_scaling must be an array"}
+	}
+	allowed := make(map[string][]interface{})
+	for _, item := range params {
+		param, _ := item.(map[string]interface{})
+		name, _ := param["name"].(string)
+		allowed[name], _ = param["values"].([]interface{})
+	}
+	var errs []string
+	for i, item := range rules {
+		rule, ok := item.(map[string]interface{})
+		if !ok || len(rule) == 0 {
+			errs = append(errs, fmt.Sprintf("exclude_non_scaling[%d] must be a non-empty object", i))
+			continue
+		}
+		for name, value := range rule {
+			if !slices.ContainsFunc(allowed[name], func(v interface{}) bool { return reflect.DeepEqual(v, value) }) {
+				errs = append(errs, fmt.Sprintf("exclude_non_scaling[%d]: unknown parameter or value for %q", i, name))
+			}
+		}
+	}
+	return errs
+}
+
+// Sweep groups must specify each workload dimension, never measurement controls.
+func validateSweepGroups(raw interface{}, sp map[string]interface{}, nsp []interface{}) []string {
+	groups, ok := raw.([]interface{})
+	if !ok || len(groups) == 0 {
+		return []string{"sweep_groups must be a non-empty array"}
+	}
+	allowed := map[string][]interface{}{}
+	for _, item := range append([]interface{}{sp}, nsp...) {
+		param, _ := item.(map[string]interface{})
+		name, _ := param["name"].(string)
+		if !measurementParams[name] {
+			allowed[name], _ = param["values"].([]interface{})
+		}
+	}
+	var errs []string
+	for i, item := range groups {
+		group, _ := item.(map[string]interface{})
+		if len(group) != len(allowed) {
+			errs = append(errs, fmt.Sprintf("sweep_groups[%d] must specify every workload dimension exactly once", i))
+		}
+		for name, values := range allowed {
+			label := fmt.Sprintf("sweep_groups[%d].%s", i, name)
+			subset, _ := group[name].([]interface{})
+			if len(subset) == 0 {
+				errs = append(errs, label+" must be a non-empty array")
+			}
+			errs = append(errs, checkDuplicateValues(subset, label)...)
+			for _, v := range subset {
+				if !slices.ContainsFunc(values, func(a interface{}) bool { return reflect.DeepEqual(a, v) }) {
+					errs = append(errs, label+" contains an undeclared value")
+				}
+			}
+		}
+	}
+	return errs
+}
+
 func validateParams(params map[string]interface{}, paramsPath string) (errs, warns []string) {
 	bdir := manifestBenchDir(paramsPath)
 	dirName := filepath.Base(bdir)
@@ -317,6 +388,17 @@ func validateParams(params map[string]interface{}, paramsPath string) (errs, war
 	}
 	if language, present := params["language"]; present && language != "cpp" && language != "python" {
 		errs = append(errs, "language must be cpp or python")
+	}
+	if platforms, present := params["platforms"]; present {
+		list, ok := platforms.([]interface{})
+		if !ok || len(list) == 0 {
+			errs = append(errs, "platforms must be a nonempty array")
+		}
+		for i, raw := range list {
+			if name, ok := raw.(string); !ok || !validPlatforms[name] {
+				errs = append(errs, fmt.Sprintf("platforms[%d] must be cuda or rocm", i))
+			}
+		}
 	}
 
 	// benchmark vs directory name
@@ -456,6 +538,14 @@ func validateParams(params map[string]interface{}, paramsPath string) (errs, war
 				}
 			}
 		}
+	}
+
+	if raw, present := params["sweep_groups"]; present {
+		errs = append(errs, validateSweepGroups(raw, sp, nspList)...)
+	}
+
+	if raw, present := params["exclude_non_scaling"]; present {
+		errs = append(errs, validateExclusions(raw, nspList)...)
 	}
 
 	// Duplicate name check
@@ -1109,6 +1199,9 @@ func cmdRun(args runArgs) int {
 	}
 
 	benchmarks := discoverBenchmarks(repoRoot, tier, args.suite, args.benchmark, plat)
+	if !args.dryRun {
+		benchmarks = availableBundles(benchmarks)
+	}
 	if len(benchmarks) == 0 {
 		eprint("No benchmarks found matching filters.")
 		return ExitNoBench
@@ -1416,7 +1509,7 @@ func cmdRun(args runArgs) int {
 						"USER_DEFINED_FOLDERS=1",
 						fmt.Sprintf("TRACES_FOLDER=%s", cfgTraceDir),
 						// Exclude the warmer. Benchmark-launched setup kernels,
-						// including cache_latency's untimed primer, remain in
+						// including pointer_chasing_scalar's untimed primer, remain in
 						// the raw capture and require correct replay accounting.
 						"BENCH_PARAM_vector_add_warmup=false",
 					)

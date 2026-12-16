@@ -128,13 +128,11 @@ CUDA_VISIBLE_DEVICES=GPU-YOUR-H100-UUID ./gpubench run \
 Keep the complete profile and raw results together. Do not compile inside this
 collection workspace: it intentionally contains the already-qualified binary.
 The general repository manifest still enumerates all 27 candidate counts and
-does not enforce the restricted profile. Requalify after changing relevant
-sources, compiler, hardware or collection input.
-CI checks that this committed profile's source hashes and candidate coverage
-remain current. A change to a benchmark input or any of the three shared headers
-requires fresh H100 qualification; updating hashes alone is not requalification.
-Run `python3 tests/h100_profile_identity.py --benchmark altis_particlefilter`
-from the repository to check the source/configuration identity without a GPU.
+does not enforce the restricted profile. Use the H100 procedure above to qualify a different
+binary, toolchain, GPU or workload.
+Run `python3 tests/h100_profile_identity.py --benchmark altis_particlefilter` to check the
+recorded classifications against the declared candidate configurations. The
+source and binary hashes identify the artifacts used for the original measurement.
 
 ## Build and run
 

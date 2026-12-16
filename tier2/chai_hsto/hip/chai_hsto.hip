@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification (compare GPU histogram against CPU reference)
     // -------------------------------------------------------------------
-    {
+    if (bench_cpu_verify()) {
         HIP_CHECK(hipMemcpy(h_histo, d_histo, histo_bytes, hipMemcpyDeviceToHost));
 
         std::vector<unsigned int> cpu_histo(NUM_BINS);

@@ -134,8 +134,8 @@ Promotion runs after expansion completes and owns each vertex's frontier and
 visited entries. Its shared completion flag uses atomic exchange. Kernel
 ordering separates all other conflicting accesses between levels.
 
-Both records include the actual `bfs_levels`, checked against the CPU reference,
-and logical work derived from that independent traversal: `frontier_edges`
+Both records include the actual `bfs_levels`. With CPU verification enabled,
+the benchmark checks the level count and reports three additional work counters: `frontier_edges`
 counts outgoing edges of reachable vertices, `discovery_atomics` counts edges
 from level d to level d+1 (including duplicates), and `promotion_atomics` counts
 newly reached vertices other than the source. These counts are invariant under

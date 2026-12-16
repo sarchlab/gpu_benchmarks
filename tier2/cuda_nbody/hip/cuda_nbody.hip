@@ -247,8 +247,8 @@ int main(int argc, char** argv) {
 
     char params[160];
     snprintf(params, sizeof(params),
-             "\"bodies\":%d,\"timesteps\":%d,\"verification\":\"full_cpu_v1\"",
-             N, timesteps);
+             "\"bodies\":%d,\"timesteps\":%d,\"verification\":\"%s\"",
+             N, timesteps, bench_verification_label("full_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -296,39 +296,43 @@ int main(int argc, char** argv) {
     // Verify the actual measured final state, including every integration step.
     // Reuse the host buffers: measured state replaces initialization copies;
     // the pristine copies become the complete CPU trajectory.
-    HIP_CHECK(hipMemcpy(h_pos.data(), final_positions, bytes, hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(h_vel.data(), d_vel, bytes, hipMemcpyDeviceToHost));
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_pos.data(), final_positions, bytes, hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(h_vel.data(), d_vel, bytes, hipMemcpyDeviceToHost));
+    }
     bool verify_ok = true;
-    try {
-        for (int t = 0; t < timesteps; ++t)
-            nbody_cpu(h_pos_orig.data(), h_vel_orig.data(), N);
+    if (bench_cpu_verify()) {
+        try {
+            for (int t = 0; t < timesteps; ++t)
+                nbody_cpu(h_pos_orig.data(), h_vel_orig.data(), N);
 
-        int errors = 0;
-        for (int i = 0; i < N; ++i) {
-            const bool position_ok = nbody_vector_matches(h_pos[i], h_pos_orig[i]);
-            const bool velocity_ok = nbody_vector_matches(h_vel[i], h_vel_orig[i]);
-            if (!position_ok || !velocity_ok) {
-                if (errors < 10) {
-                    fprintf(stderr, "Mismatch at body %d: position=%s velocity=%s\n",
-                            i, position_ok ? "ok" : "bad", velocity_ok ? "ok" : "bad");
-                    if (!position_ok)
-                        fprintf(stderr, "  position GPU=(%.9g,%.9g,%.9g,%.9g) CPU=(%.9g,%.9g,%.9g,%.9g)\n",
-                                h_pos[i].x, h_pos[i].y, h_pos[i].z, h_pos[i].w,
-                                h_pos_orig[i].x, h_pos_orig[i].y, h_pos_orig[i].z, h_pos_orig[i].w);
-                    if (!velocity_ok)
-                        fprintf(stderr, "  velocity GPU=(%.9g,%.9g,%.9g,%.9g) CPU=(%.9g,%.9g,%.9g,%.9g)\n",
-                                h_vel[i].x, h_vel[i].y, h_vel[i].z, h_vel[i].w,
-                                h_vel_orig[i].x, h_vel_orig[i].y, h_vel_orig[i].z, h_vel_orig[i].w);
+            int errors = 0;
+            for (int i = 0; i < N; ++i) {
+                const bool position_ok = nbody_vector_matches(h_pos[i], h_pos_orig[i]);
+                const bool velocity_ok = nbody_vector_matches(h_vel[i], h_vel_orig[i]);
+                if (!position_ok || !velocity_ok) {
+                    if (errors < 10) {
+                        fprintf(stderr, "Mismatch at body %d: position=%s velocity=%s\n",
+                                i, position_ok ? "ok" : "bad", velocity_ok ? "ok" : "bad");
+                        if (!position_ok)
+                            fprintf(stderr, "  position GPU=(%.9g,%.9g,%.9g,%.9g) CPU=(%.9g,%.9g,%.9g,%.9g)\n",
+                                    h_pos[i].x, h_pos[i].y, h_pos[i].z, h_pos[i].w,
+                                    h_pos_orig[i].x, h_pos_orig[i].y, h_pos_orig[i].z, h_pos_orig[i].w);
+                        if (!velocity_ok)
+                            fprintf(stderr, "  velocity GPU=(%.9g,%.9g,%.9g,%.9g) CPU=(%.9g,%.9g,%.9g,%.9g)\n",
+                                    h_vel[i].x, h_vel[i].y, h_vel[i].z, h_vel[i].w,
+                                    h_vel_orig[i].x, h_vel_orig[i].y, h_vel_orig[i].z, h_vel_orig[i].w);
+                    }
+                    ++errors;
                 }
-                ++errors;
             }
+            verify_ok = errors == 0;
+            fprintf(stderr, "%s (verified %d bodies, %d timesteps, positions and velocities, %d mismatches)\n",
+                    verify_ok ? "PASS" : "FAIL", N, timesteps, errors);
+        } catch (const std::exception& error) {
+            fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
+            verify_ok = false;
         }
-        verify_ok = errors == 0;
-        fprintf(stderr, "%s (verified %d bodies, %d timesteps, positions and velocities, %d mismatches)\n",
-                verify_ok ? "PASS" : "FAIL", N, timesteps, errors);
-    } catch (const std::exception& error) {
-        fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
-        verify_ok = false;
     }
 
     HIP_CHECK(hipFree(d_pos));

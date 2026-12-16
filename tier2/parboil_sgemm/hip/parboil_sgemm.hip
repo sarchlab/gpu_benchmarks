@@ -153,8 +153,8 @@ int main(int argc, char** argv)
 
     char params[160];
     snprintf(params, sizeof(params),
-             "\"size\":%d,\"verification\":\"full_cpu_v1\"",
-             N);
+             "\"size\":%d,\"verification\":\"%s\"",
+             N, bench_verification_label("full_cpu_v1"));
 
     // Single timed launch (bench_run_once): the kernel rewrites C in place
     // (beta*C term), but it runs exactly once per process, so no reset is
@@ -168,31 +168,34 @@ int main(int argc, char** argv)
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // Verify every measured output after timing; no skipped sizes or GPU rerun.
-    bool verify_ok = false;
-    try {
-        // h_ref retains pristine C; d_C holds the one measured update.
-        HIP_CHECK(hipDeviceSynchronize());
-        HIP_CHECK(hipMemcpy(h_C, d_C, bytes, hipMemcpyDeviceToHost));
-        gemm_cpu(h_A, h_B, h_ref, N, N, N, alpha, beta);
+    bool verify_ok = true;
+    if (bench_cpu_verify()) {
+        try {
+            // h_ref retains pristine C; d_C holds the one measured update.
+            HIP_CHECK(hipDeviceSynchronize());
+            HIP_CHECK(hipMemcpy(h_C, d_C, bytes, hipMemcpyDeviceToHost));
+            gemm_cpu(h_A, h_B, h_ref, N, N, N, alpha, beta);
 
-        const size_t count = (size_t)N * N;
-        size_t errors = 0;
-        for (size_t i = 0; i < count; ++i) {
-            float diff = fabsf(h_C[i] - h_ref[i]);
-            if (!std::isfinite(h_C[i]) || !std::isfinite(h_ref[i]) ||
-                diff > 1e-3f * fabsf(h_ref[i]) + 1e-4f) {
-                if (errors < 10) {
-                    fprintf(stderr, "Mismatch at %zu: got %f, expected %f\n",
-                            i, h_C[i], h_ref[i]);
+            const size_t count = (size_t)N * N;
+            size_t errors = 0;
+            for (size_t i = 0; i < count; ++i) {
+                float diff = fabsf(h_C[i] - h_ref[i]);
+                if (!std::isfinite(h_C[i]) || !std::isfinite(h_ref[i]) ||
+                    diff > 1e-3f * fabsf(h_ref[i]) + 1e-4f) {
+                    if (errors < 10) {
+                        fprintf(stderr, "Mismatch at %zu: got %f, expected %f\n",
+                                i, h_C[i], h_ref[i]);
+                    }
+                    errors++;
                 }
-                errors++;
             }
+            verify_ok = errors == 0;
+            fprintf(stderr, "%s: %zu mismatches in %zu values\n",
+                    verify_ok ? "PASS" : "FAIL", errors, count);
+        } catch (const std::exception& error) {
+            verify_ok = false;
+            fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
         }
-        verify_ok = errors == 0;
-        fprintf(stderr, "%s: %zu mismatches in %zu values\n",
-                verify_ok ? "PASS" : "FAIL", errors, count);
-    } catch (const std::exception& error) {
-        fprintf(stderr, "FAIL: complete CPU reference unavailable: %s\n", error.what());
     }
 
     HIP_CHECK(hipFree(d_A));

@@ -250,8 +250,8 @@ int main(int argc, char** argv) {
 
     char params[256];
     snprintf(params, sizeof(params),
-             "\"points\":%d,\"features\":%d,\"clusters\":%d,\"max_iter\":%d,\"threads_per_block\":%d,\"verification\":\"full_cpu_fma_trajectory_v1\"",
-             npoints, nfeatures, nclusters, max_iter, num_threads);
+             "\"points\":%d,\"features\":%d,\"clusters\":%d,\"max_iter\":%d,\"threads_per_block\":%d,\"verification\":\"%s\"",
+             npoints, nfeatures, nclusters, max_iter, num_threads, bench_verification_label("full_cpu_fma_trajectory_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -331,7 +331,7 @@ int main(int argc, char** argv) {
     bool verified = run_pass();
     // All verification is after measured work. References consume only pristine
     // row-major features and initial centers; no GPU output feeds the oracle.
-    if (verified) {
+    if (verified && bench_cpu_verify()) {
         size_t values = 0, mismatches = 0;
         auto check_float = [&](const char* field, size_t at, float actual, float expected) {
             ++values;

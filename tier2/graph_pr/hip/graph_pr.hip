@@ -239,8 +239,8 @@ int main(int argc, char** argv) {
     char params[160];
     snprintf(params, sizeof(params),
              "\"vertices\":%d,\"degree\":%d,\"pr_iterations\":%d,"
-             "\"verification\":\"full_cpu_v1\"",
-             vertices, degree, pr_iterations);
+             "\"verification\":\"%s\"",
+             vertices, degree, pr_iterations, bench_verification_label("full_cpu_v1"));
 
     float base_rank = (1.0f - damping) / (float)N;
     int blockSize = 256;
@@ -298,7 +298,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------
     // Verification (compare GPU result with CPU reference)
     // -------------------------------------------------------------------
-    {
+    if (bench_cpu_verify()) {
         std::vector<float> h_gpu_rank(N);
         HIP_CHECK(hipMemcpy(h_gpu_rank.data(), d_rank_a, N * sizeof(float), hipMemcpyDeviceToHost));
 

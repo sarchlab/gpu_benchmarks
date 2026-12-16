@@ -18,7 +18,7 @@ The suite is designed to cover the widest possible diversity of GPU compute and 
 
 ## Overview
 
-This suite contains **123 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
+This suite contains **130 benchmarks across five tiers** of increasing complexity and scope, allowing researchers and engineers to evaluate GPU hardware and software stacks at every level — from raw memory bandwidth to end-to-end ML training throughput.
 
 ---
 
@@ -34,20 +34,20 @@ The rules split cleanly by implementation language: everything that matters when
 
 1. **Preserve the upstream algorithm; source-level identity is not required.** A Tier 2 benchmark may be an independent HIP/CUDA reimplementation rather than a copy of the upstream source. It is faithful when it preserves the upstream workload's problem definition, mathematical operations or recurrence, algorithmic stages and data dependencies, boundary and termination rules, and asymptotic work and parameter scaling. Exact source text, host scaffolding, memory layout, tiling, thread/block mapping, and kernel decomposition may differ, and portability or correctness fixes are allowed, provided they do not change those algorithmic semantics. Material implementation differences must be documented. Omitting a defining stage, substituting a different algorithm or numerical problem, changing update or convergence semantics, moving defining GPU work out of the measured workload, or changing how work scales is not faithful; such a variant must be brought into alignment or identified as a different benchmark rather than presented as the upstream workload.
 
-2. **HIP and CUDA share one source.** Each benchmark is a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs.
+2. **HIP and CUDA share one source.** A portable benchmark uses a single `.hip` file that compiles under both `hipcc` (AMD) and `nvcc` (NVIDIA) via `common_hip/hip_cuda_compat.h`. There are no per-vendor copies that could diverge or acquire vendor-specific overhead. Tier 1 and Tier 2 additionally keep a native CUDA port of each portable benchmark in `<bench>/cuda/` (next to the original `<bench>/hip/`); it is a rename-only translation of the HIP source and is what `gpubench --platform cuda` runs. Benchmarks with gfx942-specific assembly declare `"platforms": ["rocm"]` in their manifests.
 
-3. **Minimize common code; keep it header-only.** The shared infrastructure is three headers (`common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h`, `common_hip/bench_warmup.h`) — nothing to build or link separately, so every benchmark compiles standalone with one compiler invocation.
+3. **Shared infrastructure is header-only.** Portable benchmarks use `common_hip/hip_cuda_compat.h`, `common_hip/bench_timing.h` and `common_hip/bench_warmup.h`. The gfx942 assembly benchmarks `instruction_cost`, `instruction_sequence` and `loop_wait` also share `common_hip/gfx942_loop_kernels.h` and `common_hip/gfx942_loop_host.h`. Their Makefiles assemble and embed code objects. The two legacy patterns of `instruction_sequence` reuse the `loop_wait` host header and assembly source, building the objects in their own directory.
 
 **Measurement:**
 
-4. **One measurement per execution.** A benchmark binary executes its operation **exactly once** and times it — no in-program warmup or iteration loop. The single run is the **full algorithm**: an iterative benchmark still runs its complete algorithm (BFS its whole traversal, k-means its whole `max_iter` refinement, a stencil all its timesteps) — "once" means the algorithm is not *repeated*, not that it is truncated. The untimed `cache_latency` primer is an explicit entry-policy exception described below.
+4. **One measurement per execution.** A benchmark binary executes its operation **exactly once** and times it — no in-program warmup or iteration loop. The single run is the **full algorithm**: an iterative benchmark still runs its complete algorithm (BFS its whole traversal, k-means its whole `max_iter` refinement, a stencil all its timesteps) — "once" means the algorithm is not *repeated*, not that it is truncated. The untimed pointer-chase primer is an explicit entry-policy exception described below.
 
 5. **Cold cache, warm clock is the default entry policy.** Immediately before the timed operation, run the **vector-add warmer**: a grid-stride read-modify-write kernel over a 768 MiB scratch buffer, repeated toward a target of **~100 ms of sustained load**.
 
    - Sustained ALU and memory traffic is intended to raise clocks from idle.
    - Touching the separate scratch buffer is intended to evict the benchmark's working set from the last-level cache without priming its own buffers.
 
-   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`cache_latency`](tier1/cache_latency/hip/README.md) runs the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
+   Verify that the scratch footprint exceeds the relevant cache capacity and qualify clock/cache effects on the target GPU. Benchmarks whose subject requires resident data must document their entry-policy exception. [`pointer_chasing_scalar`](tier1/pointer_chasing_scalar/hip/README.md) and [`pointer_chasing_vector`](tier1/pointer_chasing_vector/hip/README.md) run the warmer first, then an untimed pointer-chase primer, then the timed chase. The primer remains when the warmer is disabled and must be replayed without counting its time in a simulator; actual cache residency still requires target qualification. The warmer is controlled by one measurement parameter read from the environment:
 
    | Parameter | Env var | Default | Meaning |
    |-----------|---------|---------|---------|
@@ -89,19 +89,117 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 
 4. **Store raw, derive downstream.** Every run's parameters, per-kernel times, and summary land in SQLite exactly as emitted; GFLOPS/GB/s/latency are computed later by analysis scripts, never at collection time.
 
-5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `cache_latency`'s untimed primer. Replay must preserve its primed state while excluding primer work from measured latency; see the [cache-latency replay requirements](tier1/cache_latency/hip/README.md).
+5. **Traces omit the warmer.** During NVBit trace collection the harness forces `vector_add_warmup=false`. The raw capture retains benchmark-launched kernels, including `pointer_chasing_scalar`'s untimed primer. On ROCm, the same replay rule applies to both `pointer_chasing_scalar` and `pointer_chasing_vector`. Replay the primer to establish cache state and exclude its time from measured latency. See the [cache-latency replay requirements](tier1/pointer_chasing_scalar/hip/README.md).
+
+### Notes for MI300X data collection
+
+**Collect the ROCm Tier 1 and Tier 2 calibration suite.** From a checkout on a Linux
+ROCm host with the [build prerequisites](#prerequisites), Go 1.24+, Python 3,
+`rocprofv3`, `amd-smi`, and access to set and restore the GPU clock, run:
+
+```sh
+python3 scripts/collect_rocm.py --output dispatch-collection
+```
+
+The script builds the benchmarks, sweeps all declared scaling and non-scaling
+configurations and runs **seven independent processes per configuration** under
+`rocprofv3 --kernel-trace`. Each starts the suite’s independent vector-add
+warmer on scratch memory in the benchmark process before measuring. No target
+workload is replayed for clock warmup. The scalar/vector pointer chases retain
+their intentional chain primers. All algorithm stages and the original trace
+CSVs, including repeated launches, primers and scratch warmers, are preserved.
+The wide and sustained bandwidth wrappers keep their own profiler trace.
+Timing uses dispatch timestamps without performance counters or ATT.
+Full ROCm calibration skips the CPU reference and result comparison by default.
+Pass `--cpu-verify on` to run them. Direct benchmark runs still verify by
+default. Both modes retain the GPU workload, required host computations, HIP
+error checks, and trace validation. The collection records the selected mode
+in `collection/collection.json`. Resume with the same mode and benchmark
+sources. For an interrupted v1.3.1 campaign, finish on that checkout, or use
+a new output directory for a v1.3.2 timing campaign.
+
+On a multi-GPU host, supply `--gpu HIP_INDEX` with device visibility masks
+unset. The script resolves that index to its PCI address, exposes only that
+GPU to the workloads, saves its initial GFX limits and performance level,
+sets both bounds to 1,680 MHz by default, and verifies the readback (all eight
+GFX domains on MI300X). Override the requested frequency with `--clock-mhz`.
+`clocks.jsonl` records configured bounds and actual frequency samples during
+the sweep. The sampled frequency can differ from the requested limits.
+Completion, benchmark failure and handled interruptions restore the prior state.
+Run on an exclusively available GPU with no competing clock controls.
+
+For a shorter campaign select `--tier` or `--benchmark`, or override
+`--reps`. Run the same command with the same output directory after stopping the previous
+collector. An empty directory starts a new sweep. An existing campaign skips
+successful repetitions with recorded trace files and reruns failed, incomplete,
+and missing repetitions. The plan, repetition count, host, GPU, clock setting
+and profiler version must match. Across collector revisions, resuming also
+requires the original commit to be available locally and the benchmark sources
+and CPU verification mode to match.
+Use a different output directory to repeat a campaign from scratch. Individual failures are retained in the run log; remaining cases
+continue and the command exits nonzero if any repetition failed. Send the whole
+**dispatch-collection/** directory, including the clock log and the `collection/`
+subdirectory with `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.
+
+For separate collection across any of the five ROCm tiers, use
+`go run ./cmd/gpubench collect-dispatches --output all-tier-dispatches`.
+That generic command leaves clocks alone and uses each manifest’s warmup
+settings. Tier 3–5 workloads need their own libraries, models or services.
+
+**Use returned data in MGPUSim.** From this repository, supply the current
+MGPUSim hardware reference as a template for simulator arguments and expected
+launches. Repeat `--template` for other reference sources in the release plan.
+
+```sh
+python3 scripts/export_dispatch_reference.py dispatch-collection/collection \
+  --template ../mgpusim/gpu_perf_scripts/calibration/release/mi300x-v1.2.json.gz \
+  --output collaborator-reference.json.gz
+```
+
+Use the resulting file with the release calibration workflow script's
+`--reference` option. The exporter computes each launch ordinal’s median of
+the independent `End_Timestamp - Start_Timestamp` values in nanoseconds. It
+checks launch names, geometry and order, retains separate same-name launches,
+and excludes the first (primer) launch for scalar/vector pointer chasing.
+Each exported case records whether the raw trace showed a vector-add warmer
+completing before the first target on its GPU. Explicitly contradictory
+warmup settings, inconsistent launches and ambiguous submission order reject
+that case; templates lacking historical warmup metadata provide no evidence
+of the old warmup state. The export reports rejected and incomplete cases
+while preserving valid cases. All raw measurements remain available.
+Coverage follows the hardware manifests: dedicated MGPUSim campaigns such
+as the extended cache-line stride and loop-head layout sweeps have additional
+points outside those manifests. No template
+timings enter the new reference.
+
+Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0) on 2026-11-26:
+
+- **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.
+- **Without a cap the clock depends on load:** about 130 MHz idle, 2100 MHz with one wavefront, about 1930 MHz with the whole GPU busy at its 750 W power cap, and the kernel that follows the warmer is slower for roughly its first millisecond.
+- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `pointer_chasing_scalar` launches `pointer_chase_kernel` twice, and `pointer_chasing_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
+- **Clear stray `BENCH_PARAM_*` variables** from the shell first; a benchmark reads all of them, including parameters the sweep does not set.
 
 ---
+
+Benchmark names used in earlier collections map to the current names below. Kernel symbols in profiler output are stable across the rename.
+
+| Earlier name | Current name |
+|---|---|
+| `strided_access` | `strided_read` |
+| `strided_store` | `strided_write` |
+| `cache_latency` | `pointer_chasing_scalar` |
+| `cache_latency_vector` | `pointer_chasing_vector` |
+| `vmem_group` | `grouped_memory_access` |
 
 ## 5-Tier Structure
 
 | Tier | Name | Description |
 |------|------|-------------|
-| **Tier 1** | Microbenchmarks | Low-level hardware characterization: memory bandwidth, compute throughput (FP32/FP64/FP16/INT32), cache latency, PCIe transfer rates, atomic ops, warp shuffles |
+| **Tier 1** | Microbenchmarks | Low-level hardware characterization: memory bandwidth, compute throughput (FP32/FP64/FP16/INT32), cache latency, code-fetch latency, PCIe transfer rates, atomic ops, warp shuffles |
 | **Tier 2** | Application Benchmarks | Classic GPU benchmark suites: SHOC, PolyBench-GPU, Rodinia, Parboil, HeteroMark, CUDA SDK Extended, NPB-GPU, Altis, Lonestar GPU, Graph Analytics, Chai; financial workloads with unresolved upstream attribution |
 | **Tier 3** | Library Benchmarks | Vendor and third-party library kernels: cuBLAS, CUTLASS, cuFFT, cuSPARSE, cuDNN |
-| **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, BabelStream |
-| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, DeepSeek, Qwen, GLM, Phi, Mistral, gpt-oss, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
+| **Tier 4** | Alternative Languages | Non-CUDA implementations: Triton, TLX, FlyDSL, BabelStream |
+| **Tier 5** | ML Workloads | End-to-end machine learning training/inference and LLM benchmarks: ResNet-50, BERT, GPT-2, ViT, NanoGPT, SDPA, torch.compile, vLLM, llama.cpp, Ollama, LLaMA, TinyStories, SmolLM2, DeepSeek, Qwen, GLM, Phi, Mistral, gpt-oss, BERT fine-tune, Whisper, Stable Diffusion, MoE, RAG, CoT, Multi-Agent, SDXL, GPT-NeoX, DLRM, GNN, GPT-J, RetinaNet, UNet3D |
 
 ---
 
@@ -111,21 +209,46 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (13)
+├── tier1/                          # Microbenchmarks (25)
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
 │   ├── fp64_throughput/
 │   ├── fp16_throughput/
 │   ├── int32_throughput/
-│   ├── cache_latency/
+│   ├── pointer_chasing_scalar/
+│   ├── pointer_chasing_vector/       # gfx942 dependent VMEM pointer chase
+│   ├── instruction_pointer_chase/   # gfx942 dependent branch chain
+│   ├── instruction_startup/         # gfx942 empty dispatch with a PC conditioner
+│   ├── instruction_page_chase/      # gfx942 fixed-work virtual-region sweep
+│   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
 │   ├── mixbench/
 │   ├── shared_mem_bandwidth/
 │   ├── atomic_operations/
 │   ├── warp_shuffle/
-│   └── empty_kernel/
+│   ├── empty_kernel/
+│   ├── instruction_sequence/       # ROCm only: matched gfx942 producer/consumer pairs
+│   ├── instruction_cost/           # ROCm only: hand-written gfx942 assembly kernels
+│   ├── strided_read/       # ROCm only: wave64 dword reads at controlled lane strides
+│   ├── loop_wait/                  # ROCm only: hand-written gfx942 assembly kernels
+│   ├── cu_loop/                    # gfx942 loop control and dependencies
+│   ├── natural_workgroup_placement/ # unmasked gfx942 leader-wave placement by grid shape
+│   ├── cu_grid/                    # fixed-work control and empty grid scaling
+│   ├── cu_vmem/                    # grouped VMEM concurrency
+│   ├── l2_index_placement/         # fixed-VA fast and slow XOR rings
+│   ├── l2_index_probe/             # gfx942 one-lane L2 index probe
+│   ├── sequential_memory_scan/     # gfx942 one-lane sequential reads after H2D
+│   ├── h2d_overwrite/              # gfx942 first/second read after host overwrite
+│   ├── global_memory_concurrency/  # gfx942 full-line reads/writes and matched controls
+│   ├── xcd_line_handoff/    # gfx942 workgroups sharing sectors across dispatches
+│   ├── strided_write/              # ROCm only: wave64 dword stores at controlled lane strides
+│   ├── strided_store_arbitration/  # gfx942 store address phase and CU placement
+│   ├── wide_memory/                # gfx942 vector width and matched single-workgroup writes
+│   ├── sustained_memory/           # gfx942 packed bandwidth versus interval between drains
+│   ├── memory_level_bandwidth/     # gfx942 bandwidth across cache capacities versus CUs
+│   └── grouped_memory_access/       # One-wave gfx942 read and write group timing
 ├── tier2/                          # Application benchmarks (61)
 │   ├── Makefile                    # builds <bench>/cuda (NVIDIA) or <bench>/hip (ROCm)
 │   │                               # each <bench>/ holds hip/ (HIP source) and cuda/ (native CUDA port)
@@ -190,11 +313,24 @@ gpu_benchmarks/
 │   ├── graph_tc/
 │   ├── chai_hsto/
 │   └── chai_cedd/
-├── tier3/                          # Library benchmarks (11)
+├── tier3/                          # Library benchmarks (12)
 │   ├── Makefile
 │   ├── cublas_sgemm/
 │   ├── cublas_dgemm/
 │   ├── cublas_hgemm/
+│   ├── aiter_rmsnorm/
+│   ├── aiter_flash_attention/
+│   ├── aiter_paged_attention/
+│   ├── aiter_moe_topk/
+│   ├── aiter_per_token_quant/
+│   ├── aiter_rope/
+│   ├── aiter_silu_and_mul/
+│   ├── hipblaslt_gemm/
+│   ├── miopen/
+│   ├── rocblas/
+│   ├── rocfft/
+│   ├── rocprim/
+│   ├── rocsparse/
 │   ├── cublas_gemv/
 │   ├── cublas_batched_gemm/
 │   ├── cudnn_conv/
@@ -203,16 +339,17 @@ gpu_benchmarks/
 │   ├── cufft_2d/
 │   ├── cusparse_spmv/
 │   └── cutlass_gemm/
-├── tier4/                          # Alternative language benchmarks (7)
+├── tier4/                          # Alternative language benchmarks (8)
 │   ├── Makefile
 │   ├── babelstream/
+│   ├── dsl/
 │   ├── triton_vector_add/
 │   ├── triton_gemm/
 │   ├── triton_softmax/
 │   ├── triton_layer_norm/
 │   ├── triton_dropout/
 │   └── triton_flash_attention/
-├── tier5/                          # ML workloads (32)
+├── tier5/                          # ML workloads (34)
 │   ├── Makefile
 │   ├── resnet50_train/
 │   ├── resnet50_infer/
@@ -226,6 +363,8 @@ gpu_benchmarks/
 │   ├── vllm_offline/
 │   ├── llamacpp_bench/
 │   ├── ollama_bench/
+│   ├── tinystories_inference/
+│   ├── smollm2_inference/
 │   ├── llama_inference/
 │   ├── deepseek_inference/
 │   ├── qwen_inference/
@@ -267,7 +406,12 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `fp64_throughput` | GFLOPS | Double-precision FP64 FMA throughput (declared grid: one block) |
 | `fp16_throughput` | GFLOPS | Half-precision FP16 FMA throughput (declared grid: one block) |
 | `int32_throughput` | GIOPS | Integer INT32 multiply-add throughput (declared grid: one block) |
-| `cache_latency` | ns | L1/L2/global cache latency via pointer-chasing |
+| `pointer_chasing_scalar` | ns | L1/L2/global cache latency via pointer-chasing |
+| `pointer_chasing_vector` | ns/dependent wave step | [Primed dependent vector memory latency on gfx942](tier1/pointer_chasing_vector/hip/README.md) |
+| `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |
+| `instruction_startup` | ns, cycles | [Empty-dispatch first issue with matched PC conditioners](tier1/instruction_startup/hip/README.md) |
+| `instruction_page_chase` | ns/traversal | [Fixed-work branch chain distributed across virtual code regions](tier1/instruction_page_chase/hip/README.md) |
+| `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |
 | `shared_mem_bandwidth` | GB/s | Shared/threadgroup memory bandwidth (single SM/CU) |
@@ -275,6 +419,24 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `warp_shuffle` | Gops/s | Warp/SIMD shuffle issue rate (single SM/CU, dependent chain) |
 | `cache_bandwidth` | GB/s | Cache-hierarchy bandwidth vs working-set size (shared/private modes) |
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
+| `instruction_sequence` | ns/iteration | [Matched gfx942 producer/consumer pairs](tier1/instruction_sequence/hip/README.md) with a controlled instruction gap and register dependencies, AMD ROCm only |
+| `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; AMD ROCm only |
+| `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |
+| `strided_read` | µs/dispatch | [One-workgroup gfx942 strided dword reads](tier1/strided_read/hip/README.md) across wave counts and lane strides on AMD ROCm |
+| `strided_write` | µs/dispatch | [One-workgroup gfx942 strided dword stores](tier1/strided_write/hip/README.md) across wave counts, lane strides and shared or private wave regions; AMD ROCm only |
+| `cu_loop`, `cu_grid`, `cu_vmem` | µs/dispatch | [CU loop, grid and grouped VMEM scaling](common_hip/cu_issue/README.md), using hand-written gfx942 kernels and matched controls |
+| `natural_workgroup_placement` | register IDs/workgroup | [Raw leader-wave hardware and XCC IDs](tier1/natural_workgroup_placement/hip/README.md) for linear and cubic grids |
+| `l2_index_placement` | ns/load | [XOR tile ring with independently selected backing windows](tier1/l2_index_placement/hip/README.md) |
+| `l2_index_probe` | ns/load | [Dependent reads with contrasting candidate L2 index patterns](tier1/l2_index_probe/hip/README.md) |
+| `sequential_memory_scan` | ns/dword | [One-lane sequential reads at 128-byte intervals after a host copy or GPU read/write](tier1/sequential_memory_scan/hip/README.md) |
+| `h2d_overwrite` | µs/dispatch | [First and second GPU reads after a pinned host overwrite](tier1/h2d_overwrite/hip/README.md) with disjoint-copy and sweep controls |
+| `global_memory_concurrency` | µs/dispatch | [Full-line read/write streams](tier1/global_memory_concurrency/hip/README.md) across payload sizes and offered workgroups, with matched controls |
+| `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, a separate-buffer control, and rotated 4 or 8 KiB chunks with read, write and in-place read/write consumers |
+| `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts |
+| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy |
+| `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts |
+| `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
+| `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits |
 
 ---
 
@@ -353,6 +515,19 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `cublas_sgemm` | cuBLAS | Single-precision GEMM |
 | `cublas_dgemm` | cuBLAS | Double-precision GEMM |
 | `cublas_hgemm` | cuBLAS | Half-precision GEMM |
+| [`aiter_rmsnorm`](tier3/aiter_rmsnorm/) | AITER OPUS (ROCm) | RMS normalization with optional out-of-place residual addition on MI300X |
+| [`aiter_flash_attention`](tier3/aiter_flash_attention/) | AITER (ROCm) | BF16 causal prefill with shared or per-head K/V on MI300X |
+| [`aiter_paged_attention`](tier3/aiter_paged_attention/) | AITER (ROCm) | BF16 GQA8 decode from paged K/V caches on MI300X |
+| [`aiter_moe_topk`](tier3/aiter_moe_topk/) | AITER (ROCm) | BF16 softmax MoE routing to two experts per token on MI300X |
+| [`aiter_per_token_quant`](tier3/aiter_per_token_quant/) | AITER (ROCm) | Dynamic per-token BF16 quantization to FP8 FNUZ or INT8 on MI300X |
+| [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X |
+| [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X |
+| [`miopen`](tier3/miopen/) | MIOpen (ROCm) | FP32 Conv2D, Conv3D and spatial BatchNorm inference on MI300X |
+| [`rocprim`](tier3/rocprim/) | rocPRIM (ROCm) | UInt32 reduction, inclusive scan, radix sort and histogram on MI300X |
+| [`rocsparse`](tier3/rocsparse/) | rocSPARSE (ROCm) | FP32 CSR SpMV, SpMM and numeric SpGEMM on MI300X |
+| [`rocfft`](tier3/rocfft/) | rocFFT (ROCm) | FP32 complex 1D, 2D and 3D forward transforms on MI300X |
+| [`rocblas`](tier3/rocblas/) | rocBLAS (ROCm) | FP32 GEMV, strided batched GEMV and FP64 GEMM on MI300X |
+| [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |
 | `cublas_gemv` | cuBLAS | Matrix-vector multiplication |
 | `cublas_batched_gemm` | cuBLAS | Batched GEMM |
 | `cudnn_conv` | cuDNN | Convolution (forward + backward) |
@@ -369,6 +544,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | Benchmark | Language/Framework | Description |
 |-----------|-------------------|-------------|
 | `babelstream` | OpenCL/HIP/SYCL | BabelStream memory bandwidth (multi-backend) |
+| [`dsl`](tier4/dsl/) | Triton, TLX, FlyDSL | 13 native gfx942 workloads compiled offline for MI300X |
 | `triton_vector_add` | Triton | Vector addition kernel |
 | `triton_gemm` | Triton | Matrix multiplication kernel |
 | `triton_softmax` | Triton | Fused softmax kernel |
@@ -393,6 +569,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `vllm_offline` | vLLM | Offline batch inference with PagedAttention |
 | `llamacpp_bench` | llama.cpp | llama.cpp subprocess inference throughput |
 | `ollama_bench` | Ollama | Ollama HTTP API inference throughput |
+| [`tinystories_inference`](tier5/llama_common/) | Native HIP | TinyLlamas Stories260K to Stories110M, prefill and greedy decode on gfx942 |
+| [`smollm2_inference`](tier5/llama_common/) | Native HIP | SmolLM2 135M and 360M, prefill and greedy decode on gfx942 |
 | `llama_inference` | PyTorch/Transformers | Llama 3.1 prefill, miniature (dense decoder) |
 | `deepseek_inference` | PyTorch/Transformers | DeepSeek-V4-Flash prefill, miniature (MoE, compressed sparse attention) |
 | `qwen_inference` | PyTorch/Transformers | Qwen4-35B-A3B prefill, miniature (MoE, linear + full attention) |
@@ -618,6 +796,10 @@ BENCH_PARAM_matrix_size=1024 BENCH_PARAM_block_size=16 ./benchmark
 - [`benchmark_report.md`](benchmark_report.md) — Research report: benchmark selection and rationale
 
 ---
+
+## Hardware diagnostics
+
+The [MI300X writeback interference diagnostic](diagnostics/mi300x_writeback/) uses independent waves to time an unrelated read during a candidate dirty eviction. It is run separately from the standard benchmark sweeps.
 
 ## License
 

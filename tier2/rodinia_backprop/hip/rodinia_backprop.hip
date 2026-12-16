@@ -379,13 +379,14 @@ int main(int argc, char** argv) {
     BackpropNetwork initial = net; // untimed snapshot, before the entry warmer
     BackpropLaps laps = run_backprop_epoch(net);
     char params[224];
-    snprintf(params, sizeof(params), "\"input\":%d,\"hidden\":%d,\"height\":%d,\"width\":%d,\"verification\":\"full_epoch_cpu_v1\"",
-             in, WIDTH, HEIGHT, WIDTH);
+    snprintf(params, sizeof(params), "\"input\":%d,\"hidden\":%d,\"height\":%d,\"width\":%d,\"verification\":\"%s\"",
+             in, WIDTH, HEIGHT, WIDTH, bench_verification_label("full_epoch_cpu_v1"));
     bench_emit_iter("bpnn_layerforward_CUDA", 0, &laps.forward, params);
     bench_emit_iter("bpnn_adjust_weights_cuda", 0, &laps.adjust, params);
     double total = laps.forward.gpu_ms + laps.adjust.gpu_ms;
     bench_emit_summary(total);
     fprintf(stderr, "forward = %.6f ms, adjust = %.6f ms, total GPU = %.6f ms\n",
             laps.forward.gpu_ms, laps.adjust.gpu_ms, total);
+    if (!bench_cpu_verify()) return EXIT_SUCCESS;
     return verify_backprop_epoch(initial,net,laps) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

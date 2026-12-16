@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,14 +30,19 @@ type NonScalingParam struct {
 
 // BenchmarkParams represents a parsed params.json.
 type BenchmarkParams struct {
-	Benchmark       string            `json:"benchmark"`
-	Tier            int               `json:"tier"`
-	Suite           string            `json:"suite"`
-	Description     string            `json:"description"`
-	ScalingParam    ScalingParam      `json:"scaling_param"`
-	NonScalingParams []NonScalingParam `json:"non_scaling_params"`
-	Kernels         []string          `json:"kernels"`
-	Language        string            `json:"language,omitempty"`
+	Benchmark         string                     `json:"benchmark"`
+	Tier              int                        `json:"tier"`
+	Suite             string                     `json:"suite"`
+	Description       string                     `json:"description"`
+	ScalingParam      ScalingParam               `json:"scaling_param"`
+	NonScalingParams  []NonScalingParam          `json:"non_scaling_params"`
+	ExcludeNonScaling []map[string]interface{}   `json:"exclude_non_scaling,omitempty"`
+	SweepGroups       []map[string][]interface{} `json:"sweep_groups,omitempty"`
+	Kernels           []string                   `json:"kernels"`
+	Language          string                     `json:"language,omitempty"`
+	// Platforms lists the platforms ("cuda", "rocm") the benchmark exists
+	// for. Empty means every platform.
+	Platforms []string `json:"platforms,omitempty"`
 
 	// Internal fields (not from JSON)
 	Dir        string `json:"-"`
@@ -52,6 +58,20 @@ func getLanguage(params *BenchmarkParams) string {
 		return "python"
 	}
 	return "cpp"
+}
+
+// supportsPlatform reports whether the benchmark exists for platform. A
+// manifest without a platforms list supports every platform.
+func (p *BenchmarkParams) supportsPlatform(platform string) bool {
+	if len(p.Platforms) == 0 {
+		return true
+	}
+	for _, supported := range p.Platforms {
+		if supported == platform {
+			return true
+		}
+	}
+	return false
 }
 
 // findRepoRoot walks up from executable location to find directory containing tier1/.
@@ -83,6 +103,30 @@ func findRepoRoot() string {
 	eprint("Error: cannot locate repo root (expected directory containing tier1/)")
 	os.Exit(ExitUsage)
 	return ""
+}
+
+// Offline kernel images are optional for unfiltered ROCm suite runs.
+// Discovery and dry runs remain independent of provisioned bundles.
+func bundleVariable(name string) string {
+	switch name {
+	case "dsl":
+		return "DSL_BUNDLE"
+	case "tinystories_inference", "smollm2_inference":
+		return "LLAMA_BUNDLE"
+	default:
+		return ""
+	}
+}
+
+func availableBundles(benchmarks []*BenchmarkParams) []*BenchmarkParams {
+	return slices.DeleteFunc(benchmarks, func(b *BenchmarkParams) bool {
+		key := bundleVariable(b.Benchmark)
+		if key != "" && os.Getenv(key) == "" {
+			eprint(fmt.Sprintf("Skipping Tier %d %s: set %s to the compiled bundle directory", b.Tier, b.Benchmark, key))
+			return true
+		}
+		return false
+	})
 }
 
 // Platform source variants. A benchmark either keeps a single source tree
@@ -165,7 +209,8 @@ func selectPlatformManifests(paths []string, platform string) []string {
 }
 
 // discoverBenchmarks finds all benchmarks matching the given filters, using
-// the source variant that matches platform ("cuda" or "rocm").
+// the source variant that matches platform ("cuda" or "rocm") and skipping
+// benchmarks whose manifest does not list that platform.
 func discoverBenchmarks(repoRoot string, tier *int, suite, benchmark, platform string) []*BenchmarkParams {
 	paths, err := manifestPaths(repoRoot)
 	if err != nil {
@@ -192,6 +237,9 @@ func discoverBenchmarks(repoRoot string, tier *int, suite, benchmark, platform s
 			continue
 		}
 		if benchmark != "" && params.Benchmark != benchmark {
+			continue
+		}
+		if !params.supportsPlatform(platform) {
 			continue
 		}
 
@@ -301,19 +349,7 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 	case len(sweepable) == 0:
 		nsDicts = []map[string]interface{}{{}}
 	case sweepNS:
-		names := make([]string, len(sweepable))
-		valLists := make([][]interface{}, len(sweepable))
-		for i, p := range sweepable {
-			names[i] = p.Name
-			valLists[i] = p.Values
-		}
-		for _, combo := range cartesianProduct(valLists) {
-			d := make(map[string]interface{})
-			for i, name := range names {
-				d[name] = combo[i]
-			}
-			nsDicts = append(nsDicts, d)
-		}
+		nsDicts = params.sweepAssignments(sweepable)
 	default:
 		d := make(map[string]interface{})
 		for _, p := range sweepable {
@@ -333,6 +369,9 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 			for k, v := range fixed {
 				nsDict[k] = v
 			}
+			if !params.includes(sv, nsDict) || excludedNS(nsDict, params.ExcludeNonScaling) {
+				continue
+			}
 			configs = append(configs, configPair{
 				ScalingValue: sv,
 				NSDict:       nsDict,
@@ -340,6 +379,45 @@ func generateConfigs(params *BenchmarkParams, sweepNS bool, scalingOverride []in
 		}
 	}
 	return configs
+}
+
+// Each sweep group describes one rectangle of the parameter space. Filtering
+// the regular expansion preserves CLI pins, ordering, and unique case keys.
+func (p *BenchmarkParams) includes(sv interface{}, ns map[string]interface{}) bool {
+	if p.SweepGroups == nil {
+		return true
+	}
+groups:
+	for _, group := range p.SweepGroups {
+		for name, values := range group {
+			v := ns[name]
+			if name == p.ScalingParam.Name {
+				v = sv
+			}
+			if !slices.Contains(values, v) {
+				continue groups
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// A partial assignment excludes a configuration when all named values match.
+func excludedNS(config map[string]interface{}, exclusions []map[string]interface{}) bool {
+	for _, rule := range exclusions {
+		match := true
+		for name, value := range rule {
+			if config[name] != value {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // coerceParamValue converts a CLI-provided string to the JSON-native type a
@@ -356,26 +434,39 @@ func coerceParamValue(s, typ string) interface{} {
 	return s
 }
 
-// cartesianProduct computes the cartesian product of multiple value lists.
-func cartesianProduct(lists [][]interface{}) [][]interface{} {
-	if len(lists) == 0 {
-		return [][]interface{}{{}}
-	}
-
-	result := [][]interface{}{{}}
-	for _, list := range lists {
-		var newResult [][]interface{}
-		for _, existing := range result {
-			for _, val := range list {
-				combo := make([]interface{}, len(existing)+1)
-				copy(combo, existing)
-				combo[len(existing)] = val
-				newResult = append(newResult, combo)
+// Walk in manifest order, pruning partial assignments that no sweep group
+// accepts. The full cartesian product can be much larger than the sweep.
+// Keeping the traversal independent of group order also handles overlaps.
+func (p *BenchmarkParams) sweepAssignments(params []NonScalingParam) []map[string]interface{} {
+	var rows []map[string]interface{}
+	current := make(map[string]interface{}, len(params))
+	var visit func(int, []map[string][]interface{})
+	visit = func(i int, groups []map[string][]interface{}) {
+		if i == len(params) {
+			row := make(map[string]interface{}, len(current))
+			for k, v := range current {
+				row[k] = v
 			}
+			rows = append(rows, row)
+			return
 		}
-		result = newResult
+		param := params[i]
+		for _, value := range param.Values {
+			var matches []map[string][]interface{}
+			for _, group := range groups {
+				if allowed, exists := group[param.Name]; !exists || slices.Contains(allowed, value) {
+					matches = append(matches, group)
+				}
+			}
+			if groups != nil && len(matches) == 0 {
+				continue
+			}
+			current[param.Name] = value
+			visit(i+1, matches)
+		}
 	}
-	return result
+	visit(0, p.SweepGroups)
+	return rows
 }
 
 // smallestScalingConfigs keeps only configs whose scaling value is among the n

@@ -78,22 +78,26 @@ int main(int argc,char** argv)try {
             "\"device_buffer_bytes\":%zu,\"host_input_reference_bytes\":%zu,"
             "\"algorithm\":\"altis_euler3d_rk3_v1\",\"input\":\"tetrahedral_perturbed_flow_v1\","
             "\"boundary\":\"y0_slip_wall_other_farfield\",\"precision\":\"fp32\","
-            "\"verification\":\"full_final_aux_cpu_fp64_v1\"",
+            "\"verification\":\"%s\"",
             p.cells,p.block,n,n/p.block,in.side,launches,static_cast<unsigned long long>(n)*launches,
-            device_bytes,54*bytes+std::min<size_t>(5*bytes,4*1024*1024));
+            device_bytes,54*bytes+std::min<size_t>(5*bytes,4*1024*1024), bench_verification_label("full_final_aux_cpu_fp64_v1"));
         if(written<0||static_cast<size_t>(written)>=sizeof(params))throw std::runtime_error("CFD metadata overflow");
         bench_emit_iter(names[k],0,&times[k],params);total+=times[k].gpu_ms;
     }
     bench_emit_summary(total);
     // No downloads, CPU references or verification launches interrupt the measured algorithm.
-    const cfd::Reference expected=cfd::reference(p,in);
-    size_t errors=0,printed=0;
-    errors+=verify_buffer("state",state,expected.state,printed);
-    errors+=verify_buffer("old",old,expected.old,printed);
-    errors+=verify_buffer("flux",flux,expected.flux,printed);
-    errors+=verify_buffer("factor",factor,expected.factor,printed);
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        const cfd::Reference expected=cfd::reference(p,in);
+        size_t errors=0,printed=0;
+        errors+=verify_buffer("state",state,expected.state,printed);
+        errors+=verify_buffer("old",old,expected.old,printed);
+        errors+=verify_buffer("flux",flux,expected.flux,printed);
+        errors+=verify_buffer("factor",factor,expected.factor,printed);
+        std::fprintf(stderr,"CFD verification: %s (verified %zu values: complete final state and last old/flux/factor buffers, including padding; %zu mismatches)\n",errors?"FAIL":"PASS",16*static_cast<size_t>(n),errors);
+        passed = errors == 0;
+    }
     HIP_CHECK(hipFree(state));HIP_CHECK(hipFree(old));HIP_CHECK(hipFree(flux));HIP_CHECK(hipFree(factor));
     HIP_CHECK(hipFree(areas));HIP_CHECK(hipFree(normals));HIP_CHECK(hipFree(neighbors));
-    std::fprintf(stderr,"CFD verification: %s (verified %zu values: complete final state and last old/flux/factor buffers, including padding; %zu mismatches)\n",errors?"FAIL":"PASS",16*static_cast<size_t>(n),errors);
-    return errors?1:0;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 } catch(const std::exception& e) { std::fprintf(stderr,"FAIL: CFD setup/reference unavailable: %s\n",e.what());return 1; }

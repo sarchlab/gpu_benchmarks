@@ -325,8 +325,8 @@ int main(int argc, char** argv) {
 
     char params[128];
     snprintf(params, sizeof(params),
-             "\"size\":%d,\"block_size\":%d,\"verification\":\"full_cpu_v1\"",
-             size, block_size);
+             "\"size\":%d,\"block_size\":%d,\"verification\":\"%s\"",
+             size, block_size, bench_verification_label("full_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -367,7 +367,7 @@ int main(int argc, char** argv) {
     // Verification (compare every measured ciphertext byte with CPU AES)
     // -------------------------------------------------------------------
     bool verify_ok = true;
-    {
+    if (bench_cpu_verify()) {
         HIP_CHECK(hipMemcpy(h_data, d_data, data_bytes, hipMemcpyDeviceToHost));
 
         size_t errors = 0;

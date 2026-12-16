@@ -1,0 +1,146 @@
+{
+  "benchmark": "strided_write",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measures repeated gfx942 vector 4-byte stores to memory the kernel has not primed. One store instruction is outstanding per wave; waves either share one set of lane addresses or each use a private region.",
+  "platforms": [
+    "rocm"
+  ],
+  "scaling_param": {
+    "name": "writes_per_lane",
+    "description": "Number of stores per lane in the timed loop.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      64,
+      512
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "num_waves",
+      "description": "Number of full wave64 wavefronts in the single workgroup.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ]
+    },
+    {
+      "name": "lane_stride_bytes",
+      "description": "Byte spacing between the dwords stored by consecutive lanes. Zero makes all lanes store to one dword.",
+      "type": "int",
+      "default": 4,
+      "values": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36,
+        40,
+        44,
+        48,
+        52,
+        56,
+        60,
+        64,
+        68,
+        72,
+        76,
+        80,
+        84,
+        88,
+        92,
+        96,
+        100,
+        104,
+        108,
+        112,
+        116,
+        120,
+        124,
+        128,
+        132,
+        136,
+        140,
+        144,
+        148,
+        152,
+        156,
+        160,
+        164,
+        168,
+        172,
+        176,
+        180,
+        184,
+        188,
+        192,
+        196,
+        200,
+        204,
+        208,
+        212,
+        216,
+        220,
+        224,
+        228,
+        232,
+        236,
+        240,
+        244,
+        248,
+        252,
+        256,
+        1024,
+        2048,
+        4096,
+        16384,
+        524288
+      ]
+    },
+    {
+      "name": "cache_policy",
+      "description": "T uses the default store policy; NT sets the gfx942 non-temporal bit.",
+      "type": "enum",
+      "default": "T",
+      "values": [
+        "T",
+        "NT"
+      ]
+    },
+    {
+      "name": "wave_layout",
+      "description": "shared: every wave stores to the same lane addresses. private: each wave stores to its own region, whole 128-byte lines apart. Identical for one wave.",
+      "type": "enum",
+      "default": "shared",
+      "values": [
+        "shared",
+        "private"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "When true, run the untimed vector-add warmer before each timed operation to raise clocks and disturb cache state; qualify the resulting state on the target. False disables the warmer without promising a particular cache state.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "strided_store"
+  ]
+}

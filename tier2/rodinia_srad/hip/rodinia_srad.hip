@@ -401,8 +401,8 @@ int main(int argc, char** argv) {
 
     char params[256];
     snprintf(params, sizeof(params),
-             "\"image_size\":%d,\"num_iterations\":%d,\"block_size\":%d,\"lambda\":%.3f,\"verification\":\"full_cpu_trajectory_and_step_v1\"",
-             image_size, niter, BLOCK_SIZE, lambda);
+             "\"image_size\":%d,\"num_iterations\":%d,\"block_size\":%d,\"lambda\":%.3f,\"verification\":\"%s\"",
+             image_size, niter, BLOCK_SIZE, lambda, bench_verification_label("full_cpu_trajectory_and_step_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -481,38 +481,42 @@ int main(int argc, char** argv) {
 
     // Check the measured image independently across the entire trajectory,
     // then check all six outputs of the actual final step. No GPU rerun.
-    const auto trajectory = cpu_srad_image(h_Jini, rows, cols, niter, lambda);
-    const auto step = cpu_srad(h_J, rows, cols, 1, lambda);
-    const std::vector<float>* expected[] = {&step.J, &step.C, &step.E, &step.W, &step.S, &step.N};
-    float* device[] = {J_cuda, C_cuda, E_C, W_C, S_C, N_C};
-    const char* names[] = {"J", "C", "E", "W", "S", "N"};
-    size_t mismatches = 0, checked = 0;
-    for (int stage = 0; stage < 6; ++stage) {
-        // Final J is already in h_I. Both references have consumed h_Jini,
-        // so reuse it for the five added post-timing result downloads.
-        float* actual = stage == 0 ? h_I : h_Jini;
-        if (stage != 0)
-            HIP_CHECK(hipMemcpy(actual, device[stage], size_I * sizeof(float), hipMemcpyDeviceToHost));
-        for (int i = 0; i < size_I; ++i) {
-            const float value = (*expected[stage])[i];
-            bool matches = stage == 1 ? srad_coefficient_matches(actual[i], value)
-                         : srad_value_matches(actual[i], value, stage == 0 ? 1e-5 : 0);
-            if (stage == 0)
-                matches = srad_value_matches(actual[i], trajectory[i], 1e-3) && matches;
-            if (!matches) {
-                if (mismatches < 10) {
-                    fprintf(stderr, "MISMATCH %s[%d]: GPU=%.9g CPU_step=%.9g",
-                            names[stage], i, actual[i], value);
-                    if (stage == 0) fprintf(stderr, " CPU_trajectory=%.9g", trajectory[i]);
-                    fprintf(stderr, "\n");
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        const auto trajectory = cpu_srad_image(h_Jini, rows, cols, niter, lambda);
+        const auto step = cpu_srad(h_J, rows, cols, 1, lambda);
+        const std::vector<float>* expected[] = {&step.J, &step.C, &step.E, &step.W, &step.S, &step.N};
+        float* device[] = {J_cuda, C_cuda, E_C, W_C, S_C, N_C};
+        const char* names[] = {"J", "C", "E", "W", "S", "N"};
+        size_t mismatches = 0, checked = 0;
+        for (int stage = 0; stage < 6; ++stage) {
+            // Final J is already in h_I. Both references have consumed h_Jini,
+            // so reuse it for the five added post-timing result downloads.
+            float* actual = stage == 0 ? h_I : h_Jini;
+            if (stage != 0)
+                HIP_CHECK(hipMemcpy(actual, device[stage], size_I * sizeof(float), hipMemcpyDeviceToHost));
+            for (int i = 0; i < size_I; ++i) {
+                const float value = (*expected[stage])[i];
+                bool matches = stage == 1 ? srad_coefficient_matches(actual[i], value)
+                             : srad_value_matches(actual[i], value, stage == 0 ? 1e-5 : 0);
+                if (stage == 0)
+                    matches = srad_value_matches(actual[i], trajectory[i], 1e-3) && matches;
+                if (!matches) {
+                    if (mismatches < 10) {
+                        fprintf(stderr, "MISMATCH %s[%d]: GPU=%.9g CPU_step=%.9g",
+                                names[stage], i, actual[i], value);
+                        if (stage == 0) fprintf(stderr, " CPU_trajectory=%.9g", trajectory[i]);
+                        fprintf(stderr, "\n");
+                    }
+                    ++mismatches;
                 }
-                ++mismatches;
+                ++checked;
             }
-            ++checked;
         }
+        fprintf(stderr, "SRAD verification: %s (%zu values, %zu comparisons, %zu mismatches)\n",
+                mismatches ? "FAIL" : "PASS", checked, (size_t)size_I * 7, mismatches);
+        passed = mismatches == 0;
     }
-    fprintf(stderr, "SRAD verification: %s (%zu values, %zu comparisons, %zu mismatches)\n",
-            mismatches ? "FAIL" : "PASS", checked, (size_t)size_I * 7, mismatches);
 
     HIP_CHECK(hipFree(J_cuda));
     HIP_CHECK(hipFree(C_cuda));
@@ -524,5 +528,5 @@ int main(int argc, char** argv) {
     free(h_Jini);
     free(h_J);
 
-    return mismatches ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

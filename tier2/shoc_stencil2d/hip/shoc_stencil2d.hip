@@ -145,8 +145,8 @@ int main(int argc, char** argv)
 
     char params[128];
     snprintf(params, sizeof(params),
-             "\"n\":%d,\"iterations\":%d,\"block_size\":%d,\"verification\":\"full_cpu_v1\"",
-             N, iters, block_size);
+             "\"n\":%d,\"iterations\":%d,\"block_size\":%d,\"verification\":\"%s\"",
+             N, iters, block_size, bench_verification_label("full_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -190,28 +190,32 @@ int main(int argc, char** argv)
 
     // Verify the final measured state after timing, with no extra GPU pass.
     // Consume the original input before h_data becomes the downloaded output.
-    const std::vector<float> reference = cpu_stencil2d_pass(h_data.data(), N, iters);
-    HIP_CHECK(hipMemcpy(h_data.data(), latest, bytes, hipMemcpyDeviceToHost));
-    size_t errors = 0;
-    for (int i = 0; i < N; ++i)
-        for (int j = 0; j < N; ++j) {
-            const size_t index = (size_t)i * N + j;
-            float gpu = h_data[index];
-            float ref = reference[index];
-            float rel = fabsf(gpu - ref) / (fabsf(ref) + 1e-6f);
-            const bool boundary = i == 0 || j == 0 || i == N-1 || j == N-1;
-            if (!std::isfinite(gpu) || !std::isfinite(ref) || !std::isfinite(rel) ||
-                (boundary ? gpu != ref : rel > 1e-4f)) {
-                if (errors < 10)
-                    fprintf(stderr, "MISMATCH stencil[%zu] (%d,%d): gpu=%.9g cpu=%.9g rel=%.4e\n",
-                            index, i, j, gpu, ref, rel);
-                ++errors;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        const std::vector<float> reference = cpu_stencil2d_pass(h_data.data(), N, iters);
+        HIP_CHECK(hipMemcpy(h_data.data(), latest, bytes, hipMemcpyDeviceToHost));
+        size_t errors = 0;
+        for (int i = 0; i < N; ++i)
+            for (int j = 0; j < N; ++j) {
+                const size_t index = (size_t)i * N + j;
+                float gpu = h_data[index];
+                float ref = reference[index];
+                float rel = fabsf(gpu - ref) / (fabsf(ref) + 1e-6f);
+                const bool boundary = i == 0 || j == 0 || i == N-1 || j == N-1;
+                if (!std::isfinite(gpu) || !std::isfinite(ref) || !std::isfinite(rel) ||
+                    (boundary ? gpu != ref : rel > 1e-4f)) {
+                    if (errors < 10)
+                        fprintf(stderr, "MISMATCH stencil[%zu] (%d,%d): gpu=%.9g cpu=%.9g rel=%.4e\n",
+                                index, i, j, gpu, ref, rel);
+                    ++errors;
+                }
             }
-        }
-    fprintf(stderr, "Stencil verification: %s (%zu cells, %zu mismatches)\n",
-            errors ? "FAIL" : "PASS", reference.size(), errors);
+        fprintf(stderr, "Stencil verification: %s (%zu cells, %zu mismatches)\n",
+                errors ? "FAIL" : "PASS", reference.size(), errors);
+        passed = errors == 0;
+    }
 
     HIP_CHECK(hipFree(d_buf0));
     HIP_CHECK(hipFree(d_buf1));
-    return errors ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

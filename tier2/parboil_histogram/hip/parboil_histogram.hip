@@ -600,23 +600,28 @@ int main(int argc, char** argv)
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
 
     // ---- Verification: final_histo[value] = min(count(value), 255) ----
-    HIP_CHECK(hipMemcpy(histo, final_histo, (size_t)num_bins * sizeof(unsigned char), hipMemcpyDeviceToHost));
-    unsigned int* ref = (unsigned int*)calloc((size_t)num_bins, sizeof(unsigned int));
-    for (int p = 0; p < img_width * img_height; ++p) ref[img[p]]++;
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(histo, final_histo, (size_t)num_bins * sizeof(unsigned char), hipMemcpyDeviceToHost));
+        unsigned int* ref = (unsigned int*)calloc((size_t)num_bins, sizeof(unsigned int));
+        for (int p = 0; p < img_width * img_height; ++p) ref[img[p]]++;
 
-    long errors = 0;
-    for (unsigned int b = 0; b < num_bins; ++b) {
-        unsigned char expect = (unsigned char)(ref[b] > 255 ? 255 : ref[b]);
-        if (histo[b] != expect) {
-            if (errors < 5)
-                fprintf(stderr, "MISMATCH bin[%u]: gpu=%u cpu=%u\n", b, histo[b], expect);
-            errors++;
+        long errors = 0;
+        for (unsigned int b = 0; b < num_bins; ++b) {
+            unsigned char expect = (unsigned char)(ref[b] > 255 ? 255 : ref[b]);
+            if (histo[b] != expect) {
+                if (errors < 5)
+                    fprintf(stderr, "MISMATCH bin[%u]: gpu=%u cpu=%u\n", b, histo[b], expect);
+                errors++;
+            }
         }
+        if (errors)
+            fprintf(stderr, "FAIL: %ld mismatched bins\n", errors);
+        else
+            fprintf(stderr, "PASS (all %u bins)\n", num_bins);
+    free(ref);
+        passed = errors == 0;
     }
-    if (errors)
-        fprintf(stderr, "FAIL: %ld mismatched bins\n", errors);
-    else
-        fprintf(stderr, "PASS (all %u bins)\n", num_bins);
 
     HIP_CHECK(hipFree(input));
     HIP_CHECK(hipFree(ranges));
@@ -625,7 +630,7 @@ int main(int argc, char** argv)
     HIP_CHECK(hipFree(global_histo));
     HIP_CHECK(hipFree(global_overflow));
     HIP_CHECK(hipFree(final_histo));
-    free(img); free(histo); free(ref);
+    free(img); free(histo);
 
-    return (errors > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

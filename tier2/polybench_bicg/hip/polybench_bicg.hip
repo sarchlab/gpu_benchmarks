@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
 
     char params[192];
     snprintf(params, sizeof(params),
-             "\"m\":%d,\"n\":%d,\"block_size\":%d,\"verification\":\"full_cpu_v1\"", m, n, block_size);
+             "\"m\":%d,\"n\":%d,\"block_size\":%d,\"verification\":\"%s\"", m, n, block_size, bench_verification_label("full_cpu_v1"));
 
     bench_timer_t timer;
     bench_timer_create(&timer);
@@ -192,36 +192,40 @@ int main(int argc, char** argv) {
     bench_timer_destroy(&timer);
 
     // Copy results back
-    HIP_CHECK(hipMemcpy(h_s, d_s, bytes_s, hipMemcpyDeviceToHost));
-    HIP_CHECK(hipMemcpy(h_q, d_q, bytes_q, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_s, d_s, bytes_s, hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(h_q, d_q, bytes_q, hipMemcpyDeviceToHost));
 
-    // Correctness check against full CPU reference
-    std::vector<float> s_ref(n), q_ref(m);
-    cpu_bicg(h_A, h_p, h_r, s_ref.data(), q_ref.data(), m, n);
+        // Correctness check against full CPU reference
+        std::vector<float> s_ref(n), q_ref(m);
+        cpu_bicg(h_A, h_p, h_r, s_ref.data(), q_ref.data(), m, n);
 
-    bool pass = true;
-    for (int j = 0; j < n; ++j) {
-        float ref = s_ref[j];
-        float rel = fabsf(h_s[j] - ref) / (fabsf(ref) + 1e-6f);
-        if (!std::isfinite(h_s[j]) || !std::isfinite(ref) || !std::isfinite(rel) ||
-            rel > 1e-4f) {
-            fprintf(stderr, "MISMATCH s[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
-                    j, h_s[j], ref, rel);
-            pass = false;
+        bool pass = true;
+        for (int j = 0; j < n; ++j) {
+            float ref = s_ref[j];
+            float rel = fabsf(h_s[j] - ref) / (fabsf(ref) + 1e-6f);
+            if (!std::isfinite(h_s[j]) || !std::isfinite(ref) || !std::isfinite(rel) ||
+                rel > 1e-4f) {
+                fprintf(stderr, "MISMATCH s[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
+                        j, h_s[j], ref, rel);
+                pass = false;
+            }
         }
-    }
-    for (int i = 0; i < m; ++i) {
-        float ref = q_ref[i];
-        float rel = fabsf(h_q[i] - ref) / (fabsf(ref) + 1e-6f);
-        if (!std::isfinite(h_q[i]) || !std::isfinite(ref) || !std::isfinite(rel) ||
-            rel > 1e-4f) {
-            fprintf(stderr, "MISMATCH q[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
-                    i, h_q[i], ref, rel);
-            pass = false;
+        for (int i = 0; i < m; ++i) {
+            float ref = q_ref[i];
+            float rel = fabsf(h_q[i] - ref) / (fabsf(ref) + 1e-6f);
+            if (!std::isfinite(h_q[i]) || !std::isfinite(ref) || !std::isfinite(rel) ||
+                rel > 1e-4f) {
+                fprintf(stderr, "MISMATCH q[%d]: gpu=%.6f cpu=%.6f rel=%.4e\n",
+                        i, h_q[i], ref, rel);
+                pass = false;
+            }
         }
+        fprintf(stderr, "Correctness check (all %d s, %d q elements): %s\n\n",
+                n, m, pass ? "PASS" : "FAIL");
+        passed = pass;
     }
-    fprintf(stderr, "Correctness check (all %d s, %d q elements): %s\n\n",
-            n, m, pass ? "PASS" : "FAIL");
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -238,5 +242,5 @@ int main(int argc, char** argv) {
     free(h_s);
     free(h_q);
 
-    return pass ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

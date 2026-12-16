@@ -302,12 +302,16 @@ int main(int argc, char** argv)
     bench_timer_destroy(&timer);
 
     // Copy Q back for orthogonality check
-    HIP_CHECK(hipMemcpy(h_Q, d_Q, bytes_Q, hipMemcpyDeviceToHost));
+    bool passed = true;
+    if (bench_cpu_verify()) {
+        HIP_CHECK(hipMemcpy(h_Q, d_Q, bytes_Q, hipMemcpyDeviceToHost));
 
-    // Orthogonality check
-    bool orth_ok = check_orthogonality(h_Q, M, N);
-    fprintf(stderr, "Orthogonality check (all %d columns): %s\n\n",
-            N, orth_ok ? "PASS" : "FAIL");
+        // Orthogonality check
+        bool orth_ok = check_orthogonality(h_Q, M, N);
+        fprintf(stderr, "Orthogonality check (all %d columns): %s\n\n",
+                N, orth_ok ? "PASS" : "FAIL");
+        passed = orth_ok;
+    }
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);
@@ -320,5 +324,5 @@ int main(int argc, char** argv)
     free(h_A_orig);
     free(h_Q);
 
-    return orth_ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

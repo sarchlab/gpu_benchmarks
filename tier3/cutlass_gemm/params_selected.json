@@ -1,0 +1,62 @@
+{
+  "benchmark": "cutlass_gemm",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "CUTLASS-style tiled FP32 GEMM using a custom kernel with shared-memory staging and register tiling. Block tile BM\u00d7BN=64\u00d764, K-tile BK=8, thread tile TM\u00d7TN=8\u00d78, 64 threads/block. Self-contained, no external library. Reports GFLOPS.",
+  "scaling_param": {
+    "name": "matrix_dim",
+    "description": "Square matrix dimension M=N=K; must be a multiple of 64 (block tile size)",
+    "type": "int",
+    "values": [
+      128,
+      256,
+      384,
+      512,
+      640,
+      768
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "block_tile_m",
+      "description": "Block tile size in M dimension",
+      "type": "int",
+      "default": 64,
+      "values": [
+        64
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "tiled_gemm_kernel"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 24,
+    "non_scaling_combination": {
+      "block_tile_m": 64
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

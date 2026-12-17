@@ -50,7 +50,7 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) ../../common_cuda/bench_timing.h ../../common_cuda/bench_warmup.h
 	$(CC) $(CFLAGS) $< $(LIBS) -o $@
 
 clean:

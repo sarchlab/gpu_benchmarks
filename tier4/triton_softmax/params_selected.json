@@ -1,0 +1,83 @@
+{
+    "benchmark": "triton_softmax",
+    "tier": 4,
+    "suite": "triton",
+    "description": "Row-wise softmax on a 2D matrix using a single Triton kernel. Each program instance processes one row: computes max, exponentiates, and normalizes. Measures memory bandwidth (GB/s).",
+    "language": "python",
+    "scaling_param": {
+        "name": "n",
+        "description": "Number of columns per row (row width); total elements = M x N",
+        "type": "int",
+        "values": [
+            64,
+            128,
+            256,
+            384,
+            512,
+            768
+        ]
+    },
+    "non_scaling_params": [
+        {
+            "name": "m",
+            "description": "Number of rows in the input matrix",
+            "type": "int",
+            "default": 4096,
+            "values": [
+                4096
+            ]
+        },
+        {
+            "name": "dtype",
+            "description": "Data type of input and output tensors",
+            "type": "enum",
+            "default": "float32",
+            "values": [
+                "float32"
+            ]
+        },
+        {
+            "name": "num_warps",
+            "description": "Number of warps per Triton program instance",
+            "type": "int",
+            "default": 4,
+            "values": [
+                4
+            ]
+        },
+        {
+            "name": "vector_add_warmup",
+            "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+            "type": "enum",
+            "default": "true",
+            "values": [
+                "true"
+            ]
+        }
+    ],
+    "kernels": [
+        "softmax_kernel"
+    ],
+    "selection": {
+        "status": "selected",
+        "points": 6,
+        "max_points": 6,
+        "min_points": 3,
+        "scaling_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+        ],
+        "declared_scaling_values": 24,
+        "non_scaling_combination": {
+            "m": 4096,
+            "dtype": "float32",
+            "num_warps": 4
+        },
+        "combination_rule": "defaults; scaling values small enough to trace and simulate",
+        "combinations_considered": 1
+    }
+}

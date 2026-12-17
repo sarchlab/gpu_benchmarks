@@ -3,9 +3,10 @@
 
 Reads the trace index written by trace_collect.py (index.db, status='ok' rows),
 keeps the configurations listed in each benchmark's params_selected.json (one
-non-scaling combination x 6 scaling values, written by the `select` mode below;
+non-scaling combination x up to 20 scaling values, written by the `select` mode below;
 benchmarks whose file says "excluded", or that have
-none, are skipped; --all-params keeps every traced configuration instead), and
+none, are skipped; --all-params keeps every traced configuration instead;
+benchmarks in SIM_EXCLUDED are never simulated), and
 for every one of them:
   1. symlinks its .tracez files into a scratch directory and expands each one
      to the .traceg text the simulator reads, with Accel-Sim's traceDsm (same
@@ -24,8 +25,9 @@ workers only run the subprocesses. Within one benchmark + non-scaling
 combination the sizes run one after another, smallest first; once one times
 out the larger sizes of that combination are skipped (as in trace_collect.py).
 Different combinations run in parallel, heaviest first. Memory: a simulation
-needs roughly 20-40x the raw trace size S0, so a job starts only while the sum of
-the estimates (--mem-per-s0 x S0) of running jobs stays within --mem-budget-gb;
+needs about 0.2 GB + 10x the raw trace size S0, so a job starts only while the sum
+of the estimates (--mem-base-gb + --mem-per-s0 x S0, default 1 GB + 16 x S0) of
+running jobs stays within --mem-budget-gb;
 a job larger than the budget runs alone. New work is also held back while
 available memory or free disk is below --min-free-mem-gb / --min-free-gb.
 --timeout limits the simulator; expanding the .tracez files (4 traceDsm at a
@@ -54,25 +56,32 @@ Usage (from the repo root on the server):
   python3 scripts/simulation_run.py demo    # smallest trace of every benchmark
   python3 scripts/simulation_run.py run     # the selected configurations (in tmux)
   python3 scripts/simulation_run.py run --all-params   # every traced configuration
+  python3 scripts/simulation_run.py run --quick   # 13 benchmarks, ~15 min: check a change
   python3 scripts/simulation_run.py run --reuse-db OLD.db
-      # first copy matching results (same trace_id and sim_version, ok/timeout)
-      # from an earlier simulation.db or <stamp>.db instead of simulating them
+      # first copy matching results (same trace_id, sim_version and trace sizes,
+      # ok/timeout) from an earlier simulation.db or <stamp>.db instead of
+      # simulating them; a configuration retraced since is simulated again
   python3 scripts/simulation_run.py stats   # summary of simulation.db
-  python3 scripts/simulation_run.py select [--select-from <stamp>.db] [--dry-run]
+  python3 scripts/simulation_run.py select [--gt-db GT] [--dry-run]
       # (re)write params_selected.json next to every tier 1/2 params.json
 
-select: a configuration is usable when it has hardware timing (--gt-db), an ok
-trace (index.db) and an ok simulation (--select-from, default the newest
-<stamp>.db). Every non-scaling combination is a trajectory over the params.json
-scaling values in declared order. It qualifies with stride k and start s when
-the 6 values at s, s+k, ..., s+5k are all usable (evenly spaced, no gaps).
-The widest stride wins (most of the range), then the smallest start (the first
-point is the anchor), then the combination closest to the params.json defaults,
-then the earliest in params.json order. A benchmark without such a trajectory
-(too few points, no kernels, timeouts, never traced) gets an "excluded" file:
-empty scaling values, no non-scaling parameters, and the reason. cuda/ and hip/
-get the same selection; non-scaling parameters that were not swept keep their
-default.
+select: a configuration is usable when it has hardware timing (--gt-db; any
+profiler, legacy runs included) and an ok trace (index.db). Every non-scaling
+combination is a trajectory over the params.json scaling values. One
+trajectory per benchmark is kept: the combination of the existing
+params_selected.json if it still has at least SELECT_MIN_POINTS usable
+values (comparable with earlier rounds), otherwise the one with the most
+usable values (ties: closest to the params.json defaults, then earliest in
+params.json order). Its usable values are kept in declared order, at most
+SELECT_MAX_POINTS (the first ones). A benchmark with no trajectory of at least
+SELECT_MIN_POINTS usable values (too few points, no kernels, timeouts, never
+traced) gets an "excluded" file: empty scaling values, no non-scaling
+parameters, and the reason. A benchmark that is already excluded stays excluded
+(--reconsider looks at it again), and one that was never traced keeps its file.
+cuda/ and hip/ get the same selection;
+non-scaling parameters that were not swept keep their default. Exception:
+benchmarks in SELECT_ALL_POINTS (tier1 pointer_chasing_scalar) keep every params.json
+scaling value with the default non-scaling combination.
 run and demo rebuild the simulator first (go build is incremental).
 
 Python 3.6+, stdlib only. Needs Go, g++, libzstd-dev, c++filt, and the
@@ -105,6 +114,22 @@ DEFAULT_GT_DB = os.path.join('ground_truth_h100_all', 'ground_truth_all.db')
 DEVICE = 'H100'
 DSM_PARALLEL = 4          # traceDsm processes per configuration
 BACKFILL_SEC = 600        # how long smaller jobs may overtake one waiting for memory
+# Never simulated, not even with --all-params: the simulator does not model what
+# they measure. Their params_selected.json is marked excluded as well.
+SIM_EXCLUDED = {
+    (1, 'atomic_operations'): 'global atomics are not modeled',
+    (1, 'code_fetch_latency'): 'instruction caches are not modeled',
+    (1, 'tensor_throughput'): 'tensor-core instructions are not modeled',
+}
+# --quick: one or two benchmarks per error pattern of the nvidia-v1.0 report, each
+# job under ~12 minutes, so a simulator change can be checked in ~15 minutes
+QUICK_BENCHMARKS = (
+    'empty_kernel', 'fp32_throughput',                   # hardware floor, block dispatch
+    'shoc_reduction', 'cuda_transpose', 'heteromark_aes',  # shared memory
+    'altis_gups', 'warp_shuffle',                          # atomics, shuffles
+    'shoc_triad', 'shared_mem_bandwidth', 'mixbench',      # memory system
+    'lonestar_bh', 'graph_cc', 'polybench_gramschmidt',    # already close / irregular
+)
 
 CSV_COLS = [
     'progress', 'timestring_start', 'timestring_end', 'time_span_sec', 'tier', 'benchmark',
@@ -147,6 +172,8 @@ CREATE TABLE IF NOT EXISTS sims (
     started_at              TEXT,
     finished_at             TEXT,
     updated_at              TEXT NOT NULL,
+    opcode_mix_json         TEXT,            -- mgpusim -opcode-mix: {"total","opcodes":[...]}
+    kernel_times_json       TEXT,            -- mgpusim -kernel-times: [{"name","cycles","start","end"}] per launch
     PRIMARY KEY (trace_id, sim_version)
 );
 CREATE INDEX IF NOT EXISTS sims_version ON sims(sim_version, benchmark, status);
@@ -242,17 +269,18 @@ def demangle(names):
     if len(dem) != len(uniq):
         dem = uniq
     for m, d in zip(uniq, dem):
-        s = d.split('(', 1)[0]
+        # Drop template arguments and parenthesised parts (parameters, "(anonymous
+        # namespace)", lambdas) at any nesting, then keep the last name segment.
         depth, base = 0, ''
-        for ch in s:            # drop template arguments
-            if ch == '<':
+        for ch in d:
+            if ch in '<(':
                 depth += 1
-            elif ch == '>':
-                depth -= 1
+            elif ch in '>)':
+                depth = max(depth - 1, 0)
             elif depth == 0:
                 base += ch
-        base = base.strip().split('::')[-1].split()[-1] if base.strip() else m
-        plain[m] = base
+        words = base.split('::')[-1].split()
+        plain[m] = words[-1] if words else m
     return plain
 
 
@@ -304,6 +332,8 @@ class Simulator:
         self.stop_event = threading.Event()
         self.version = None
         self.host = socket.gethostname()
+        self.opcode_mix = False
+        self.kernel_times = False
 
     # ── output ────────────────────────────────────────────────────────────
     def say(self, msg):
@@ -358,6 +388,13 @@ class Simulator:
                 raise SystemExit('simulator build failed:\n' + out[-3000:])
         if not os.path.isfile(self.sim_bin):
             raise SystemExit('no simulator binary at %s (run without --skip-build)' % self.sim_bin)
+        _, usage = self.sh([self.sim_bin, '-h'])
+        self.opcode_mix = '-opcode-mix' in usage    # mgpusim after nvidia-v1.0
+        if not self.opcode_mix:
+            self.say('note: this simulator has no -opcode-mix; instruction mixes are not recorded')
+        self.kernel_times = '-kernel-times' in usage
+        if not self.kernel_times:
+            self.say('note: this simulator has no -kernel-times; per-launch cycles are not recorded')
         if not os.path.isfile(self.dsm_bin):
             if not os.path.isdir(self.dsm_dir):
                 raise SystemExit('Accel-Sim checkout missing (%s); run `python3 scripts/'
@@ -376,6 +413,14 @@ class Simulator:
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         con = sqlite3.connect(self.db_path, timeout=60)
         con.executescript(SCHEMA)
+        cols = [r[1] for r in con.execute('PRAGMA table_info(sims)')]
+        added = False
+        for col in ('opcode_mix_json', 'kernel_times_json'):  # databases from before the column
+            if col not in cols:
+                con.execute('ALTER TABLE sims ADD COLUMN %s TEXT' % col)
+                added = True
+        if added:
+            con.commit()
         return con
 
     def jobs_from_index(self):
@@ -387,16 +432,23 @@ class Simulator:
         con.close()
         tiers = set(int(t) for t in self.a.tiers.split(',') if t.strip())
         ranks = {}
-        jobs = []
+        jobs, dropped = [], set()
         for r in rows:
             if r['tier'] not in tiers:
                 continue
             if self.a.benchmarks and r['benchmark'] not in self.a.benchmarks:
                 continue
+            if not tc.in_repo(self.repo, r['tier'], r['benchmark']):
+                continue  # renamed or removed since it was traced
             key = (r['tier'], r['benchmark'])
+            if key in SIM_EXCLUDED:
+                dropped.add(key)
+                continue
             if key not in ranks:
                 ranks[key] = tc.scaling_ranks(self.repo, r['tier'], r['benchmark'])
             jobs.append(Job(r, ranks[key].get(r['scaling_value'], 1 << 30)))
+        for key in sorted(dropped):
+            self.say('not simulated: %s (%s)' % (key[1], SIM_EXCLUDED[key]))
         if not self.a.all_params:
             jobs = self.select(jobs)
         jobs.sort(key=lambda j: (j.tier, j.bench, j.ns_json, j.rank, j.sp_value))
@@ -404,34 +456,13 @@ class Simulator:
 
     def select(self, jobs):
         """Keep the jobs listed in params_selected.json (written by the select mode)."""
-        sel, notes = {}, []
-        for key in sorted(set((j.tier, j.bench) for j in jobs)):
-            path = os.path.join(self.repo, 'tier%d' % key[0], key[1], tc.PLATFORM, 'params_selected.json')
-            try:
-                with open(path) as f:
-                    doc = json.load(f)
-            except (OSError, ValueError):
-                sel[key] = None
-                notes.append('%s (no params_selected.json)' % key[1])
-                continue
-            if (doc.get('selection') or {}).get('status') != 'selected':
-                sel[key] = None
-                notes.append('%s (excluded)' % key[1])
-                continue
-            combo = {p['name']: tc.canon(p['values'][0]) for p in doc.get('non_scaling_params', [])}
-            sel[key] = (combo, set(tc.fmt_value(v) for v in doc['scaling_param']['values']))
-        kept = []
-        for j in jobs:
-            s = sel.get((j.tier, j.bench))
-            if s is None:
-                continue
-            ns = {k: tc.canon(v) for k, v in json.loads(j.ns_json).items()}
-            if all(s[0].get(k) == v for k, v in ns.items()) and tc.fmt_value(j.sp_value) in s[1]:
-                kept.append(j)
+        sel = {key: tc.load_selection(self.repo, *key) for key in set((j.tier, j.bench) for j in jobs)}
+        notes = ['%s' % key[1] for key in sorted(sel) if sel[key] is None]
+        kept = [j for j in jobs if tc.is_selected(sel[(j.tier, j.bench)], j.sp_value, json.loads(j.ns_json))]
         self.say('params_selected.json: %d of %d traced configurations selected, %d benchmarks kept'
                  % (len(kept), len(jobs), sum(1 for v in sel.values() if v)))
         if notes:
-            self.say('  skipped: ' + ', '.join(notes))
+            self.say('  excluded or without params_selected.json: ' + ', '.join(notes))
         return kept
 
     def reuse(self, jobs):
@@ -443,13 +474,23 @@ class Simulator:
             raise SystemExit('--reuse-db points at the working simulation.db itself')
         con = sqlite3.connect('file:%s?mode=ro' % src, uri=True, timeout=60)
         con.row_factory = sqlite3.Row
-        want = set(j.trace_id for j in jobs)
+        want = dict((j.trace_id, j) for j in jobs)
         rows = [dict(r) for r in con.execute("SELECT * FROM sims WHERE status IN ('ok', 'timeout')")
                 if r['trace_id'] in want]
         con.close()
         same = [r for r in rows if r['sim_version'] == self.version]
+        # A configuration that was retraced since (e.g. the benchmark changed but its
+        # parameters did not) keeps its trace_id: only reuse rows of the same trace.
+        stale = [r for r in same if (r.get('trace_s0') or 0, r.get('trace_s2') or 0)
+                 != (want[r['trace_id']].s0, want[r['trace_id']].s2)]
+        if stale:
+            self.say('--reuse-db: %d rows skipped, their trace changed since (%s)' % (
+                len(stale), ', '.join(sorted(set('%s %s' % (r['benchmark'], r['scaling_value'])
+                                                 for r in stale))[:10])))
+            stale_ids = set(id(r) for r in stale)
+            same = [r for r in same if id(r) not in stale_ids]
         other = sorted(set(r['sim_version'] for r in rows if r['sim_version'] != self.version))
-        status = self.done_status()
+        status = self.done_status(jobs)
         new = [r for r in same if status.get(r['trace_id']) != 'ok']
         self.say('--reuse-db %s: %d of %d configurations found for sim_version %s, %d of them not '
                  'yet ok here%s' % (src, len(same), len(want), self.version, len(new),
@@ -466,12 +507,16 @@ class Simulator:
         con.close()
         self.say('--reuse-db: copied %d rows into %s' % (len(new), self.db_path))
 
-    def done_status(self):
+    def done_status(self, jobs):
+        """{trace_id: status} of this sim_version, for rows simulated from the jobs' current
+        traces (a retraced configuration keeps its trace_id but not its trace sizes)."""
         if not os.path.isfile(self.db_path):
             return {}
+        size = dict((j.trace_id, (j.s0, j.s2)) for j in jobs)
         con = self.db()
-        rows = dict(con.execute('SELECT trace_id, status FROM sims WHERE sim_version=?',
-                                (self.version,)).fetchall())
+        rows = dict((tid, st) for tid, st, s0, s2 in con.execute(
+            'SELECT trace_id, status, trace_s0, trace_s2 FROM sims WHERE sim_version=?',
+            (self.version,)) if tid in size and size[tid] == (s0 or 0, s2 or 0))
         con.close()
         return rows
 
@@ -572,7 +617,14 @@ class Simulator:
             # simulate
             out_path = os.path.join(work, 'sim.out')
             with open(out_path, 'w') as of:
-                p = subprocess.Popen([self.sim_bin, '-trace-dir', work, '-device', DEVICE],
+                mix_path = os.path.join(work, 'opcode_mix.json')
+                cmd = [self.sim_bin, '-trace-dir', work, '-device', DEVICE]
+                if self.opcode_mix:
+                    cmd += ['-opcode-mix', mix_path]
+                times_path = os.path.join(work, 'kernel_times.json')
+                if self.kernel_times:
+                    cmd += ['-kernel-times', times_path]
+                p = subprocess.Popen(cmd,
                                      cwd=work, stdout=of, stderr=subprocess.STDOUT,
                                      preexec_fn=os.setpgrp)
                 st, rc, rss = wait_child(p, t1 + self.a.timeout, self.stop_event)
@@ -586,7 +638,10 @@ class Simulator:
                 return st, fields, ('timeout after %ds' % self.a.timeout if st == 'timeout'
                                     else st), '\n'.join(raw)
             if rc != 0:
-                return 'error', fields, 'simulator exit %d: %s' % (rc, one_line(out[-400:])), \
+                # a Go panic says what went wrong first, then prints a long stack
+                at = re.search(r'^panic: ', out, re.M)
+                why = out[at.start():at.start() + 1500] if at else out[-400:]
+                return 'error', fields, 'simulator exit %d: %s' % (rc, one_line(why, 1500)), \
                     '\n'.join(raw)
 
             def grab(pat, cast):
@@ -604,6 +659,12 @@ class Simulator:
             if fields['sim_cycles'] is None:
                 return 'error', fields, 'no "simulated cycles" in simulator output', '\n'.join(raw)
             fields['launch_names'] = launches
+            if self.opcode_mix and os.path.isfile(mix_path):
+                with open(mix_path) as f:
+                    fields['opcode_mix_json'] = json.dumps(json.load(f), separators=(',', ':'))
+            if self.kernel_times and os.path.isfile(times_path):
+                with open(times_path) as f:
+                    fields['kernel_times'] = json.load(f)
             return 'ok', fields, '', '\n'.join(raw)
         except Exception as e:  # keep the run going; the row says what broke
             return 'error', {}, '%s: %s' % (type(e).__name__, e), '\n'.join(raw)
@@ -661,21 +722,21 @@ class Simulator:
                     pass
 
     def mem_est_gb(self, job):
-        """Expected simulator peak memory: --mem-per-s0 x raw trace size."""
-        return max(0.5, self.a.mem_per_s0 * job.s0 / 1e9)
+        """Expected simulator peak memory: --mem-base-gb + --mem-per-s0 x raw trace size."""
+        return self.a.mem_base_gb + self.a.mem_per_s0 * job.s0 / 1e9
 
     # ── main loop ─────────────────────────────────────────────────────────
     def run(self, jobs, force=False):
         self.say('mgpusim %s @ %s, simulator %s, device %s' % (self.branch, self.version,
                                                               self.sim_bin, DEVICE))
         self.say('trace root %s, db %s, jobs %d, timeout %ds (simulator only), memory budget %d GB'
-                 ' (estimate %g x S0), min free mem %d GB, min free disk %d GB'
+                 ' (estimate %g GB + %g x S0), min free mem %d GB, min free disk %d GB'
                  % (self.trace_root, self.db_path, self.a.jobs, self.a.timeout, self.a.mem_budget_gb,
-                    self.a.mem_per_s0, self.a.min_free_mem_gb, self.a.min_free_gb))
+                    self.a.mem_base_gb, self.a.mem_per_s0, self.a.min_free_mem_gb, self.a.min_free_gb))
         self.say('csv: %s' % self.csv_path)
         if self.a.reuse_db:
             self.reuse(jobs)
-        status = self.done_status()
+        status = self.done_status(jobs)
         # skipped_after_timeout rows are decided again on every run
         skip = ('ok',) if self.a.retry_timeouts else ('ok', 'timeout')
         todo = [j for j in jobs if force or status.get(j.trace_id) not in skip]
@@ -796,6 +857,13 @@ class Simulator:
                 done += 1
                 if st == 'timeout':
                     timed_out.add(job.group)
+                times = fields.pop('kernel_times', None)
+                if times:
+                    plain = demangle([k['name'] for k in times])
+                    fields['kernel_times_json'] = json.dumps(
+                        [{'name': plain.get(k['name'], k['name']), 'cycles': k['cycles'],
+                          'start': k['start_cycle'], 'end': k['end_cycle']} for k in times],
+                        separators=(',', ':'))
                 names = fields.pop('launch_names', None)
                 if names is not None:
                     plain = demangle(names)
@@ -924,32 +992,28 @@ def gt_kernel_check(sim, gt_db, version):
 
 
 # ── select: write params_selected.json ───────────────────────────────────
-SELECT_POINTS = 6
+SELECT_MIN_POINTS = 3      # fewer usable values: the benchmark is excluded
+SELECT_MAX_POINTS = 20     # at most this many (the first ones in declared order)
 SELECT_TIERS = (1, 2)
-SELECT_FILE = 'params_selected.json'
+# Benchmarks that keep every declared scaling value (default non-scaling
+# combination): the pointer_chasing_scalar curve needs the whole curve to show
+# the L1, L2 and DRAM plateaus.
+SELECT_ALL_POINTS = {(1, 'pointer_chasing_scalar')}
+SELECT_FILE = tc.SELECTION_FILE
 
 
 def ns_canon(d):
     return json.dumps({k: tc.canon(v) for k, v in d.items()}, sort_keys=True, separators=(',', ':'))
 
 
-def select_usable(gt_db, index_path, sim_db):
-    """{(tier, bench): {ns_json: set(scaling value text)}}, trace status counts, sim_version."""
+def select_usable(gt_db, index_path):
+    """{(tier, bench): {ns_json: set(scaling value text)}} with hardware timing and an ok trace,
+    and the trace status counts."""
     import report  # noqa: E402  (ground-truth loader shared with the report)
-    for path in (gt_db, index_path, sim_db):
+    for path in (gt_db, index_path):
         if not os.path.isfile(path):
             raise SystemExit('select: database not found: %s' % path)
     gt = report.load_gt(gt_db)[0]
-    con = sqlite3.connect('file:%s?mode=ro' % sim_db, uri=True)
-    counts = {}
-    for (v,) in con.execute("SELECT sim_version FROM sims WHERE status='ok'"):
-        counts[v] = counts.get(v, 0) + 1
-    if not counts:
-        raise SystemExit('select: no ok simulations in %s' % sim_db)
-    version = max(counts, key=counts.get)
-    sim_ok = set(r[0] for r in con.execute(
-        "SELECT trace_id FROM sims WHERE status='ok' AND sim_version=?", (version,)))
-    con.close()
     usable, statuses = {}, {}
     con = sqlite3.connect('file:%s?mode=ro' % index_path, uri=True)
     con.row_factory = sqlite3.Row
@@ -961,29 +1025,40 @@ def select_usable(gt_db, index_path, sim_db):
         pts = usable.setdefault(key, {}).setdefault(ns_canon(json.loads(r['non_scaling_params_json'])),
                                                     set())
         g = gt.get(r['trace_id'])
-        if r['status'] == 'ok' and r['trace_id'] in sim_ok and g and g['median_ms']:
+        if r['status'] == 'ok' and g and g['median_ms']:
             pts.add(tc.fmt_value(r['scaling_value']))
     con.close()
-    return usable, statuses, version
+    return usable, statuses
 
 
-def select_window(avail):
-    """(stride, start) of the widest evenly spaced window of usable points, or None."""
-    n = len(avail)
-    for k in range((n - 1) // (SELECT_POINTS - 1), 0, -1):
-        for s in range(n - (SELECT_POINTS - 1) * k):
-            if all(avail[s + i * k] for i in range(SELECT_POINTS)):
-                return k, s
-    return None
+def current_combo(path):
+    """ns_json of the combination in an existing params_selected.json, or None."""
+    try:
+        with open(path) as f:
+            sel = json.load(f).get('selection') or {}
+    except (OSError, ValueError):
+        return None
+    combo = sel.get('non_scaling_combination')
+    if sel.get('status') != 'selected' or not isinstance(combo, dict):
+        return None
+    return ns_canon(combo)
 
 
-def select_best(params, trajectories):
-    """Best (rank, ns_json, (stride, start), n_usable) over the trajectories, or None."""
+def select_best(params, trajectories, keep_ns=None):
+    """(ns_json, [scaling value text], how) of the kept trajectory, or None.
+
+    keep_ns: the combination selected before; kept if it still has SELECT_MIN_POINTS usable values.
+    """
     values = [tc.fmt_value(v) for v in params['scaling_param']['values']]
+
+    def pts(ns):
+        return [v for v in values if v in trajectories.get(ns, ())]
+    if keep_ns is not None and len(pts(keep_ns)) >= SELECT_MIN_POINTS:
+        return keep_ns, pts(keep_ns)[:SELECT_MAX_POINTS], 'kept combination'
     best = None
-    for ns, pts in trajectories.items():
-        win = select_window([v in pts for v in values])
-        if not win:
+    for ns in trajectories:
+        n = len(pts(ns))
+        if n < SELECT_MIN_POINTS:
             continue
         combo = json.loads(ns)
         off_default, order = 0, []
@@ -995,30 +1070,32 @@ def select_best(params, trajectories):
                 off_default += 1
             vals = [tc.canon(x) for x in p.get('values', [])]
             order.append(vals.index(v) if v in vals else len(vals))
-        rank = (-win[0], win[1], off_default, order)
+        rank = (-n, off_default, order)
         if best is None or rank < best[0]:
-            best = (rank, ns, win, len(pts))
-    return best
+            best = (rank, ns)
+    if best is None:
+        return None
+    return best[1], pts(best[1])[:SELECT_MAX_POINTS], 'most usable values'
 
 
-def select_doc(params, best, n_traj, version, reason):
+def select_doc(params, best, n_traj, reason):
     """params_selected.json content: the reduced sweep, or the excluded form."""
     if best is None:
         return {
             'benchmark': params.get('benchmark'), 'tier': params.get('tier'),
             'suite': params.get('suite'),
-            'selection': {'status': 'excluded', 'reason': reason, 'sim_version': version},
+            'selection': {'status': 'excluded', 'reason': reason},
             'scaling_param': {'name': params['scaling_param']['name'], 'values': []},
             'non_scaling_params': [],
             'kernels': params.get('kernels', []),
         }
-    _, ns, (k, s), n_usable = best
+    ns, chosen, how = best
     doc = json.loads(json.dumps(params))
     # Selection already contains one legal combination.
     doc.pop('exclude_non_scaling', None)
     combo = json.loads(ns)
-    idx = [s + i * k for i in range(SELECT_POINTS)]
     raw = params['scaling_param']['values']
+    idx = [i for i, v in enumerate(raw) if tc.fmt_value(v) in set(chosen)]
     doc['scaling_param']['values'] = [raw[i] for i in idx]
     for p in doc.get('non_scaling_params', []):
         if p['name'] in combo:
@@ -1029,10 +1106,26 @@ def select_doc(params, best, n_traj, version, reason):
         p['values'] = [v]
         p['default'] = v
     doc['selection'] = {
-        'status': 'selected', 'points': SELECT_POINTS, 'stride': k, 'start_index': s,
-        'scaling_indices': idx, 'declared_scaling_values': len(raw),
-        'non_scaling_combination': combo, 'usable_points_in_combination': n_usable,
-        'combinations_considered': n_traj, 'sim_version': version,
+        'status': 'selected', 'points': len(idx), 'max_points': SELECT_MAX_POINTS,
+        'min_points': SELECT_MIN_POINTS, 'scaling_indices': idx, 'declared_scaling_values': len(raw),
+        'non_scaling_combination': combo, 'combination_rule': how,
+        'combinations_considered': n_traj,
+    }
+    return doc
+
+
+def select_all_doc(params):
+    """params_selected.json content for SELECT_ALL_POINTS: every scaling value, defaults."""
+    doc = json.loads(json.dumps(params))
+    for p in doc.get('non_scaling_params', []):
+        v = p.get('default', (p.get('values') or [None])[0])
+        p['values'] = [v]
+        p['default'] = v
+    n = len(params['scaling_param']['values'])
+    doc['selection'] = {
+        'status': 'selected', 'points': n, 'stride': 1, 'start_index': 0,
+        'scaling_indices': list(range(n)), 'declared_scaling_values': n,
+        'non_scaling_combination': 'defaults', 'rule': 'all declared scaling values',
     }
     return doc
 
@@ -1044,42 +1137,60 @@ def select_reason(trajectories, statuses):
     st = ', '.join('%s %d' % kv for kv in sorted(statuses.items()))
     if most == 0:
         return 'no usable configuration (traces: %s)' % st
-    return ('no non-scaling combination has %d evenly spaced usable configurations '
-            '(at most %d usable in one combination; traces: %s)' % (SELECT_POINTS, most, st))
+    return ('no non-scaling combination has %d usable configurations '
+            '(at most %d usable in one combination; traces: %s)' % (SELECT_MIN_POINTS, most, st))
 
 
 def select_params(a):
     """The select mode: write params_selected.json for every tier 1/2 benchmark."""
-    sim_db = a.select_from
-    if sim_db is None:
-        cands = sorted(p for p in glob.glob(os.path.join(HERE, 'logs_simulation', '2*.db'))
-                       if not p.endswith('_demo.db'))
-        if not cands:
-            raise SystemExit('select: no snapshot under scripts/logs_simulation; pass --select-from')
-        sim_db = cands[-1]
     index_path = os.path.join(os.path.abspath(a.trace_root), 'index.db')
-    usable, statuses, version = select_usable(a.gt_db, index_path, os.path.abspath(sim_db))
-    print('select: gt %s\n        traces %s\n        sims %s (sim_version %s)'
-          % (a.gt_db, index_path, sim_db, version))
-    kept = excluded = written = 0
+    usable, statuses = select_usable(a.gt_db, index_path)
+    print('select: gt %s\n        traces %s\n        at least %d, at most %d points per benchmark'
+          % (a.gt_db, index_path, SELECT_MIN_POINTS, SELECT_MAX_POINTS))
+    kept = excluded = written = total = 0
     for tier in SELECT_TIERS:
         for bdir in sorted(glob.glob(os.path.join(a.repo, 'tier%d' % tier, '*', ''))):
             bench = os.path.basename(os.path.dirname(bdir))
-            files = [os.path.join(bdir, pf, 'params.json') for pf in ('cuda', 'hip')]
+            files = [os.path.join(bdir, pf, 'params.json') for pf in ('cuda', 'hip', '')]
             files = [f for f in files if os.path.isfile(f)]
             if not files:
                 continue
             with open(files[0]) as f:
                 params = json.load(f)
+            if params.get('platforms') == ['rocm']:
+                continue
+            if params.get('platforms') == ['cuda']:
+                files = files[:1]  # hip/, if any, has parameters of its own
             values = [tc.fmt_value(v) for v in params['scaling_param']['values']]
             trajs = usable.get((tier, bench), {})
-            best = select_best(params, trajs)
+            if (tier, bench) in SELECT_ALL_POINTS:
+                kept += 1
+                total += len(values)
+                print('  keep    tier%d %-28s all %d points, default non-scaling'
+                      % (tier, bench, len(values)))
+                for pf in files:
+                    with open(pf) as f:
+                        p = json.load(f)
+                    if not a.dry_run:
+                        with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
+                            json.dump(select_all_doc(p), f, indent=2)
+                continue
+            try:
+                with open(os.path.join(os.path.dirname(files[0]), SELECT_FILE)) as f:
+                    current = (json.load(f).get('selection') or {}).get('status')
+            except (OSError, ValueError):
+                current = None
+            if (current == 'excluded' and not a.reconsider) or (current and (tier, bench) not in statuses):
+                print('  as is   tier%d %-28s %s' % (tier, bench, current))
+                continue
+            best = select_best(params, trajs,
+                               current_combo(os.path.join(os.path.dirname(files[0]), SELECT_FILE)))
             reason = None
             if best:
                 kept += 1
-                k, s = best[2]
-                print('  keep    tier%d %-28s stride %d  %s  %s' % (
-                    tier, bench, k, best[1], ' '.join(values[s + i * k] for i in range(SELECT_POINTS))))
+                total += len(best[1])
+                print('  keep    tier%d %-28s %2d points (%s)  %s  %s' % (
+                    tier, bench, len(best[1]), best[2], best[0], ' '.join(best[1])))
             else:
                 excluded += 1
                 reason = select_reason(trajs, statuses.get((tier, bench)))
@@ -1091,11 +1202,11 @@ def select_params(a):
                     raise SystemExit('select: %s has other scaling values than %s' % (pf, files[0]))
                 if not a.dry_run:
                     with open(os.path.join(os.path.dirname(pf), SELECT_FILE), 'w') as f:
-                        json.dump(select_doc(p, best, len(trajs), version, reason), f, indent=2)
+                        json.dump(select_doc(p, best, len(trajs), reason), f, indent=2)
                         f.write('\n')
                     written += 1
-    print('select: %d benchmarks kept, %d excluded; %s' % (
-        kept, excluded, 'dry run, nothing written' if a.dry_run else '%d files written' % written))
+    print('select: %d benchmarks kept (%d configurations), %d excluded; %s' % (
+        kept, total, excluded, 'dry run, nothing written' if a.dry_run else '%d files written' % written))
 
 
 def demo_pick(jobs):
@@ -1109,6 +1220,7 @@ def demo_pick(jobs):
 
 
 def main():
+    t_start = time.time()
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
@@ -1121,9 +1233,13 @@ def main():
     ap.add_argument('--jobs', type=int, default=None, help='simulations at once (default: 32, demo 8)')
     ap.add_argument('--mem-budget-gb', type=int, default=180,
                     help='sum of the memory estimates of running simulations (default: %(default)s)')
-    ap.add_argument('--mem-per-s0', type=float, default=40,
-                    help='memory estimate per byte of raw trace S0 (demo peak was 38x; '
-                         'default: %(default)s)')
+    ap.add_argument('--mem-per-s0', type=float, default=16,
+                    help='memory estimate per byte of raw trace S0 (default: %(default)s)')
+    ap.add_argument('--mem-base-gb', type=float, default=1.0,
+                    help='memory estimate of a simulation regardless of its trace size; the '
+                         'defaults (1 GB + 16 x S0) covered all 2440 simulations of the 2026-11 '
+                         'runs, which needed 0.2 GB + 10 x S0 with up to 5 GB more '
+                         '(default: %(default)s)')
     ap.add_argument('--timeout', type=int, default=None,
                     help='simulator time limit per configuration, seconds; expanding the '
                          '.tracez files has its own limit of the same length (default: 3600, demo 600)')
@@ -1133,17 +1249,19 @@ def main():
                     help='hold new work below this much free disk on the trace root (default: %(default)s)')
     ap.add_argument('--tiers', default='1,2')
     ap.add_argument('--benchmarks', default='', help='comma-separated subset (default: all)')
+    ap.add_argument('--quick', action='store_true',
+                    help='only the %d benchmarks of QUICK_BENCHMARKS, for checking a simulator '
+                         'change fast' % len(QUICK_BENCHMARKS))
     ap.add_argument('--force', action='store_true', help='resimulate everything for this sim_version')
     ap.add_argument('--retry-timeouts', action='store_true',
                     help='resimulate only the timed-out configurations (keep ok ones)')
     ap.add_argument('--skip-build', action='store_true', help='use the existing simulator binary')
     ap.add_argument('--any-branch', action='store_true',
                     help='allow an mgpusim branch other than %s' % MGPUSIM_BRANCH)
-    ap.add_argument('--select-from', default=None, metavar='PATH',
-                    help='select mode: simulation db whose ok results count as usable '
-                         '(default: newest scripts/logs_simulation/<stamp>.db)')
     ap.add_argument('--all-params', action='store_true',
                     help='simulate every traced configuration, not only those in params_selected.json')
+    ap.add_argument('--reconsider', action='store_true',
+                    help='select: also look at benchmarks that are excluded now')
     ap.add_argument('--reuse-db', default=None, metavar='PATH',
                     help='copy results of the same sim_version (ok/timeout) for the planned '
                          'configurations from an earlier simulation db instead of simulating them')
@@ -1153,6 +1271,8 @@ def main():
     a.mgpusim = os.path.abspath(os.path.expanduser(a.mgpusim))
     a.gt_db = os.path.abspath(a.gt_db or os.path.join(a.repo, DEFAULT_GT_DB))
     a.benchmarks = set(x.strip() for x in a.benchmarks.split(',') if x.strip())
+    if a.quick:
+        a.benchmarks |= set(QUICK_BENCHMARKS)
     if a.jobs is None:
         a.jobs = 8 if a.mode == 'demo' else 32
     if a.timeout is None:
@@ -1189,6 +1309,7 @@ def main():
                     % (r[0], r[1] or 0))
     sim.snapshot(jobs)
     sim.say('log: %s' % sim.log_path)
+    sim.say('Wall time: %s (%s)' % (tc.hms(time.time() - t_start), 'finished' if finished else 'interrupted'))
     return 0 if finished else 130
 
 

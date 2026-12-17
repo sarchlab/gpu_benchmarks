@@ -4,8 +4,7 @@
   "suite": "parboil",
   "selection": {
     "status": "excluded",
-    "reason": "no non-scaling combination has 6 evenly spaced usable configurations (at most 1 usable in one combination; traces: ok 1, skipped_after_timeout 6, timeout 1)",
-    "sim_version": "84aa6995707e"
+    "reason": "no non-scaling combination has 6 usable configurations (at most 1 usable in one combination; traces: ok 1, skipped_after_timeout 6, timeout 1)"
   },
   "scaling_param": {
     "name": "img_height",

@@ -1,0 +1,87 @@
+{
+  "benchmark": "grouped_memory_access",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "One warp issues groups of K loads or stores and waits for the loaded data after each group. Emits raw times.",
+  "scaling_param": {
+    "name": "ops_per_group",
+    "description": "Instructions per group (K)",
+    "type": "int",
+    "values": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      12,
+      16,
+      24,
+      32
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "operation",
+      "description": "Loads or stores",
+      "type": "enum",
+      "default": "load",
+      "values": [
+        "load",
+        "store"
+      ]
+    },
+    {
+      "name": "num_groups",
+      "description": "Groups",
+      "type": "int",
+      "default": 256,
+      "values": [
+        64,
+        128,
+        256,
+        512
+      ]
+    },
+    {
+      "name": "instruction_stride_bytes",
+      "description": "Bytes between the instructions of a group",
+      "type": "int",
+      "default": 128,
+      "values": [
+        0,
+        4,
+        8,
+        16,
+        128
+      ]
+    },
+    {
+      "name": "group_stride_bytes",
+      "description": "Bytes between the starts of two groups, within a 512 KiB ring",
+      "type": "int",
+      "default": 8192,
+      "values": [
+        0,
+        8192
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "vmem_load",
+    "vmem_store"
+  ]
+}

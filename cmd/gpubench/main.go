@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 
@@ -40,7 +41,7 @@ var interrupted atomic.Bool
 
 func setupInterruptHandler() {
 	c := make(chan os.Signal, 1)
-	signal.Notify(c, syscall.SIGINT)
+	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		// Single goroutine drains c, so the Load-then-Store below is race-free
 		// here; the atomic exists for the readers in the run loops.
@@ -50,6 +51,7 @@ func setupInterruptHandler() {
 				// the current run may be long (up to the trace timeout) — force
 				// an immediate exit instead of swallowing the signal.
 				eprint("\n⚠  Force quit (second interrupt) — exiting now; current run not saved.")
+				releaseActiveClockLock()
 				os.Exit(ExitInt)
 			}
 			interrupted.Store(true)
@@ -66,7 +68,30 @@ func eprintf(format string, a ...interface{}) {
 	fmt.Fprintf(os.Stderr, format, a...)
 }
 
+// warnIfStale warns when the gpubench binary is older than its Go sources
+// (./gpubench is built by `make gpubench`; `git pull` and `gpubench compile`
+// do not rebuild it, so new flags would be missing).
+func warnIfStale() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return
+	}
+	srcs, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), "cmd", "gpubench", "*.go"))
+	for _, src := range srcs {
+		if s, err := os.Stat(src); err == nil && s.ModTime().After(st.ModTime()) {
+			eprintf("WARNING: %s is older than %s; rebuild it with `make gpubench`.\n",
+				exe, filepath.Base(src))
+			return
+		}
+	}
+}
+
 func main() {
+	warnIfStale()
 	rootCmd := &cobra.Command{
 		Use:   "gpubench",
 		Short: "GPU Benchmark Suite CLI — compile, run, and analyze GPU benchmarks",
@@ -141,6 +166,12 @@ func main() {
 			traceSizes, _ := cmd.Flags().GetInt("trace-sizes")
 			tracer, _ := cmd.Flags().GetString("tracer")
 			params, _ := cmd.Flags().GetStringArray("param")
+			profilers, _ := cmd.Flags().GetString("profilers")
+			lockClock, _ := cmd.Flags().GetInt("lock-clock")
+			expectClock, _ := cmd.Flags().GetInt("expect-clock")
+			ncuTimeout, _ := cmd.Flags().GetString("ncu-timeout")
+			resume, _ := cmd.Flags().GetBool("resume")
+			paramsFile, _ := cmd.Flags().GetString("params-file")
 
 			os.Exit(cmdRun(runArgs{
 				tier:            tier,
@@ -165,6 +196,12 @@ func main() {
 				traceSizes:      traceSizes,
 				tracer:          tracer,
 				params:          params,
+				profilers:       profilers,
+				lockClockMHz:    lockClock,
+				expectClockMHz:  expectClock,
+				ncuTimeout:      ncuTimeout,
+				resume:          resume,
+				paramsFile:      paramsFile,
 			}))
 			return nil
 		},
@@ -190,6 +227,12 @@ func main() {
 	runCmd.Flags().Bool("trace-clean-incomplete", false, "When resuming traces, delete incomplete config trace directories before retrying")
 	runCmd.Flags().String("trace-sample", "", "PTRACE_SAMPLE spec for the live-sampling tracer (e.g. 'corner'); empty = full tracing")
 	runCmd.Flags().Int("trace-sizes", 0, "Trace only the N smallest scaling values per benchmark (0 = all configs)")
+	runCmd.Flags().String("profilers", "", "Hardware ground truth: comma list of event, nsys, ncu; each config and rep runs once per profiler (locks the GPU clock; empty = legacy event-only run)")
+	runCmd.Flags().Int("lock-clock", 0, "With --profilers: lock the GPU core clock (MHz) with sudo nvidia-smi -lgc, reset with -rgc at the end; 0 = no lock (default; the H100 PCIe locks at most at 1620 MHz)")
+	runCmd.Flags().Int("expect-clock", DefaultExpectClockMHz, "With --profilers: SM clock (MHz) ncu must measure; preflight fails beyond 5%, runs beyond 2% get a warning; 0 = no check")
+	runCmd.Flags().String("ncu-timeout", "", "Per-run timeout secs under ncu (default: max(10 x --timeout, 600))")
+	runCmd.Flags().String("params-file", "", "Sweep from this manifest next to each params.json instead (e.g. params_selected.json from simulation_run.py select); benchmarks without it or excluded are skipped")
+	runCmd.Flags().Bool("resume", false, "With --profilers: skip (config, rep, profiler) runs already stored ok or n/a in --db")
 	runCmd.Flags().String("tracer", TracerV1, "Trace pipeline: v1 (.trace.zst) or v2.0 (Accel-Sim 2.0 .tracez; needs --post-process)")
 
 	// --- info command ---

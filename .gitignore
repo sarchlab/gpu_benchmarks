@@ -58,6 +58,8 @@ tier3/*/*
 !tier3/*/*.h
 !tier3/*/*.metal
 !tier3/*/*.mm
+!tier3/*/params.json
+!tier3/*/params_selected.json
 !tier3/aiter_common/*.py
 !tier3/aiter_common/sources.json
 !tier3/aiter_common/build.mk
@@ -150,12 +152,16 @@ scripts/.build/
 
 ground_truth_h100/
 ground_truth_h100_all/
+ground_truth_h100_all_old/
 gt_smoke/
 run_ground_truth*.py
 
 # scripts/simulation_run.py and scripts/report.py working files
 scripts/logs_simulation/
 scripts/logs_report/
+
+# local copies of server traces
+gpu_benchmarks_trace*
 
 # gfx942 bandwidth benchmark build products
 /tier1/wide_memory/hip/wide_memory
@@ -179,3 +185,5 @@ scripts/logs_report/
 
 /tier1/instruction_sequence/hip/instruction_sequence
 /tier1/instruction_sequence/hip/*.hsaco
+
+status-dashboard/

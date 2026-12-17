@@ -1,0 +1,83 @@
+{
+  "benchmark": "strided_write",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Repeated 4-byte warp stores whose lanes are a fixed number of bytes apart. Emits raw times.",
+  "scaling_param": {
+    "name": "lane_stride_bytes",
+    "description": "Bytes between neighbouring lanes; 0 stores to one dword with all lanes",
+    "type": "int",
+    "values": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48,
+      64,
+      96,
+      128,
+      256,
+      512,
+      1024,
+      4096,
+      16384
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "writes_per_lane",
+      "description": "Stores per lane at the same address",
+      "type": "int",
+      "default": 512,
+      "values": [
+        1,
+        8,
+        64,
+        512
+      ]
+    },
+    {
+      "name": "num_waves",
+      "description": "Warps in the block (HIP: 64-thread waves)",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ]
+    },
+    {
+      "name": "wave_layout",
+      "description": "shared: all warps store to the same addresses; private: every warp has its own lines",
+      "type": "enum",
+      "default": "shared",
+      "values": [
+        "shared",
+        "private"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "strided_store"
+  ]
+}

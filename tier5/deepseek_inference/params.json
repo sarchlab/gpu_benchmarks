@@ -2,54 +2,87 @@
   "benchmark": "deepseek_inference",
   "tier": 5,
   "suite": "ml_inference",
-  "description": "DeepSeek-style autoregressive inference benchmark using HuggingFace LlamaForCausalLM with grouped-query attention (GQA). Generates tokens one at a time from a prompt. Reports tokens/sec throughput.",
+  "description": "Prefill (one forward pass over the prompt, batch 1) of a miniature, random-weight DeepSeek-V4-Flash built with the official transformers model code; MoE decoder: compressed sparse attention and heavily compressed attention, manifold-constrained hyper-connections.",
   "language": "python",
   "scaling_param": {
-    "name": "num_new_tokens",
-    "description": "Number of new tokens to generate autoregressively",
+    "name": "seq_len",
+    "description": "Prompt length in tokens",
     "type": "int",
     "values": [
-      8, 16, 24, 32, 48, 64, 96, 128, 160, 192,
-      224, 256, 320, 384, 448, 512, 640, 768, 896, 1024,
-      1280, 1536, 1792, 2048
+      8,
+      16,
+      24,
+      32,
+      48,
+      64,
+      128
     ]
   },
   "non_scaling_params": [
     {
-      "name": "prompt_len",
-      "description": "Length of the input prompt in tokens",
-      "type": "int",
-      "default": 32,
-      "values": [8, 16, 32, 64, 128]
-    },
-    {
       "name": "num_hidden_layers",
-      "description": "Number of transformer decoder layers",
+      "description": "Number of decoder layers",
       "type": "int",
-      "default": 6,
-      "values": [2, 4, 6, 12, 24]
+      "default": 2,
+      "values": [
+        2,
+        4
+      ]
     },
     {
       "name": "hidden_size",
-      "description": "Hidden dimension of the model",
+      "description": "Hidden size; one attention head per 64",
       "type": "int",
-      "default": 512,
-      "values": [256, 512, 1024, 2048]
+      "default": 256,
+      "values": [
+        256,
+        512
+      ]
     },
     {
-      "name": "num_attention_heads",
-      "description": "Number of attention heads",
+      "name": "vocab_size",
+      "description": "Vocabulary size",
+      "type": "int",
+      "default": 1024,
+      "values": [
+        1024,
+        32768
+      ]
+    },
+    {
+      "name": "num_experts",
+      "description": "Number of routed experts per MoE layer (2 used per token)",
       "type": "int",
       "default": 8,
-      "values": [4, 8, 16, 32]
+      "values": [
+        4,
+        8,
+        16
+      ]
     },
     {
-      "name": "num_key_value_heads",
-      "description": "Number of key-value heads for grouped-query attention",
-      "type": "int",
-      "default": 4,
-      "values": [1, 2, 4, 8]
+      "name": "dtype",
+      "description": "Data type of weights and activations",
+      "type": "enum",
+      "default": "bfloat16",
+      "values": [
+        "bfloat16",
+        "float16",
+        "float32"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
     }
   ],
-  "kernels": ["forward", "generate"]
+  "kernels": [
+    "forward"
+  ]
 }

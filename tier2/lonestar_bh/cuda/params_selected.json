@@ -9,10 +9,15 @@
     "type": "int",
     "values": [
       256,
+      384,
       512,
+      768,
       1024,
+      1536,
       2048,
+      3072,
       4096,
+      6144,
       8192
     ]
   },
@@ -51,15 +56,20 @@
   ],
   "selection": {
     "status": "selected",
-    "points": 6,
-    "stride": 2,
-    "start_index": 0,
+    "points": 11,
+    "max_points": 20,
+    "min_points": 6,
     "scaling_indices": [
       0,
+      1,
       2,
+      3,
       4,
+      5,
       6,
+      7,
       8,
+      9,
       10
     ],
     "declared_scaling_values": 25,
@@ -67,8 +77,7 @@
       "theta": 0.7,
       "timesteps": 1
     },
-    "usable_points_in_combination": 11,
-    "combinations_considered": 16,
-    "sim_version": "84aa6995707e"
+    "combination_rule": "kept combination",
+    "combinations_considered": 16
   }
 }

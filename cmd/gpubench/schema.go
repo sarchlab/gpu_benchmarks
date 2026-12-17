@@ -67,4 +67,14 @@ CREATE TABLE IF NOT EXISTS metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_metric_run ON metrics(run_id);
 CREATE INDEX IF NOT EXISTS idx_metric_name ON metrics(metric_name);
+CREATE TABLE IF NOT EXISTS profiler_kernels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    kernel_name TEXT NOT NULL,
+    duration_ns REAL NOT NULL,
+    cycles REAL,
+    clock_mhz REAL
+);
+CREATE INDEX IF NOT EXISTS idx_profiler_kernels_run ON profiler_kernels(run_id);
 `

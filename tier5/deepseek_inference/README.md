@@ -1,41 +1,30 @@
-# DeepSeek Inference Benchmark
+# deepseek_inference
 
-PyTorch benchmark: DeepSeek-style transformer autoregressive text generation (inference).
-Uses LlamaForCausalLM with DeepSeek-like config: num_hidden_layers=6, hidden_size=512,
-num_attention_heads=8, num_key_value_heads=4 (GQA), intermediate_size=1376, vocab_size=102400.
-Generates 128 new tokens from a 32-token random prompt.
-Reports tokens/sec.
+Prefill of a miniature **DeepSeek-V4-Flash**: one forward pass over the prompt (batch 1) that fills the KV cache and
+returns the logits of the last position.
 
-Random weights — no external model downloads required.
+- Architecture: MoE decoder: compressed sparse attention and heavily compressed attention, manifold-constrained hyper-connections.
+- Source: `deepseek-ai/DeepSeek-V4-Flash`. The model code is the official transformers class `DeepseekV4ForCausalLM`; the released config is
+  shrunk and the weights are random, so nothing is downloaded.
 
-## Requirements
+Official: 43 layers, hidden 4096, 64 heads of 512, 256 experts (6 per token) + 1 shared, expert MLP
+2048, compression 4 (sparse) and 128 (heavy), index top-k 512, window 128, vocab 129280.
+Kept: the two attention types alternate, 4 residual streams with 20 Sinkhorn iterations, shared
+expert. Shrunk: 2 experts per token, heavy compression 8, index top-k 4, window 32. The hash-routed
+bootstrap layers and the MTP layer are left out.
 
-- Python 3.8+
-- PyTorch 2.x
-- Transformers
-- CUDA GPU (NVIDIA) or ROCm GPU (AMD)
+## Parameters
 
-## Build & Run
+Scaling: `seq_len` (8 to 128). Others: `num_hidden_layers`, `hidden_size`, `vocab_size`, `num_experts`, `dtype`,
+`vector_add_warmup`. See `params.json`.
 
-### CUDA (NVIDIA)
+## Run
+
+Needs PyTorch >= 2.6 and transformers >= 5.27.
+
 ```
-make run PLATFORM=cuda
-```
-
-### ROCm (AMD)
-```
-make run PLATFORM=rocm
-```
-
-## Output Format
-
-CSV: `benchmark_name,num_tokens,time_ms,tokens_per_sec`
-
-Example:
-```
-deepseek_inference,128,456.789,280.11
+BENCH_PARAM_seq_len=32 python3 bench.py
 ```
 
-## Metric Formula
-
-tokens/sec = 128 / (avg_time_ms / 1000)
+The forward runs exactly once per process and is reported as one record named `forward` that covers
+all its kernels. Output: JSON lines, see `docs/output_protocol.md`.

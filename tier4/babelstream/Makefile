@@ -13,7 +13,7 @@ ifeq ($(PLATFORM),cuda)
   CC     := nvcc
   SRC    := babelstream.cu
   CUDA_ARCH ?= native
-  CFLAGS := -O3 -arch=$(CUDA_ARCH)
+  CFLAGS := -O3 -std=c++14 -arch=$(CUDA_ARCH)
   LIBS   :=
 else ifeq ($(PLATFORM),rocm)
   CC     := hipcc
@@ -28,7 +28,7 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) ../../common_cuda/bench_timing.h ../../common_cuda/bench_warmup.h
 	$(CC) $(CFLAGS) $< $(LIBS) -o $@
 
 run: $(TARGET)

@@ -88,6 +88,8 @@ Usage: gpubench run [--tier T] [--suite S] [--benchmark B]
                     [--sweep-non-scaling] [--timeout SECS]
                     [--scaling-values V1,V2,...] [--dry-run]
                     [--continue-on-error] [--verbose]
+                    [--profilers event,nsys,ncu] [--expect-clock MHZ] [--lock-clock MHZ]
+                    [--ncu-timeout SECS] [--resume]
 
 Options:
   --tier T              Run only this tier
@@ -103,6 +105,28 @@ Options:
   --dry-run             Show what would be run without executing
   --continue-on-error   Continue even if a benchmark fails
   --verbose             Show benchmark stderr output
+  --profilers LIST      Hardware ground truth from several profilers (CUDA only):
+                        event (CUDA events), nsys (Nsight Systems), ncu (Nsight
+                        Compute, measures cycles). Each config and rep runs once
+                        per profiler, in the order event, nsys, ncu. Only kernels
+                        inside the benchmark's timed NVTX ranges count. Before the
+                        first run gpubench checks every profiler on empty_kernel
+                        (ncu also needs RmProfilingAdminOnly=0) and stops if any
+                        check fails. Empty = legacy event-only run.
+  --expect-clock MHZ    SM clock ncu must measure (cycles / time): the preflight
+                        fails beyond 5%, ncu runs beyond 2% get a warning, and
+                        every run's measured clock is stored (default: 1755,
+                        the simulated H100 clock; 0 = no check)
+  --lock-clock MHZ      Optionally lock the GPU core clock with sudo nvidia-smi
+                        -lgc during a --profilers session, reset with -rgc at
+                        the end (default: 0 = no lock; the H100 PCIe locks at
+                        most at 1620 MHz but boosts to ~1755 under load). Locks
+                        the single GPU named by CUDA_VISIBLE_DEVICES (default 0).
+  --ncu-timeout SECS    Per-run timeout under ncu (default: max(10 x timeout, 600))
+  --resume              With --profilers: skip runs already stored as ok or n/a
+  --params-file NAME    Sweep from NAME next to each params.json instead, e.g.
+                        params_selected.json (written by simulation_run.py
+                        select); benchmarks without it or excluded are skipped
 
 Examples:
   gpubench run                                    # run everything, 7 reps, results.db
@@ -110,6 +134,7 @@ Examples:
   gpubench run --benchmark shoc_gemm --reps 10    # run one benchmark, 10 reps
   gpubench run --db my_results.db                 # custom database file
   gpubench run --sweep-non-scaling=false          # non-scaling defaults only
+  gpubench run --tier 1 --reps 5 --profilers event,nsys,ncu --db gt.db --resume
   gpubench run --dry-run                          # preview execution plan
 ```
 

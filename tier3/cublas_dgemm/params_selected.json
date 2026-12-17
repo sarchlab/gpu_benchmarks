@@ -1,0 +1,63 @@
+{
+  "benchmark": "cublas_dgemm",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "FP64 GEMM benchmark using cuBLAS (NVIDIA) or rocBLAS (AMD). Computes C = A * B where A is M\u00d7K, B is K\u00d7N, C is M\u00d7N (row-major, FP64). Uses row-major to col-major BLAS trick. Reports GFLOPS.",
+  "scaling_param": {
+    "name": "matrix_dim",
+    "description": "Square matrix dimension M=N=K; controls total FLOP count (2*M*N*K)",
+    "type": "int",
+    "values": [
+      128,
+      256,
+      384,
+      512,
+      640,
+      768
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "alpha",
+      "description": "Scalar multiplier for A*B",
+      "type": "float",
+      "default": 1.0,
+      "values": [
+        1.0
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cublasDgemm",
+    "rocblas_dgemm"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 24,
+    "non_scaling_combination": {
+      "alpha": 1.0
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

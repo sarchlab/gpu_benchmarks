@@ -8,8 +8,11 @@
     "description": "Spatial dimension of the input tensor (H=W); output size scales accordingly via stride/padding",
     "type": "int",
     "values": [
+      24,
       28,
       32,
+      40,
+      48,
       56,
       64,
       96,
@@ -79,6 +82,16 @@
         3,
         5,
         7
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
       ]
     }
   ],

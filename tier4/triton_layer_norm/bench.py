@@ -1,9 +1,11 @@
-import json
 import os
 import sys
 import torch
 import triton
 import triton.language as tl
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import bench_timing as bt  # noqa: E402
 
 @triton.jit
 def layer_norm_kernel(
@@ -32,81 +34,37 @@ def layer_norm_kernel(
     y = (x_centered * rstd) * w + b
     tl.store(y_ptr + col_offsets, y, mask=mask)
 
+DTYPES = {'float16': torch.float16, 'float32': torch.float32, 'float64': torch.float64}
+TOL = {'float16': 1e-2, 'float32': 1e-5, 'float64': 1e-12}
+
+
 def benchmark():
-    device = 'cuda'
-
-    # Read parameters from environment variables
-    n = int(os.environ.get('BENCH_PARAM_n', '4096'))
-    m = int(os.environ.get('BENCH_PARAM_m', '4096'))
-    eps = float(os.environ.get('BENCH_PARAM_eps', '1e-5'))
-    dtype_str = os.environ.get('BENCH_PARAM_dtype', 'float32')
-    num_warmup = 5
-
-    dtype_map = {'float16': torch.float16, 'float32': torch.float32, 'float64': torch.float64}
-    dtype = dtype_map.get(dtype_str, torch.float32)
-    bytes_per_elem = torch.tensor([], dtype=dtype).element_size()
-
+    n = bt.env_param('n', 4096, int)
+    m = bt.env_param('m', 4096, int)
+    eps = bt.env_param('eps', 1e-5, float)
+    dtype_str = bt.env_param('dtype', 'float32')
+    dtype = DTYPES[dtype_str]
     BLOCK_SIZE = triton.next_power_of_2(n)
-
     print(f"Running layer_norm with m={m}, n={n}, eps={eps}, dtype={dtype_str}", file=sys.stderr)
 
-    x = torch.rand((m, n), device=device, dtype=dtype)
-    weight = torch.ones(n, device=device, dtype=dtype)
-    bias = torch.zeros(n, device=device, dtype=dtype)
+    x = torch.rand((m, n), device='cuda', dtype=dtype)
+    weight = torch.ones(n, device='cuda', dtype=dtype)
+    bias = torch.zeros(n, device='cuda', dtype=dtype)
     y = torch.empty_like(x)
-
     grid = (m,)
+    bt.precompile(layer_norm_kernel, grid, x, weight, bias, y, n, eps, x.stride(0), BLOCK_SIZE=BLOCK_SIZE)
 
-    # Warmup
-    for _ in range(num_warmup):
-        layer_norm_kernel[grid](
-            x, weight, bias, y,
-            n, eps,
-            x.stride(0),
-            BLOCK_SIZE=BLOCK_SIZE,
-        )
-    torch.cuda.synchronize()
+    rec = bt.Recorder({'n': n, 'm': m, 'eps': eps, 'dtype': dtype_str})
+    rec.run('layer_norm_kernel',
+            lambda: layer_norm_kernel[grid](x, weight, bias, y, n, eps, x.stride(0), BLOCK_SIZE=BLOCK_SIZE))
 
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    start.record()
-    for _ in range(5):
-        layer_norm_kernel[grid](
-            x, weight, bias, y,
-            n, eps,
-            x.stride(0),
-            BLOCK_SIZE=BLOCK_SIZE,
-        )
-    end.record()
-    torch.cuda.synchronize()
-    avg_ms = start.elapsed_time(end) / 5
+    xs = x.cpu().double()
+    ref = torch.nn.functional.layer_norm(xs, (n,), eps=eps)      # weight 1, bias 0
+    err = (y.cpu().double() - ref).abs().max().item()
+    if err > 100 * TOL[dtype_str]:                                # outputs are O(1)
+        sys.exit('verification MISMATCH: max abs error %.3g' % err)
+    rec.emit()
 
-    # GB/s: read x + weight + bias + write y
-    # Simplified: 2 * m * n * bytes_per_elem (dominant term)
-    gb_s = 2 * m * n * bytes_per_elem / (avg_ms / 1000) / 1e9
-
-    params = {
-        "n": n,
-        "m": m,
-        "eps": eps,
-        "dtype": dtype_str,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "layer_norm_kernel",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "bandwidth_gbps", "value": gb_s},
-        ],
-    }))
 
 if __name__ == '__main__':
     benchmark()

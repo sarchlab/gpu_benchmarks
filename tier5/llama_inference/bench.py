@@ -1,93 +1,36 @@
-import json
+"""Miniature Llama 3.1 prefill (dense decoder: grouped-query attention, SwiGLU MLP, RMSNorm).
+
+Source: meta-llama/Llama-3.1-8B, random weights.
+Official: 32 layers, hidden 4096, 32 heads, 8 KV heads, MLP 14336 (3.5x), vocab 128256.
+Kept: 4 heads per KV head, MLP ratio 3.5, llama3 rope scaling.
+"""
 import os
 import sys
-import torch
-from transformers import LlamaForCausalLM, LlamaConfig
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import llm_prefill as lp  # noqa: E402
 
-@torch.no_grad()
-def generate(model, prompt, num_new_tokens):
-    """Autoregressive generation: generate num_new_tokens starting from prompt."""
-    seq = prompt.clone()
-    for _ in range(num_new_tokens):
-        logits = model(seq).logits
-        next_token = logits[:, -1, :].argmax(dim=-1, keepdim=True)
-        seq = torch.cat([seq, next_token], dim=1)
-    return seq
+from transformers import LlamaConfig, LlamaForCausalLM  # noqa: E402
 
 
 def benchmark():
-    device = torch.device('cuda')
-
-    # Read parameters from environment variables
-    num_new_tokens = int(os.environ.get('BENCH_PARAM_num_new_tokens', '128'))
-    prompt_len = int(os.environ.get('BENCH_PARAM_prompt_len', '32'))
-    num_hidden_layers = int(os.environ.get('BENCH_PARAM_num_hidden_layers', '6'))
-    hidden_size = int(os.environ.get('BENCH_PARAM_hidden_size', '512'))
-    num_attention_heads = int(os.environ.get('BENCH_PARAM_num_attention_heads', '8'))
-    num_warmup = 0
-
+    p = lp.common_params(moe=False)
+    hidden, heads = p['hidden_size'], p['hidden_size'] // 64
     config = LlamaConfig(
-        num_hidden_layers=num_hidden_layers,
-        hidden_size=hidden_size,
-        num_attention_heads=num_attention_heads,
-        intermediate_size=1376,
-        vocab_size=32000,
+        vocab_size=p['vocab_size'],
+        hidden_size=hidden,
+        intermediate_size=hidden * 7 // 2,
+        num_hidden_layers=p['num_hidden_layers'],
+        num_attention_heads=heads,
+        num_key_value_heads=max(heads // 4, 1),
+        max_position_embeddings=131072,
+        rms_norm_eps=1e-5,
+        rope_parameters={'rope_type': 'llama3', 'rope_theta': 500000.0, 'factor': 8.0,
+                         'low_freq_factor': 1.0, 'high_freq_factor': 4.0,
+                         'original_max_position_embeddings': 8192},
+        tie_word_embeddings=False,
     )
-    model = LlamaForCausalLM(config).to(device)
-    model.eval()
-
-    prompt = torch.randint(0, config.vocab_size, (1, prompt_len), device=device)
-
-    print(f"Llama inference benchmark — {num_hidden_layers} layers, "
-          f"hidden={hidden_size}, heads={num_attention_heads}", file=sys.stderr)
-    print(f"Generating {num_new_tokens} tokens from {prompt_len}-token prompt", file=sys.stderr)
-
-    # Warmup
-    for i in range(num_warmup):
-        generate(model, prompt, num_new_tokens)
-        print(f"  warmup {i+1}/{num_warmup}", file=sys.stderr)
-    torch.cuda.synchronize()
-
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    total_ms = 0.0
-    for i in range(10):
-        start.record()
-        generate(model, prompt, num_new_tokens)
-        end.record()
-        torch.cuda.synchronize()
-        elapsed = start.elapsed_time(end)
-        total_ms += elapsed
-        print(f"  run {i+1}/10: {elapsed:.3f} ms", file=sys.stderr)
-
-    avg_ms = total_ms / 10
-    tokens_per_sec = num_new_tokens / (avg_ms / 1000)
-    print(f"  avg: {avg_ms:.3f} ms, {tokens_per_sec:.2f} tokens/sec", file=sys.stderr)
-
-    params = {
-        "num_new_tokens": num_new_tokens,
-        "prompt_len": prompt_len,
-        "num_hidden_layers": num_hidden_layers,
-        "hidden_size": hidden_size,
-        "num_attention_heads": num_attention_heads,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "generate",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "tokens_per_sec", "value": tokens_per_sec},
-        ],
-    }))
+    lp.run('llama_inference', LlamaForCausalLM, config, p)
 
 
 if __name__ == '__main__':

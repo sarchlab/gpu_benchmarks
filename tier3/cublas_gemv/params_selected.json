@@ -1,0 +1,63 @@
+{
+  "benchmark": "cublas_gemv",
+  "tier": 3,
+  "suite": "vendor_library",
+  "description": "FP32 GEMV benchmark using cuBLAS (NVIDIA) or rocBLAS (AMD). Computes y = A * x where A is M\u00d7N (row-major, FP32), x is N-vector, y is M-vector. Memory-bandwidth bound. Reports both GB/s and GFLOPS.",
+  "scaling_param": {
+    "name": "matrix_dim",
+    "description": "Square matrix dimension M=N; controls matrix size and memory traffic",
+    "type": "int",
+    "values": [
+      256,
+      512,
+      768,
+      1024,
+      1536,
+      2048
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "alpha",
+      "description": "Scalar multiplier for A*x",
+      "type": "float",
+      "default": 1.0,
+      "values": [
+        1.0
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Cold-cache calibration: when true, a vector-add warmer boosts the GPU clock and evicts the last-level cache before each timed iteration, so the kernel is measured cold-cache at a boosted clock (matching a cold-cache simulator). Set false for legacy warm-cache measurement.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true"
+      ]
+    }
+  ],
+  "kernels": [
+    "cublasSgemv",
+    "rocblas_sgemv"
+  ],
+  "selection": {
+    "status": "selected",
+    "points": 6,
+    "max_points": 6,
+    "min_points": 6,
+    "scaling_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "declared_scaling_values": 24,
+    "non_scaling_combination": {
+      "alpha": 1.0
+    },
+    "combination_rule": "defaults (tier3: first 6 scaling values)",
+    "combinations_considered": 1
+  }
+}

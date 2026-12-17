@@ -1,0 +1,87 @@
+{
+  "benchmark": "tensor_throughput",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Tensor-core matrix multiply-accumulate instructions (mma.sync and wgmma) in independent or dependent sequences on one SM. Emits raw GPU event and host times; instruction rate and latency are the slope over ops_per_thread.",
+  "scaling_param": {
+    "name": "ops_per_thread",
+    "description": "Tensor-core instructions each thread takes part in",
+    "type": "int",
+    "values": [
+      256,
+      512,
+      1024,
+      2048,
+      4096,
+      8192,
+      16384,
+      32768
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "op",
+      "description": "Instruction: mma.sync m16n8k16 (bf16, fp16, f64) or m16n8k8 (tf32); wgmma m64n64k16 (bf16) or m64n64k8 (tf32)",
+      "type": "enum",
+      "default": "hmma_bf16",
+      "values": [
+        "hmma_bf16",
+        "hmma_fp16",
+        "hmma_tf32",
+        "dmma_f64",
+        "hgmma_bf16",
+        "hgmma_tf32"
+      ]
+    },
+    {
+      "name": "mode",
+      "description": "throughput: independent accumulators; latency: every instruction depends on the one before",
+      "type": "enum",
+      "default": "throughput",
+      "values": [
+        "throughput",
+        "latency"
+      ]
+    },
+    {
+      "name": "num_blocks",
+      "description": "Number of thread blocks; one block measures one SM",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1
+      ]
+    },
+    {
+      "name": "threads_per_block",
+      "description": "Threads per block, a multiple of a warpgroup (128): 1 or 2 warps per SM sub-partition",
+      "type": "int",
+      "default": 256,
+      "values": [
+        128,
+        256
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before each timed launch. Its achieved clock and cache effects require target qualification; false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "hmma_bf16_kernel",
+    "hmma_fp16_kernel",
+    "hmma_tf32_kernel",
+    "dmma_f64_kernel",
+    "hgmma_bf16_kernel",
+    "hgmma_tf32_kernel"
+  ]
+}

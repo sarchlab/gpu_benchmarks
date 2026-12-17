@@ -4,8 +4,7 @@
   "suite": "microbench",
   "selection": {
     "status": "excluded",
-    "reason": "no usable configuration (traces: skipped_after_timeout 40, timeout 2)",
-    "sim_version": "84aa6995707e"
+    "reason": "no usable configuration (traces: skipped_after_timeout 40, timeout 2)"
   },
   "scaling_param": {
     "name": "working_set_bytes",

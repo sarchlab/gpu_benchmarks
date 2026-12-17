@@ -1,0 +1,22 @@
+{
+  "benchmark": "tensor_throughput",
+  "tier": 1,
+  "suite": "microbench",
+  "selection": {
+    "status": "excluded",
+    "reason": "tensor-core instructions are not modeled in the simulator; profiled separately over the full sweep"
+  },
+  "scaling_param": {
+    "name": "ops_per_thread",
+    "values": []
+  },
+  "non_scaling_params": [],
+  "kernels": [
+    "hmma_bf16_kernel",
+    "hmma_fp16_kernel",
+    "hmma_tf32_kernel",
+    "dmma_f64_kernel",
+    "hgmma_bf16_kernel",
+    "hgmma_tf32_kernel"
+  ]
+}

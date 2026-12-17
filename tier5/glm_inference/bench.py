@@ -1,96 +1,50 @@
-import json
+"""Miniature GLM-5.3 prefill (MoE decoder: multi-head latent attention with DeepSeek sparse
+attention).
+
+Source: zai-org/GLM-5.3, random weights.
+Official: 78 layers (3 dense, then MoE), hidden 6144, 64 heads, 256 experts (8 per token) + 1 shared,
+expert MLP 2048, index top-k 2048, vocab 154880.
+Kept: latent attention, one dense layer followed by MoE layers, shared expert, an indexer on every
+layer. Shrunk: 2 experts per token, latent ranks, index top-k 16. The MTP layer is left out.
+"""
 import os
 import sys
-import torch
-from transformers import AutoModelForCausalLM, GPT2Config
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'common_python'))
+import llm_prefill as lp  # noqa: E402
 
-@torch.no_grad()
-def generate(model, prompt, num_new_tokens):
-    """Autoregressive generation: generate num_new_tokens starting from prompt."""
-    seq = prompt.clone()
-    for _ in range(num_new_tokens):
-        logits = model(seq).logits
-        next_token = logits[:, -1, :].argmax(dim=-1, keepdim=True)
-        seq = torch.cat([seq, next_token], dim=1)
-    return seq
+from transformers import GlmMoeDsaConfig, GlmMoeDsaForCausalLM  # noqa: E402
 
 
 def benchmark():
-    device = torch.device('cuda')
-
-    # Read parameters from environment variables
-    num_new_tokens = int(os.environ.get('BENCH_PARAM_num_new_tokens', '128'))
-    prompt_len = int(os.environ.get('BENCH_PARAM_prompt_len', '32'))
-    n_layer = int(os.environ.get('BENCH_PARAM_n_layer', '6'))
-    n_embd = int(os.environ.get('BENCH_PARAM_n_embd', '512'))
-    n_head = int(os.environ.get('BENCH_PARAM_n_head', '8'))
-    num_warmup = 0
-
-    # GLM-style config using GPT2Config as base
-    config = GPT2Config(
-        n_layer=n_layer,
-        n_embd=n_embd,
-        n_head=n_head,
-        n_inner=n_embd * 4,
-        vocab_size=32000,
+    p = lp.common_params(moe=True)
+    hidden, heads = p['hidden_size'], p['hidden_size'] // 64
+    config = GlmMoeDsaConfig(
+        vocab_size=p['vocab_size'],
+        hidden_size=hidden,
+        intermediate_size=hidden * 2,
+        moe_intermediate_size=hidden // 2,
+        num_hidden_layers=p['num_hidden_layers'],
+        first_k_dense_replace=1,
+        num_attention_heads=heads,
+        num_key_value_heads=heads,
+        q_lora_rank=hidden // 4,
+        kv_lora_rank=hidden // 8,
+        qk_rope_head_dim=32,
+        qk_nope_head_dim=32,
+        v_head_dim=64,
+        n_routed_experts=p['num_experts'],
+        n_shared_experts=1,
+        num_experts_per_tok=2,
+        index_topk=16,
+        index_head_dim=32,
+        index_n_heads=heads,
+        indexer_types=['full'] * p['num_hidden_layers'],
+        max_position_embeddings=1048576,
+        rope_parameters={'rope_type': 'default', 'rope_theta': 8000000},
+        tie_word_embeddings=False,
     )
-    model = AutoModelForCausalLM.from_config(config).to(device)
-    model.eval()
-
-    prompt = torch.randint(0, config.vocab_size, (1, prompt_len), device=device)
-
-    print(f"GLM inference benchmark — {n_layer} layers, "
-          f"hidden={n_embd}, heads={n_head}", file=sys.stderr)
-    print(f"Generating {num_new_tokens} tokens from {prompt_len}-token prompt",
-          file=sys.stderr)
-
-    # Warmup
-    for i in range(num_warmup):
-        generate(model, prompt, num_new_tokens)
-        print(f"  warmup {i+1}/{num_warmup}", file=sys.stderr)
-    torch.cuda.synchronize()
-
-    # Timed
-    start = torch.cuda.Event(enable_timing=True)
-    end = torch.cuda.Event(enable_timing=True)
-    total_ms = 0.0
-    for i in range(10):
-        start.record()
-        generate(model, prompt, num_new_tokens)
-        end.record()
-        torch.cuda.synchronize()
-        elapsed = start.elapsed_time(end)
-        total_ms += elapsed
-        print(f"  run {i+1}/10: {elapsed:.3f} ms", file=sys.stderr)
-
-    avg_ms = total_ms / 10
-    tokens_per_sec = num_new_tokens / (avg_ms / 1000)
-    print(f"  avg: {avg_ms:.3f} ms, {tokens_per_sec:.2f} tokens/sec",
-          file=sys.stderr)
-
-    params = {
-        "num_new_tokens": num_new_tokens,
-        "prompt_len": prompt_len,
-        "n_layer": n_layer,
-        "n_embd": n_embd,
-        "n_head": n_head,
-    }
-
-    print(json.dumps({
-        "type": "kernel",
-        "name": "generate",
-        "time_ms": avg_ms,
-        "params": params,
-    }))
-
-    print(json.dumps({
-        "type": "summary",
-        "total_time_ms": avg_ms,
-        "metrics": [
-            {"name": "tokens_per_sec", "value": tokens_per_sec},
-        ],
-    }))
+    lp.run('glm_inference', GlmMoeDsaForCausalLM, config, p)
 
 
 if __name__ == '__main__':

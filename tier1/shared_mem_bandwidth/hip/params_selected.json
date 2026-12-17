@@ -61,8 +61,8 @@
   "selection": {
     "status": "selected",
     "points": 6,
-    "stride": 1,
-    "start_index": 0,
+    "max_points": 20,
+    "min_points": 6,
     "scaling_indices": [
       0,
       1,
@@ -77,8 +77,7 @@
       "block_size": 256,
       "num_blocks": 1
     },
-    "usable_points_in_combination": 6,
-    "combinations_considered": 8,
-    "sim_version": "84aa6995707e"
+    "combination_rule": "kept combination",
+    "combinations_considered": 8
   }
 }

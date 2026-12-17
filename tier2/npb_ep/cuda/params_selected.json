@@ -4,8 +4,7 @@
   "suite": "npb",
   "selection": {
     "status": "excluded",
-    "reason": "no usable configuration (traces: skipped_after_timeout 12, timeout 3)",
-    "sim_version": "84aa6995707e"
+    "reason": "no usable configuration (traces: skipped_after_timeout 12, timeout 3)"
   },
   "scaling_param": {
     "name": "m",

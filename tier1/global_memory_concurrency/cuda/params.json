@@ -1,0 +1,73 @@
+{
+  "benchmark": "global_memory_concurrency",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
+  "description": "Every dword of a buffer is read or written once by a chosen number of blocks, one 128-byte line per warp instruction. Emits raw times.",
+  "scaling_param": {
+    "name": "payload_bytes",
+    "description": "Bytes read or written",
+    "type": "int",
+    "values": [
+      65536,
+      131072,
+      262144,
+      524288,
+      1048576,
+      1500160,
+      2097152,
+      3000320,
+      4194304,
+      8388608,
+      16777216,
+      25165824,
+      33554432,
+      50331648,
+      67108864
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "grid",
+      "description": "fixedN: N blocks of 256 threads; cfd5: five field planes, as many blocks as one plane needs",
+      "type": "enum",
+      "default": "fixed256",
+      "values": [
+        "fixed8",
+        "fixed64",
+        "fixed256",
+        "cfd5"
+      ]
+    },
+    {
+      "name": "operation",
+      "description": "Accesses, or the same arithmetic without them (control)",
+      "type": "enum",
+      "default": "read",
+      "values": [
+        "read",
+        "write",
+        "control_read",
+        "control_write"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "global_memory_read",
+    "global_memory_write",
+    "global_memory_control_read",
+    "global_memory_control_write"
+  ]
+}

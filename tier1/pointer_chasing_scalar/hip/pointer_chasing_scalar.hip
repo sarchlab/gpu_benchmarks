@@ -18,9 +18,8 @@
  *   the effective cache footprint must be qualified on the target.
  *
  *   Entry policy is primed: optional vector-add clock warmer, then an
- *   untimed pointer-chase primer, then one timed chase. The primer walks the
- *   whole chain when it spans at most 48 MiB of configured node spacing;
- *   larger chains get a 1-access primer, so their timed chase is cold. This is an explicit exception to
+ *   untimed pointer-chase primer, then one timed chase. The primer is capped
+ *   at 256 MiB of configured node spacing. This is an explicit exception to
  *   the suite's default cold-cache entry. Keep the primer during tracing.
  *   Priming targets resident-cache measurements; actual hit levels depend on
  *   capacity, load policy and launch placement. A separate primer does not
@@ -68,9 +67,9 @@
 static const size_t   DEFAULT_ARRAY_BYTES     = 2ULL * 1024 * 1024;  // 2 MB
 static const uint32_t DEFAULT_CACHELINE_BYTES = 64u;       // configured node spacing; qualify physical lines per target
 static const uint32_t DEFAULT_MEASURE_LAPS    = 4u;        // requested timed laps after the untimed primer
-static const size_t   WARMUP_CAP_BYTES        = 48ULL * 1024 * 1024;  // larger chains are not primed (cold chase); bounds primer and trace size
+static const size_t   WARMUP_CAP_BYTES        = 256ULL * 1024 * 1024; // bound primer cost; not a discovered cache size
 static const uint64_t MIN_TIMED_ACCESSES      = 131072u;   // floor so tiny resident sizes still get enough samples
-static const uint64_t MAX_TIMED_ACCESSES      = 131072u;   // == MIN: a fixed timed count keeps traces/simulation small (~50 ms DRAM on H100)
+static const uint64_t MAX_TIMED_ACCESSES      = 16000000u; // ceiling so the DRAM end stays bounded (~seconds, fits the harness timeout)
 static const uint32_t DEFAULT_RNG_SEED        = 42u;
 
 // ---------------------------------------------------------------------------
@@ -78,9 +77,9 @@ static const uint32_t DEFAULT_RNG_SEED        = 42u;
 // ---------------------------------------------------------------------------
 
 /**
- * pointer_chase — single-threaded dependent chase shared by both kernels.
+ * pointer_chase_kernel — single-threaded pointer-chasing latency measurement.
  */
-__device__ __forceinline__ void pointer_chase(
+__global__ void pointer_chase_kernel(
     const uint32_t * __restrict__ arr,
     uint32_t  start_idx,
     uint64_t  num_accesses,
@@ -95,31 +94,6 @@ __device__ __forceinline__ void pointer_chase(
     }
 
     *result = idx;
-}
-
-/**
- * pointer_chase_kernel — the timed pointer-chasing latency measurement.
- */
-__global__ void pointer_chase_kernel(
-    const uint32_t * __restrict__ arr,
-    uint32_t  start_idx,
-    uint64_t  num_accesses,
-    uint32_t *result)
-{
-    pointer_chase(arr, start_idx, num_accesses, result);
-}
-
-/**
- * pointer_chase_primer_kernel — the untimed primer. Same chase under its own
- * name, so a trace replay can tell the primer launch from the timed one.
- */
-__global__ void pointer_chase_primer_kernel(
-    const uint32_t * __restrict__ arr,
-    uint32_t  start_idx,
-    uint64_t  num_accesses,
-    uint32_t *result)
-{
-    pointer_chase(arr, start_idx, num_accesses, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -218,11 +192,10 @@ int main(int argc, char *argv[])
     }
     const uint32_t M = (uint32_t)node_count;   // number of configured chase nodes
 
-    /* Prime one full lap when within the fixed cap. Larger chains get a
-     * 1-access primer: a partial prefix would let the timed chase (same start)
-     * walk only primed nodes. The cap does not establish a target's cache capacity. */
+    /* Prime one lap when within the fixed cap; bound setup cost for larger
+     * chains. This access count does not establish a target's cache capacity. */
     const uint64_t warm_cap = (uint64_t)(WARMUP_CAP_BYTES / cacheline_bytes);
-    uint64_t num_warmup = ((uint64_t)M <= warm_cap) ? (uint64_t)M : 1u;
+    uint64_t num_warmup = ((uint64_t)M < warm_cap) ? (uint64_t)M : warm_cap;
     if (num_warmup < 1u) num_warmup = 1u;
 
     /* Timed accesses = measure_laps steady-state laps, clamped: a floor so tiny
@@ -279,7 +252,7 @@ int main(int argc, char *argv[])
 
     /* One untimed primer, retained even when the clock warmer is disabled
      * (including trace collection). Large chains receive a capped prefix. */
-    pointer_chase_primer_kernel<<<dim3(1), dim3(1)>>>(d_arr, start_idx, num_warmup, d_result);
+    pointer_chase_kernel<<<dim3(1), dim3(1)>>>(d_arr, start_idx, num_warmup, d_result);
     HIP_CHECK(hipDeviceSynchronize());
 
     char params[320];

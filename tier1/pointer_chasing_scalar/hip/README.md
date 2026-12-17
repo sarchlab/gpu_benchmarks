@@ -20,14 +20,11 @@ still runs. Each repetition is a fresh process; the measured chase executes once
 Both the warmer and primer are outside the GPU and host timing brackets.
 
 The chain has `M = floor(array_bytes / cacheline_bytes)` nodes for the declared,
-word-aligned spacing. The primer traverses all `M` nodes (one full cycle) when
-`M <= 48 MiB / cacheline_bytes`, and a single node otherwise, so chains past the
-cap are timed cold (DRAM plus TLB misses). A partial prefix is avoided because
-the timed chase starts at the same node and would walk only primed nodes.
-`warmup_accesses` records that actual count; the cap bounds setup, trace and
-simulation cost and is not a discovered cache size. The timed count is
-`clamp(measure_laps * M, 131072, 131072)`, i.e. a fixed 131072 accesses, unless
-`num_accesses` overrides it.
+word-aligned spacing. The primer traverses `min(M, 256 MiB / cacheline_bytes)`
+nodes. This is one full cycle within the fixed cap and a prefix for larger
+chains. `warmup_accesses` records that actual count; the cap bounds setup cost
+and is not a discovered cache size. The timed count is
+`clamp(measure_laps * M, 131072, 16000000)`, unless `num_accesses` overrides it.
 
 Priming targets resident-cache measurements, but **primed does not guarantee a
 particular hit level or hit rate**. Cache capacity, replacement, compiled load
@@ -62,9 +59,7 @@ a different entry policy and should be recollected rather than pooled with these
 ## Timing and trace replay
 
 Stdout contains one `pointer_chase_kernel` record for the timed launch and one
-summary; the primer has no timing record. The primer runs the same chase as
-`pointer_chase_primer_kernel`, so a trace replay can leave it out of the
-simulated time that is compared with the timed record. The summary equals the timed record's
+summary; the primer has no timing record. The summary equals the timed record's
 GPU time. `host_time_ms` spans event submission, launch, checking and synchronization.
 
 Trace collection currently forces the clock warmer off. It must retain both
@@ -123,7 +118,7 @@ and event ordering using a new output directory:
 python3 ../../../tests/pointer_chasing_scalar_order.py --binary "$PWD/pointer_chasing_scalar" --work-dir /tmp/cache-entry-check
 ```
 
-The check covers warmer on/off at 4 KiB and just above the 48 MiB primer cap.
+The check covers warmer on/off at 4 KiB and just above the 256 MiB primer cap.
 It retains profiler databases and checks the real CUDA timeline, not source text.
 It is a functional protocol check; timings under profiling are not performance
 measurements. Equivalent ROCm runtime/cache qualification remains R-19.

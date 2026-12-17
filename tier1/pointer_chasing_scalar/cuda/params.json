@@ -2,6 +2,9 @@
   "benchmark": "pointer_chasing_scalar",
   "tier": 1,
   "suite": "microbench",
+  "platforms": [
+    "cuda"
+  ],
   "description": "Single-thread dependent pointer chase with primed entry: optional clock/cache warmer, untimed capped chain primer, then one timed chase. The primer remains when the warmer is disabled, including trace capture. Reports effective timed/primer accesses and primed entry identity; derive ns/access from raw GPU event time downstream. Cache-level hits and misses require target qualification; a separate primer does not guarantee L1 residency.",
   "scaling_param": {
     "name": "array_bytes",

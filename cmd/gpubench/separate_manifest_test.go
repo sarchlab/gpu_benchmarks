@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A cuda/ manifest may differ from hip/ only if each lists just its own platform.
+// A cuda/ manifest may differ from hip/ only if it lists just cuda.
 func TestValidateSeparatePlatformManifests(t *testing.T) {
 	const body = `{"benchmark":"b","tier":1,"suite":"s","description":"d",%s
 "scaling_param":{"name":"n","description":"d","type":"int","values":[%s]},
@@ -23,7 +23,8 @@ func TestValidateSeparatePlatformManifests(t *testing.T) {
 	}{
 		{"own platforms", `"platforms":["rocm"],`, `"platforms":["cuda"],`, ExitOK},
 		{"shared", ``, ``, ExitSomeFailed},
-		{"hip supports both", `"platforms":["rocm","cuda"],`, `"platforms":["cuda"],`, ExitSomeFailed},
+		{"only cuda lists its platform", ``, `"platforms":["cuda"],`, ExitOK},
+		{"only hip lists its platform", `"platforms":["rocm"],`, ``, ExitSomeFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Every benchmark directory contains a `params.json` file that fully describes the benchmark's identity, parameters, and kernel structure. The CLI tool discovers benchmarks by walking `tier*/*/params.json` and, for benchmarks with one source tree per platform, `tier*/*/hip/params.json` and `tier*/*/cuda/params.json` (it uses `cuda/` for `--platform cuda` and `hip/` for `rocm`; the two manifests must be identical, unless `hip/` lists only `rocm` and `cuda/` only `cuda` in `platforms`: those kernels are written for one architecture and have parameters of their own). It uses these files to drive compilation, parameterized execution, and result recording.
+Every benchmark directory contains a `params.json` file that fully describes the benchmark's identity, parameters, and kernel structure. The CLI tool discovers benchmarks by walking `tier*/*/params.json` and, for benchmarks with one source tree per platform, `tier*/*/hip/params.json` and `tier*/*/cuda/params.json` (it uses `cuda/` for `--platform cuda` and `hip/` for `rocm`; the two manifests must be identical, unless `cuda/` lists only `cuda` in `platforms`, which declares a sweep of its own). It uses these files to drive compilation, parameterized execution, and result recording.
 
 ## Schema
 

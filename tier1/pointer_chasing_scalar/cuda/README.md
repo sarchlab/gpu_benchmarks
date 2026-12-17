@@ -1,7 +1,9 @@
 # pointer_chasing_scalar — dependent pointer-chase latency (native CUDA)
 
-Native CUDA version of this benchmark. Kernels, driver, verification and
-output are identical to [`../hip/`](../hip/); only runtime API names differ.
+Native CUDA version of this benchmark, ported from [`../hip/`](../hip/). It
+differs from the HIP version to keep H100 traces small: the timed chase is a
+fixed 131,072 accesses, the primer cap is 48 MiB (larger chains are timed cold),
+the primer is a kernel of its own, and the sizes end at 256 MiB.
 It builds with `nvcc` only, uses no architecture-specific features, and targets
 A100 (sm_80) and H100 (sm_90). Shared timing/warmup headers come from
 `common_cuda/`.

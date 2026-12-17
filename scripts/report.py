@@ -1027,8 +1027,9 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
               'value within 1.5 × the box height. Circles: values beyond them.</p>'),
         '<p>One column per benchmark; scroll sideways for the rest, click a column to open its benchmark. '
         '<b>Diamond</b>: MeanSE. Box: middle half of its configurations and their median. Whiskers: furthest value '
-        'within 1.5 × the box height. Small dots: every configuration, <span class="pos">slower</span> or '
-        '<span class="neg">faster</span> than hardware. Dashed line: MeanSE of the page.</p>'))
+        'within 1.5 × the box height. Every configuration is a dot, <span class="pos">slower</span> or '
+        '<span class="neg">faster</span> than hardware; open circles are outliers beyond the whiskers. The sideways '
+        'position of a dot means nothing, it only keeps dots apart. Dashed line: MeanSE of the page.</p>'))
     gjs = json.dumps(dict({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label'], round(p['w'], 6),
                                    p['b']] for p in data['pooled'][mode]['points']] for mode in MODES},
                           freq=data['freq'], names=[b['name'] for b in data['benches']],
@@ -1236,9 +1237,11 @@ body.anchored #panel-report .gchart { border-color: var(--anchor); }
 .bwrap svg .grid { stroke: var(--line); stroke-width: 1; }
 .bwrap svg .ax { fill: var(--muted); font: 11px var(--font-body); }
 .bwrap svg .eq { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
-.bwrap svg .over { fill: var(--sim); }
-.bwrap svg .under { fill: var(--hw); }
-.bwrap svg .same { fill: var(--muted); }
+.bwrap svg .over { fill: var(--sim); stroke: var(--sim); }
+.bwrap svg .under { fill: var(--hw); stroke: var(--hw); }
+.bwrap svg .same { fill: var(--muted); stroke: var(--muted); }
+.bwrap svg circle { stroke-width: 0; }
+.bwrap svg circle.ol { fill: var(--surface); stroke-width: 1.4; }
 .bwrap svg .col { cursor: pointer; }
 .bwrap svg .col .hit { fill: transparent; }
 .bwrap svg .col:hover .hit, .bwrap svg .col:focus-visible .hit { fill: rgba(var(--shade), .06); }
@@ -2055,7 +2058,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       g.appendChild(el('rect', {x: cx - cw / 2, width: cw, y: T, height: H - T, 'class': 'hit'}));
       drawBox(g, b.s, cx, 18, ax.y);
       b.p.forEach(function (p, j) {     // spread sideways, so that equal errors stay visible
-        g.appendChild(el('circle', {cx: cx + ((j * 5) % 11 - 5), cy: ax.y(p[1]), r: 1.7, 'class': cls(p[0]), 'fill-opacity': 0.8}));
+        var out = p[1] < b.s.lo || p[1] > b.s.hi;      // beyond the whiskers: an open circle
+        g.appendChild(el('circle', {cx: cx + ((j * 5) % 11 - 5), cy: ax.y(p[1]), r: out ? 2.8 : 1.7,
+                                    'class': cls(p[0]) + (out ? ' ol' : ''), 'fill-opacity': out ? 1 : 0.8}));
       });
       g.appendChild(diamond(cx, ax.y(b.s.mean), 5.5));
       g.appendChild(el('text', {x: cx + 4, y: H - Bm + 14, 'class': 'ax', 'text-anchor': 'end',

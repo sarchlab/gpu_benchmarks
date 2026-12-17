@@ -1,7 +1,8 @@
 /**
  * pointer_chasing_scalar.cu
  *
- * Native CUDA version of the pointer_chasing_scalar microbenchmark (rename-only port of ../hip/).
+ * Native CUDA version of the pointer_chasing_scalar microbenchmark (ported from ../hip/,
+ * with a fixed timed access count and a smaller primer cap to keep traces small).
  * Compiles with nvcc for NVIDIA GPUs.
  *
  * Microbenchmark for GPU cache/memory latency using pointer chasing.

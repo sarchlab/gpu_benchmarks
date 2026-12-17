@@ -23,9 +23,10 @@ timed kernels); nsys and event = median of runs.total_time_ms converted to
 cycles at the simulator's clock (sim_freq_mhz, 1755 MHz for H100).
 
 Matching: the unit is a configuration (benchmark + scaling value + other
-parameters), keyed by trace_id. Metrics: MRE (mean signed relative error,
-(sim - hw) / hw) and MARE (mean |relative error|) over a benchmark's
-configurations; PCC (Pearson correlation of sim vs hw cycles) and MALGE (mean
+parameters), keyed by trace_id. Metrics: MeanSE, MedSE, MaxSE and <=50% (mean,
+median, maximum and share within 50% of the symmetric error |sim - hw| /
+min(sim, hw)), MRE (mean signed relative error, (sim - hw) / hw) and MARE (mean
+|relative error|) over a benchmark's configurations; PCC (Pearson correlation of sim vs hw cycles) and MALGE (mean
 |dlog sim - dlog hw| between neighbouring scaling values) per trajectory (same
 non-scaling parameters), averaged over a benchmark's trajectories.
 Kernel names: the simulated trace's kernels are compared
@@ -829,7 +830,9 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         'Each point is one configuration. <span class="key sim">Simulation</span> = MGPUSim simulated '
         'cycles (<code>%s</code>); <span class="key hw">hardware</span> = %s. '
         'A trajectory is one line on a chart: the configurations of a benchmark that share the same '
-        'non-scaling parameters, ordered by the scaling value (switch between them with the menu). '
+        'non-scaling parameters, ordered by the scaling value; a benchmark with several of them has a menu to '
+        'switch. Suites are those of the benchmark files, except that tier 3 is grouped by library (cublas, '
+        'cufft, ...) and every tier 5 model is a suite of its own. '
         '<b>Every benchmark weighs the same.</b> Benchmarks have different numbers of configurations, so a '
         'benchmark value pools its own configurations, and a suite or the page then averages its benchmarks: '
         'each configuration weighs 1 / (the number of configurations of its benchmark). MeanSE, ≤50%%, MRE '
@@ -837,7 +840,6 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         'median with these weights, and MaxSE is the largest error of any configuration (weights do not '
         'change a maximum). PCC and MALGE belong to a trajectory: a benchmark averages its trajectories, and '
         'a suite or the page averages the benchmarks. '
-        'Chart axes are logarithmic when the values span a factor of 8 or more. '
         '<span class="warn-inline">!</span> marks a benchmark whose trace contains kernels that the '
         'hardware timing does not include; hover it for details. It is grey when those launches are excluded from the simulated cycles in every '
         'configuration, so the comparison is already exact.' % (
@@ -847,11 +849,12 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         '<b>Ground truth</b> (switch at the top left): the page holds one complete report per hardware '
         'profiler. <b>ncu</b> (Nsight Compute) measures the cycles of each timed kernel directly; <b>nsys</b> '
         '(Nsight Systems) and <b>event</b> (the benchmark\'s CUDA events) measure time, converted at the '
-        'simulated clock. All three are collected in the same session, and each ncu run\'s measured clock is '
-        'checked against the simulated clock. ncu '
-        'does not profile memory copies, so memcpy-only benchmarks have no ncu value and are left out of that '
-        'report. Each report has its own set of configurations, so compare the counts before comparing the '
-        'metrics across ground truths.',
+        'simulated clock. Every repetition of a configuration runs once under each of them, one after the other. '
+        'The clock is not locked: ncu also measures it, and a run more than 2% away from the simulated clock gets '
+        'a warning in the profiling log but is kept. Where the hardware ran slower than that clock, the nsys and '
+        'event cycles come out too high and ncu is the better reference. ncu '
+        'does not profile memory copies, so a benchmark that only copies memory would be missing from its '
+        'report; compare the configuration counts before comparing the metrics across ground truths.',
         '<b>First-point anchored</b> (switch at the top right): within each trajectory the simulation is shifted '
         'by one constant number of cycles, hardware − simulation at the first (smallest) scaling value, so '
         'the first point matches hardware exactly and every later point moves by the same amount. This '
@@ -898,19 +901,24 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         '<i>Hardware time bands</i> (thin lines in the first two charts, and <i>Symmetric error by hardware '
         'time</i>): the configurations split by how long they run on the hardware. Within a band every benchmark '
         'again weighs the same. Point at a band in a legend to single it out, click to keep it. '
+        'In the charts with one dot per configuration, point near a dot to see its values. '
         '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. The '
         'grey bands are symmetric errors of at most 100%%, 200%% and 300%%, i.e. within a factor of 2, 3 and 4. '
         '<i>Rank</i>: the same configurations by their position in the order of hardware and of simulated '
         'cycles; equal values share their average rank. '
+        '<i>Symmetric error of every benchmark</i>: one column per benchmark, sorted by MeanSE. The error axes of '
+        'this chart and of <i>Symmetric error by hardware time</i> start at 0.1%; smaller errors are drawn there. '
         "Kendall's τ-b is the rank correlation of the two, each pair of configurations weighted by the "
         'product of their weights; pairs ordered correctly = the weighted share of pairs with different '
         'hardware times whose simulated times are ordered the same way; pooled PCC = the weighted Pearson '
         'correlation of the cycles (linear) over all these configurations together (unlike PCC above, which '
         'is per trajectory); the largest configurations dominate it.',
-        '<b>Axis scale</b>: the Log / Linear switch at the top right of every benchmark chart redraws that chart with '
-        'logarithmic or linear axes (log is the default; on a log axis, values at or below zero cannot be '
-        'drawn). It changes only the drawing: the data and every metric stay the same.',
+        '<b>Axis scale</b>: the Log / Linear switch at the top right of every benchmark chart redraws that chart. '
+        'Log, the default, makes the cycles axis logarithmic, and the scaling axis too when its values span a '
+        'factor of 8 or more; values at or below zero cannot be drawn on it. Linear makes both axes linear. The '
+        'switch changes only the drawing: the data and every metric stay the same.',
     ]
+    notes = [n.replace('%%', '%') for n in notes]      # only some of them went through the % operator
     if unmodeled:
         notes.insert(1, '<b>Not modeled yet:</b> tensor-core instructions (HMMA, HGMMA, DMMA) and TMA copies '
                         'take one cycle in the simulator, and TMA copies cause no memory traffic. The '
@@ -1200,6 +1208,7 @@ body.anchored #panel-report .gchart { border-color: var(--anchor); }
 .gplot svg .band { fill: none; stroke-width: 1.3; }
 .gplot svg .shade { fill: rgba(var(--shade), .09); }
 .gplot svg .rk { fill: var(--ink); fill-opacity: .45; }
+.gplot svg .hot { stroke: var(--ink); stroke-width: 2; pointer-events: none; }
 .gplot svg .box, .bwrap svg .box { fill: rgba(var(--shade), .10); stroke: var(--muted); stroke-width: 1; }
 .gplot svg .med, .bwrap svg .med { stroke: var(--ink); stroke-width: 2; }
 .gplot svg .wh, .bwrap svg .wh { stroke: var(--muted); stroke-width: 1; }
@@ -1784,6 +1793,40 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     });
     node.addEventListener('mouseleave', function () { tipBox().hidden = true; });
   }
+  // point charts: the point nearest to the pointer grows and opens a tooltip with its values
+  function hoverPoints(svg, dots) {        // dots: {x, y, p, ranks}; x, y in viewBox units
+    var hot = null, last = null;
+    var off = function () { if (hot) hot.remove(); hot = last = null; tipBox().hidden = true; };
+    var us = function (c) { var t = c / G.freq; return t >= 1000 ? +(t / 1000).toPrecision(3) + ' ms' : +t.toPrecision(3) + ' µs'; };
+    var move = function (ev) {
+      var m = svg.getScreenCTM();
+      if (!m) return;
+      var q = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse()), best = null, bd = 12 * 12;
+      dots.forEach(function (d) {
+        if (PIN >= 0 && bandOf(d.p) !== PIN) return;        // a kept time band: only its points
+        var r = (d.x - q.x) * (d.x - q.x) + (d.y - q.y) * (d.y - q.y);
+        if (r < bd) { bd = r; best = d; }
+      });
+      if (!best) { off(); return; }
+      if (best !== last) {
+        if (hot) hot.remove();
+        hot = el('circle', {cx: best.x, cy: best.y, r: 5.5, 'class': 'hot ' + cls(best.p[0])});
+        svg.appendChild(hot); last = best;
+        var p = best.p, rank = function (k) { return best.ranks ? ' · rank ' + best.ranks[k].toLocaleString('en-US') : ''; };
+        tipBox().innerHTML = '<div class="ptip-h"></div>' +
+          [['var(--hw)', 'hardware', fmtN(p[2]) + ' cycles' + rank(0)],
+           ['var(--sim)', MODE === 'anc' ? 'simulation (anchored)' : 'simulation', fmtN(p[3]) + ' cycles' + rank(1)]].map(function (r) {
+            return '<div class="ptip-r"><i style="background:' + r[0] + '"></i><span>' + r[1] + '</span><b>' + r[2] + '</b></div>';
+          }).join('') + '<div class="ptip-f">' + us(p[2]) + ' on hardware, ' + us(p[3]) + ' simulated</div>' +
+          '<div class="ptip-f">' + (p[0] === 1 ? 'equal' : 'simulation ' + fmtR(p[0])) + ' · symmetric error ' + fmtPc(p[1]) + '</div>';
+        tipBox().firstChild.textContent = G.names[p[6]] + ' · ' + p[4].split(' · ').slice(1).join(' · ');
+      }
+      tipBox().hidden = false; placeTip(ev.clientX, ev.clientY);
+    };
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('click', move);                    // touch screens
+    svg.addEventListener('mouseleave', off);
+  }
   function drawScurve(P) {
     var W = 420, H = 290, L = 74, R = 8, T = 10, Bm = 36;
     var svg = svgBox(W, H, 'simulated / hardware time of every configuration, sorted');
@@ -1822,10 +1865,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     bandLegend('g-scurve-legend', groups);
     pts.forEach(function (p, k) {
       var c = el('circle', {cx: fx(k), cy: fy(lr[k]), r: 2.3, 'class': cls(p[0]), 'data-band': bandOf(p)});
-      c.appendChild(el('title', {}, p[4] + '\\nsimulation ' + fmtR(p[0]) + '\\nsymmetric error ' + fmtPc(p[1]) +
-                                     '\\nweight ' + fmtPc(p[5] / tw) + ' of the page'));
       svg.appendChild(c);
     });
+    hoverPoints(svg, pts.map(function (p, k) { return {x: fx(k), y: fy(lr[k]), p: p}; }));
     svg.appendChild(el('text', {x: fx(-1), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'start'}, '0'));
     svg.appendChild(el('text', {x: fx(n), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'end'}, '1'));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
@@ -1917,10 +1959,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
                                 y2: fy(Math.pow(10, b)), 'class': 'eq'}));
     P.forEach(function (p) {
       var c = el('circle', {cx: fx(p[2]), cy: fy(p[3]), r: 2.4, 'class': cls(p[0]), 'fill-opacity': 0.75, 'data-band': bandOf(p)});
-      c.appendChild(el('title', {}, p[4] + '\\nhardware ' + fmtC(p[2]) + ' cycles\\nsimulation ' + fmtC(p[3]) +
-                                     ' cycles (' + fmtR(p[0]) + ')'));
       svg.appendChild(c);
     });
+    hoverPoints(svg, P.map(function (p) { return {x: fx(p[2]), y: fy(p[3]), p: p}; }));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'}, 'hardware cycles'));
     svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
                                 transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'simulated cycles'));
@@ -1954,10 +1995,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     svg.appendChild(el('line', {x1: fx(1), y1: fy(1), x2: fx(n), y2: fy(n), 'class': 'eq'}));
     P.forEach(function (p, i) {
       var c = el('circle', {cx: fx(rh[i]), cy: fy(rs[i]), r: 2.4, 'class': 'rk', 'data-band': bandOf(p)});
-      c.appendChild(el('title', {}, p[4] + '\\nhardware rank ' + rh[i] + ' (' + fmtC(p[2]) + ' cycles)\\nsimulated rank ' + rs[i] +
-                                     ' (' + fmtC(p[3]) + ' cycles)'));
       svg.appendChild(c);
     });
+    hoverPoints(svg, P.map(function (p, i) { return {x: fx(rh[i]), y: fy(rs[i]), p: p, ranks: [rh[i], rs[i]]}; }));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'}, 'hardware rank'));
     svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
                                 transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'simulated rank'));

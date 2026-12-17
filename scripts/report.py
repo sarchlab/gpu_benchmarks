@@ -506,7 +506,7 @@ def report_data(gt, sims, version, prof='event'):
     pooled = {}
     for mode in MODES:     # every configuration that enters the error metrics, for the overview charts
         pts = []
-        for b in out:
+        for bi, b in enumerate(out):
             nb_pts = sum(len(c['traj'][mode]['pairs']) for c in b['combos'])
             for c in b['combos']:
                 t = c['traj'][mode]
@@ -515,7 +515,7 @@ def report_data(gt, sims, version, prof='event'):
                     if len(b['combos']) > 1:
                         lab += ' · ' + c['label']
                     pts.append({'sim': sv, 'hw': hv, 'ratio': sv / hv, 'sym': sym_err(sv, hv), 'label': lab,
-                                'w': 1.0 / nb_pts})
+                                'w': 1.0 / nb_pts, 'b': bi})
         pooled[mode] = {'points': pts, 'stats': pooled_stats(pts)}
     return {'freq': freq, 'benches': out, 'suites': slist, 'overall': overall, 'pooled': pooled,
             'unmatched': unmatched, 'n': sum(b['n'] for b in out)}
@@ -796,12 +796,15 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
     head = ('<p class="headline"><b class="sname">%d</b> suites · <b class="bname">%d</b> benchmarks · '
             '<b>%s</b> configurations compared (simulation vs hardware)</p>'
             % (len(data['suites']), nb, num(data['n'])))
+    us = lambda cycles: '%s µs' % ('%.3g' % (cycles / data['freq']))
+    conv = ('<br><span class="conv" title="at %.0f MHz">10K cycles ≈ %s · 100K ≈ %s · 1M ≈ %s</span>'
+            % (data['freq'], us(1e4), us(1e5), us(1e6)))
     tiles1 = [
         ('Suites', '<span class="sname">%d</span>' % len(data['suites']), ''),
         ('Benchmarks', '<span class="bname">%d</span>' % nb, ''),
         ('Configurations', num(data['n']), 'of %s simulated' % num(n_sim_ok)),
-        (('Hardware cycles', 'ncu', 'measured directly (gpc__cycles_elapsed.max)') if prof == 'ncu' else
-         ('Clock for cycles', '%.0f MHz' % data['freq'], '%s time × simulated H100 core clock' % GT_LABEL[prof])),
+        (('Hardware cycles', 'ncu', 'measured directly (gpc__cycles_elapsed.max)' + conv) if prof == 'ncu' else
+         ('Clock for cycles', '%.0f MHz' % data['freq'], '%s time × simulated H100 core clock' % GT_LABEL[prof] + conv)),
     ]
     tiles2 = []
     for k, sh, full, better in METRICS:
@@ -853,7 +856,7 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         'by one constant number of cycles, hardware − simulation at the first (smallest) scaling value, so '
         'the first point matches hardware exactly and every later point moves by the same amount. This '
         'removes a fixed per-run overhead difference. Every metric and chart on this page then uses the '
-        'shifted simulation: the error metrics and the three overview charts leave out the first point of '
+        'shifted simulation: the error metrics and the overview charts leave out the first point of '
         'each trajectory (its error is 0 by construction), and a shifted value that is not positive is '
         'dropped. Benchmark charts show the anchored simulation, with the raw simulation as a faint dashed '
         'line. Grey frames turn light blue in this mode.',
@@ -892,7 +895,13 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
         'distribution</i>: the weighted share of configurations at or below each error (log axis), with the '
         'configuration count and the weighted share per error range and the weighted nearest-rank '
         'percentiles; P90 means configurations holding at least 90%% of the weight have that error or less. '
-        '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. '
+        '<i>Hardware time bands</i> (thin lines in the first two charts, and <i>Symmetric error by hardware '
+        'time</i>): the configurations split by how long they run on the hardware. Within a band every benchmark '
+        'again weighs the same. Point at a band in a legend to single it out, click to keep it. '
+        '<i>Hardware vs simulated cycles</i>: one dot per configuration on log axes, dashed line = equal. The '
+        'grey bands are symmetric errors of at most 100%%, 200%% and 300%%, i.e. within a factor of 2, 3 and 4. '
+        '<i>Rank</i>: the same configurations by their position in the order of hardware and of simulated '
+        'cycles; equal values share their average rank. '
         "Kendall's τ-b is the rank correlation of the two, each pair of configurations weighted by the "
         'product of their weights; pairs ordered correctly = the weighted share of pairs with different '
         'hardware times whose simulated times are ordered the same way; pooled PCC = the weighted Pearson '
@@ -989,18 +998,33 @@ def report_tab(data, version, n_sim_ok, prof='event', unmodeled=()):
             '<table class="buckets"><tbody>%s</tbody></table><p class="pcts">%s</p><p>Exact zero error: %s</p>'
             % (''.join(rows_b), ' · '.join('P%d %s' % (round(q * 100), pct(v, False) if v is not None else '–')
                                             for q, v in st['pcts']), share(st['zero'])))
-        gcaps.setdefault('scatter', []).append(
-            "Kendall's τ-b = %s · pairs ordered correctly: %s · pooled PCC = %s" % (
-                fmt_metric('pcc', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–',
-                fmt_metric('pcc', st['pcc'])))
+        gcaps.setdefault('scatter', []).append('pooled PCC = %s' % fmt_metric('pcc', st['pcc']))
+        gcaps.setdefault('rank', []).append(
+            "Kendall's τ-b = %s · pairs ordered correctly: %s" % (
+                fmt_metric('pcc', st['tau']), pct(st['con'] / st['distinct'], False) if st['distinct'] else '–'))
     fig = ('<figure class="gchart"><figcaption>%s</figcaption><div class="gplot" id="g-%s"></div>'
-           '<div class="gcap">%s</div></figure>')
-    overview = ('<section><h2>All configurations</h2><div class="gcharts">%s%s%s</div></section>' % (
-        fig % ('Simulated / hardware time, sorted', 'scurve', dual(*gcaps['scurve'])),
-        fig % ('Symmetric error distribution (CDF)', 'cdf', dual(*gcaps['cdf'])),
-        fig % ('Hardware vs simulated cycles', 'scatter', dual(*gcaps['scatter']))))
-    gjs = json.dumps({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label'], round(p['w'], 6)]
-                             for p in data['pooled'][mode]['points']] for mode in MODES},
+           '<div class="glegend" id="g-%s-legend"></div><div class="gcap">%s</div></figure>')
+    chart = lambda title, name, cap: fig % (title, name, name, cap)
+    overview = ('<section><h2>All configurations</h2><div class="gcharts">%s%s%s</div>'
+                '<div class="gcharts two">%s%s</div>'
+                '<figure class="gchart wide"><figcaption>Symmetric error of every benchmark, largest mean first'
+                '</figcaption><div class="bwrap" id="g-bench"></div><div class="gcap">%s</div></figure></section>' % (
+        chart('Simulated / hardware time, sorted', 'scurve', dual(*gcaps['scurve'])),
+        chart('Symmetric error distribution (CDF)', 'cdf', dual(*gcaps['cdf'])),
+        chart('Hardware vs simulated cycles', 'scatter', dual(*gcaps['scatter'])),
+        chart('Rank: hardware vs simulated', 'rank', dual(*gcaps['rank']) +
+              '<p>Rank 1 is the shortest configuration. On the dashed line both ranks are equal.</p>'),
+        chart('Symmetric error by hardware time', 'timebox',
+              '<p>Box: middle half of the configurations and their median. Diamond: mean. Whiskers: furthest '
+              'value within 1.5 × the box height. Circles: values beyond them.</p>'),
+        '<p>One column per benchmark; scroll sideways for the rest, click a column to open its benchmark. '
+        '<b>Diamond</b>: MeanSE. Box: middle half of its configurations and their median. Whiskers: furthest value '
+        'within 1.5 × the box height. Small dots: every configuration, <span class="pos">slower</span> or '
+        '<span class="neg">faster</span> than hardware. Dashed line: MeanSE of the page.</p>'))
+    gjs = json.dumps(dict({mode: [[p['ratio'], p['sym'], round(p['hw']), round(p['sim']), p['label'], round(p['w'], 6),
+                                   p['b']] for p in data['pooled'][mode]['points']] for mode in MODES},
+                          freq=data['freq'], names=[b['name'] for b in data['benches']],
+                          msym={mode: data['overall'][mode]['msym'] for mode in MODES}),
                      separators=(',', ':'))
     body = (head + tiles_html(tiles1) + tiles_html(tiles2, 'metric-tiles') + overview + stable +
             ''.join(panels) + '<section><h2>How to read this page</h2>%s</section>' % note)
@@ -1164,6 +1188,53 @@ body.anchored #panel-report .gchart { border-color: var(--anchor); }
 .gplot svg .under { fill: var(--hw); }
 .gplot svg .same { fill: var(--muted); }
 .gplot svg .lcdf { stroke: var(--ink); stroke-width: 1.8; fill: none; }
+/* hardware time bands: an ordered ramp, short (light) to long (dark; reversed in dark mode) */
+:root { --b0: #6cc5b4; --b1: #45a999; --b2: #2a8c7f; --b3: #1c7066; --b4: #12554d; --b5: #093b35; --shade: 27, 35, 48; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --b0: #1f6f66; --b1: #2f8a7f; --b2: #46a598; --b3: #66bfb2; --b4: #8ed8cc; --b5: #bdf0e7; --shade: 229, 233, 239; }
+}
+:root[data-theme="dark"] { --b0: #1f6f66; --b1: #2f8a7f; --b2: #46a598; --b3: #66bfb2; --b4: #8ed8cc; --b5: #bdf0e7; --shade: 229, 233, 239; }
+.gcharts.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); margin-top: 14px; }
+.gchart.wide { margin-top: 14px; }
+.tile .conv { font-size: 12px; font-variant-numeric: tabular-nums; }
+.gplot svg .band { fill: none; stroke-width: 1.3; }
+.gplot svg .shade { fill: rgba(var(--shade), .09); }
+.gplot svg .rk { fill: var(--ink); fill-opacity: .45; }
+.gplot svg .box, .bwrap svg .box { fill: rgba(var(--shade), .10); stroke: var(--muted); stroke-width: 1; }
+.gplot svg .med, .bwrap svg .med { stroke: var(--ink); stroke-width: 2; }
+.gplot svg .wh, .bwrap svg .wh { stroke: var(--muted); stroke-width: 1; }
+.gplot svg .mean, .bwrap svg .mean { fill: var(--ink); stroke: var(--surface); stroke-width: 1.5; }
+.gplot svg .out { fill: none; stroke: var(--muted); }
+.glegend { display: flex; flex-wrap: wrap; gap: 2px 4px; font-size: 12px; color: var(--muted); }
+.glegend:empty { display: none; }
+.glegend button, .glegend span.li { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 6px; display: inline-flex; gap: 6px; align-items: center; }
+.glegend button { cursor: pointer; }
+.glegend button:hover, .glegend button[aria-pressed="true"] { border-color: var(--line); color: var(--ink); }
+.glegend button:focus-visible { outline: 2px solid var(--accent); }
+.glegend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+.glegend i.sq { height: 11px; border: 1px solid var(--line); }
+.gcharts.hl [data-band]:not(.on), .gcharts.hl .lcdf { opacity: .12; }
+.gcharts.hl .band.on { stroke-width: 2.6; }
+/* one column per benchmark: the y axis stays, the columns scroll */
+.bwrap { display: flex; min-width: 0; }
+.bwrap .bscroll { overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+.bwrap .bscroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bwrap svg { display: block; flex: none; }
+.bwrap .bscroll::-webkit-scrollbar { height: 10px; }
+.bwrap .bscroll::-webkit-scrollbar-track { background: rgba(var(--shade), .06); border-radius: 5px; }
+.bwrap .bscroll::-webkit-scrollbar-thumb { background: rgba(var(--shade), .35); border-radius: 5px; }
+.gchart.wide .gcap p { max-width: none; }
+.bwrap svg .grid { stroke: var(--line); stroke-width: 1; }
+.bwrap svg .ax { fill: var(--muted); font: 11px var(--font-body); }
+.bwrap svg .eq { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.bwrap svg .over { fill: var(--sim); }
+.bwrap svg .under { fill: var(--hw); }
+.bwrap svg .same { fill: var(--muted); }
+.bwrap svg .col { cursor: pointer; }
+.bwrap svg .col .hit { fill: transparent; }
+.bwrap svg .col:hover .hit, .bwrap svg .col:focus-visible .hit { fill: rgba(var(--shade), .06); }
+.bwrap svg .col:hover .ax, .bwrap svg .col:focus-visible .ax { fill: var(--ink); }
+.bwrap svg .col:focus { outline: none; }
 /* raw / first-point anchored: both versions are in the page, one is shown */
 body:not(.anchored) .ma, body.anchored .mr { display: none !important; }
 .metrics > .mr, .metrics > .ma { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -1624,6 +1695,95 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       kept.push(it[0]); svg.appendChild(el('text', it[2], it[1]));
     });
   }
+  // hardware time bands: fixed edges in µs, so that every band has enough configurations
+  var BANDS = [[0, 3, '< 3 µs'], [3, 10, '3–10 µs'], [10, 30, '10–30 µs'], [30, 100, '30–100 µs'],
+               [100, 1000, '100 µs–1 ms'], [1000, Infinity, '≥ 1 ms']];
+  function bandOf(p) {
+    var us = p[2] / G.freq, k = 0;
+    while (us >= BANDS[k][1]) k++;
+    return k;
+  }
+  function byBand(P) {        // per band: [point, weight]; each benchmark of a band weighs the same
+    return BANDS.map(function (b, k) {
+      var q = P.filter(function (p) { return bandOf(p) === k; }), n = {};
+      q.forEach(function (p) { n[p[6]] = (n[p[6]] || 0) + 1; });
+      return q.map(function (p) { return [p, 1 / n[p[6]]]; });
+    });
+  }
+  var PIN = -1;               // band kept by a click
+  function showBand(k) {
+    document.querySelectorAll('.gcharts').forEach(function (c) { c.classList.toggle('hl', k >= 0); });
+    document.querySelectorAll('.gcharts [data-band]').forEach(function (x) {
+      x.classList.toggle('on', +x.getAttribute('data-band') === k);
+    });
+    document.querySelectorAll('.glegend button').forEach(function (b) {
+      b.setAttribute('aria-pressed', +b.dataset.k === PIN ? 'true' : 'false');
+    });
+  }
+  function bandLegend(id, groups) {
+    var box = $id(id);
+    if (!box) return;
+    box.innerHTML = '';
+    BANDS.forEach(function (b, k) {
+      var t = document.createElement('button');
+      t.type = 'button'; t.dataset.k = k; t.disabled = !groups[k].length;
+      t.innerHTML = '<i style="background:var(--b' + k + ')"></i>' + b[2].replace('<', '&lt;');
+      t.title = groups[k].length + ' configurations';
+      t.addEventListener('mouseenter', function () { showBand(k); });
+      t.addEventListener('mouseleave', function () { showBand(PIN); });
+      t.addEventListener('click', function () { PIN = PIN === k ? -1 : k; showBand(PIN); });
+      box.appendChild(t);
+    });
+  }
+  function quantile(vw, q) {   // weighted nearest rank, as in the metrics; vw = [value, weight] sorted
+    var tw = vw.reduce(function (t, x) { return t + x[1]; }, 0), c = 0;
+    for (var i = 0; i < vw.length; i++) { c += vw[i][1]; if (c >= q * tw * (1 - 1e-9)) return vw[i][0]; }
+    return vw[vw.length - 1][0];
+  }
+  function boxStats(vw) {
+    vw = vw.slice().sort(function (a, b) { return a[0] - b[0]; });
+    var tw = 0, sum = 0;
+    vw.forEach(function (x) { tw += x[1]; sum += x[0] * x[1]; });
+    var s = {n: vw.length, q1: quantile(vw, 0.25), med: quantile(vw, 0.5), q3: quantile(vw, 0.75), mean: sum / tw,
+             max: vw[vw.length - 1][0]};
+    var r = 1.5 * (s.q3 - s.q1), ins = vw.filter(function (x) { return x[0] >= s.q1 - r && x[0] <= s.q3 + r; });
+    s.lo = ins[0][0]; s.hi = ins[ins.length - 1][0];
+    s.out = vw.filter(function (x) { return x[0] < s.lo || x[0] > s.hi; }).map(function (x) { return x[0]; });
+    return s;
+  }
+  function fmtPcAx(e) { return e * 100 >= 1e5 ? fmtC(e * 100) + '%' : fmtPc(e); }
+  var ERR_LO = 0.001;          // the error axes start at 0.1%; smaller errors are drawn on the axis
+  function errAxis(max, T, H) {       // log axis from 0.1% to the decade above max
+    var lo = Math.log10(ERR_LO), hi = Math.max(0, Math.ceil(Math.log10(Math.max(max, ERR_LO)) - 1e-9)), ticks = [];
+    for (var d = lo; d <= hi + 1e-9; d++) ticks.push(Math.pow(10, d));
+    return {ticks: ticks, y: function (v) { return T + H * (1 - (Math.log10(Math.max(v, ERR_LO)) - lo) / (hi - lo)); }};
+  }
+  function drawBox(g, s, cx, w, fy) {
+    g.appendChild(el('line', {x1: cx, x2: cx, y1: fy(s.lo), y2: fy(s.q1), 'class': 'wh'}));
+    g.appendChild(el('line', {x1: cx, x2: cx, y1: fy(s.q3), y2: fy(s.hi), 'class': 'wh'}));
+    [s.lo, s.hi].forEach(function (v) {
+      g.appendChild(el('line', {x1: cx - w / 4, x2: cx + w / 4, y1: fy(v), y2: fy(v), 'class': 'wh'}));
+    });
+    var r = el('rect', {x: cx - w / 2, width: w, y: fy(s.q3), height: Math.max(1, fy(s.q1) - fy(s.q3)), rx: 2, 'class': 'box'});
+    g.appendChild(r);
+    g.appendChild(el('line', {x1: cx - w / 2, x2: cx + w / 2, y1: fy(s.med), y2: fy(s.med), 'class': 'med'}));
+    return r;
+  }
+  function diamond(cx, cy, r) {
+    return el('path', {d: 'M' + cx + ' ' + (cy - r) + 'l' + r + ' ' + r + 'l' + (-r) + ' ' + r + 'l' + (-r) + ' ' + (-r) + 'z', 'class': 'mean'});
+  }
+  function statTip(node, head, s) {
+    node.addEventListener('mousemove', function (ev) {
+      tipBox().innerHTML = '<div class="ptip-h"></div>' +
+        [['mean (MeanSE)', fmtPc(s.mean)], ['median', fmtPc(s.med)], ['middle half', fmtPc(s.q1) + ' – ' + fmtPc(s.q3)],
+         ['maximum', fmtPc(s.max)], ['configurations', s.n]].map(function (r) {
+          return '<div class="ptip-r"><i></i><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
+        }).join('');
+      tipBox().firstChild.textContent = head;
+      tipBox().hidden = false; placeTip(ev.clientX, ev.clientY);
+    });
+    node.addEventListener('mouseleave', function () { tipBox().hidden = true; });
+  }
   function drawScurve(P) {
     var W = 420, H = 290, L = 74, R = 8, T = 10, Bm = 36;
     var svg = svgBox(W, H, 'simulated / hardware time of every configuration, sorted');
@@ -1648,8 +1808,20 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
         });
     });
     labels(svg, items, 12);
+    var groups = byBand(P);
+    groups.forEach(function (q, k) {
+      if (!q.length) return;
+      q.sort(function (a, b) { return a[0][0] - b[0][0]; });
+      var t = q.reduce(function (x, y) { return x + y[1]; }, 0), c = 0, d = '';
+      q.forEach(function (x) {
+        var xx = L + 4 + (W - L - R - 8) * (c + x[1] / 2) / t;
+        c += x[1]; d += (d ? 'L' : 'M') + xx.toFixed(1) + ' ' + fy(Math.log2(x[0][0])).toFixed(1);
+      });
+      svg.appendChild(el('path', {d: d, 'class': 'band', 'data-band': k, style: 'stroke:var(--b' + k + ')'}));
+    });
+    bandLegend('g-scurve-legend', groups);
     pts.forEach(function (p, k) {
-      var c = el('circle', {cx: fx(k), cy: fy(lr[k]), r: 2.3, 'class': cls(p[0])});
+      var c = el('circle', {cx: fx(k), cy: fy(lr[k]), r: 2.3, 'class': cls(p[0]), 'data-band': bandOf(p)});
       c.appendChild(el('title', {}, p[4] + '\\nsimulation ' + fmtR(p[0]) + '\\nsymmetric error ' + fmtPc(p[1]) +
                                      '\\nweight ' + fmtPc(p[5] / tw) + ' of the page'));
       svg.appendChild(c);
@@ -1689,6 +1861,15 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     var d = 'M' + fx(lo).toFixed(1) + ' ' + fy(0).toFixed(1);
     vw.forEach(function (q) { cw += q[1]; d += ' H' + fx(q[0]).toFixed(1) + ' V' + fy(cw / tw).toFixed(1); });
     d += ' H' + fx(hi).toFixed(1);
+    var groups = byBand(P);
+    groups.forEach(function (q, k) {
+      if (!q.length) return;
+      q.sort(function (a, b) { return a[0][1] - b[0][1]; });
+      var t = q.reduce(function (x, y) { return x + y[1]; }, 0), c = 0, bd = 'M' + fx(lo).toFixed(1) + ' ' + fy(0).toFixed(1);
+      q.forEach(function (x) { c += x[1]; bd += ' H' + fx(x[0][1]).toFixed(1) + ' V' + fy(c / t).toFixed(1); });
+      svg.appendChild(el('path', {d: bd + ' H' + fx(hi).toFixed(1), 'class': 'band', 'data-band': k, style: 'stroke:var(--b' + k + ')'}));
+    });
+    bandLegend('g-cdf-legend', groups);
     svg.appendChild(el('path', {d: d, 'class': 'lcdf'}));
     svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'},
                        'symmetric error (log scale)'));
@@ -1713,10 +1894,29 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       svg.appendChild(el('text', {x: fx(v), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, fmtC(v)));
       svg.appendChild(el('text', {x: L - 6, y: fy(v) + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtC(v)));
     }
+    // symmetric error <= 100%, 200%, 300% = within a factor of 2, 3, 4: parallel bands on log axes
+    var cid = GT + '-g-scatter-clip', clip = el('clipPath', {id: cid}), tw = 0, leg = $id('g-scatter-legend');
+    clip.appendChild(el('rect', {x: L, y: T, width: W - L - R, height: H - T - Bm})); svg.appendChild(clip);
+    P.forEach(function (p) { tw += p[5]; });
+    if (leg) leg.innerHTML = '';
+    [4, 3, 2].forEach(function (f) {
+      var x0 = Math.pow(10, a), x1 = Math.pow(10, b);
+      svg.appendChild(el('path', {'class': 'shade', 'clip-path': 'url(#' + cid + ')',
+        d: 'M' + fx(x0) + ' ' + fy(x0 * f) + 'L' + fx(x1) + ' ' + fy(x1 * f) + 'L' + fx(x1) + ' ' + fy(x1 / f) + 'L' + fx(x0) + ' ' + fy(x0 / f) + 'z'}));
+      var c = 0, w = 0;
+      P.forEach(function (p) { if (p[1] <= f - 1 + 1e-12) { c++; w += p[5]; } });
+      if (leg) {
+        var li = document.createElement('span'); li.className = 'li';
+        li.innerHTML = '<i class="sq" style="background:rgba(var(--shade),' + [0.25, 0.17, 0.09][f - 2] + ')"></i>≤' + (f - 1) * 100 +
+          '% error: ' + c.toLocaleString('en-US') + ' (' + (100 * w / tw).toFixed(1) + '%)';
+        li.title = 'within a factor of ' + f + '; share with every benchmark weighted equally';
+        leg.insertBefore(li, leg.firstChild);
+      }
+    });
     svg.appendChild(el('line', {x1: fx(Math.pow(10, a)), y1: fy(Math.pow(10, a)), x2: fx(Math.pow(10, b)),
                                 y2: fy(Math.pow(10, b)), 'class': 'eq'}));
     P.forEach(function (p) {
-      var c = el('circle', {cx: fx(p[2]), cy: fy(p[3]), r: 2.4, 'class': cls(p[0]), 'fill-opacity': 0.75});
+      var c = el('circle', {cx: fx(p[2]), cy: fy(p[3]), r: 2.4, 'class': cls(p[0]), 'fill-opacity': 0.75, 'data-band': bandOf(p)});
       c.appendChild(el('title', {}, p[4] + '\\nhardware ' + fmtC(p[2]) + ' cycles\\nsimulation ' + fmtC(p[3]) +
                                      ' cycles (' + fmtR(p[0]) + ')'));
       svg.appendChild(c);
@@ -1726,7 +1926,128 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
                                 transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'simulated cycles'));
     put('g-scatter', svg);
   }
-  function drawOverview() { var P = G[MODE] || []; drawScurve(P); drawCDF(P); drawScatter(P); }
+  function ranks(v) {          // 1 = smallest; equal values share their average rank
+    var o = v.map(function (x, i) { return i; }).sort(function (a, b) { return v[a] - v[b]; }), r = [];
+    for (var i = 0; i < o.length;) {
+      var j = i;
+      while (j < o.length && v[o[j]] === v[o[i]]) j++;
+      for (var k = i; k < j; k++) r[o[k]] = (i + 1 + j) / 2;
+      i = j;
+    }
+    return r;
+  }
+  function drawRank(P) {
+    var W = 640, H = 330, L = 52, R = 14, T = 10, Bm = 36, n = P.length;
+    var svg = svgBox(W, H, 'rank of every configuration by hardware and by simulated cycles');
+    if (!n) { put('g-rank', svg); return; }
+    var rh = ranks(P.map(function (p) { return p[2]; })), rs = ranks(P.map(function (p) { return p[3]; }));
+    var span = Math.max(1, n - 1);
+    var fx = function (x) { return L + (W - L - R) * (x - 1) / span; };
+    var fy = function (y) { return T + (H - T - Bm) * (1 - (y - 1) / span); };
+    var tk = [1].concat(linTicks(0, n, 4).ticks.filter(function (v) { return v > 0 && v < n * 0.93 && v % 1 === 0; }), n > 1 ? [n] : []);
+    tk.forEach(function (v) {
+      svg.appendChild(el('line', {x1: fx(v), x2: fx(v), y1: T, y2: H - Bm, 'class': 'grid'}));
+      svg.appendChild(el('line', {x1: L, x2: W - R, y1: fy(v), y2: fy(v), 'class': 'grid'}));
+      svg.appendChild(el('text', {x: fx(v), y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, v.toLocaleString('en-US')));
+      svg.appendChild(el('text', {x: L - 6, y: fy(v) + 4, 'class': 'ax', 'text-anchor': 'end'}, v.toLocaleString('en-US')));
+    });
+    svg.appendChild(el('line', {x1: fx(1), y1: fy(1), x2: fx(n), y2: fy(n), 'class': 'eq'}));
+    P.forEach(function (p, i) {
+      var c = el('circle', {cx: fx(rh[i]), cy: fy(rs[i]), r: 2.4, 'class': 'rk', 'data-band': bandOf(p)});
+      c.appendChild(el('title', {}, p[4] + '\\nhardware rank ' + rh[i] + ' (' + fmtC(p[2]) + ' cycles)\\nsimulated rank ' + rs[i] +
+                                     ' (' + fmtC(p[3]) + ' cycles)'));
+      svg.appendChild(c);
+    });
+    svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'}, 'hardware rank'));
+    svg.appendChild(el('text', {x: 10, y: (T + H - Bm) / 2, 'class': 'ax', 'text-anchor': 'middle',
+                                transform: 'rotate(-90 10 ' + (T + H - Bm) / 2 + ')'}, 'simulated rank'));
+    put('g-rank', svg);
+  }
+  function drawTimeBox(P) {
+    var W = 640, H = 330, L = 58, R = 8, T = 10, Bm = 48;
+    var svg = svgBox(W, H, 'symmetric error by hardware time'), groups = byBand(P);
+    if (!P.length) { put('g-timebox', svg); return; }
+    var ax = errAxis(Math.max.apply(null, P.map(function (p) { return p[1]; })), T, H - T - Bm);
+    ax.ticks.forEach(function (v) {
+      svg.appendChild(el('line', {x1: L, x2: W - R, y1: ax.y(v), y2: ax.y(v), 'class': 'grid'}));
+      svg.appendChild(el('text', {x: L - 6, y: ax.y(v) + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtPcAx(v)));
+    });
+    var cw = (W - L - R) / BANDS.length;
+    groups.forEach(function (q, k) {
+      var cx = L + cw * (k + 0.5), g = el('g', {'data-band': k});
+      svg.appendChild(el('text', {x: cx, y: H - Bm + 15, 'class': 'ax', 'text-anchor': 'middle'}, BANDS[k][2]));
+      svg.appendChild(el('text', {x: cx, y: H - Bm + 28, 'class': 'ax', 'text-anchor': 'middle'}, 'n = ' + q.length));
+      if (!q.length) return;
+      var s = boxStats(q.map(function (x) { return [x[0][1], x[1]]; }));
+      drawBox(g, s, cx, 40, ax.y).setAttribute('style', 'fill:var(--b' + k + ');fill-opacity:.35;stroke:var(--b' + k + ')');
+      s.out.forEach(function (v) { g.appendChild(el('circle', {cx: cx, cy: ax.y(v), r: 2.4, 'class': 'out'})); });
+      g.appendChild(diamond(cx, ax.y(s.mean), 5));
+      g.appendChild(el('rect', {x: cx - cw / 2, width: cw, y: T, height: H - T - Bm, fill: 'transparent'}));
+      statTip(g, BANDS[k][2] + ' on hardware', s);
+      svg.appendChild(g);
+    });
+    svg.appendChild(el('text', {x: (L + W - R) / 2, y: H - 5, 'class': 'ax', 'text-anchor': 'middle'}, 'hardware time'));
+    put('g-timebox', svg);
+  }
+  function drawBenches(P) {
+    var box = $id('g-bench');
+    if (!box) return;
+    var old = box.querySelector('.bscroll'), keep = old ? old.scrollLeft : 0;
+    box.innerHTML = '';
+    if (!P.length) return;
+    var rows = {}, H = 440, T = 12, Bm = 138, L = 62, PADL = 78, PADR = 12;
+    P.forEach(function (p) { (rows[p[6]] = rows[p[6]] || []).push(p); });
+    var list = Object.keys(rows).map(function (i) {
+      return {i: +i, p: rows[i], s: boxStats(rows[i].map(function (p) { return [p[1], 1]; }))};
+    }).sort(function (a, b) { return b.s.mean - a.s.mean; });
+    var cw = Math.max(30, (box.clientWidth - L - PADL - PADR - 2) / list.length), W = PADL + PADR + cw * list.length;
+    var ax = errAxis(Math.max.apply(null, P.map(function (p) { return p[1]; })), T, H - T - Bm);
+    var px = function (w) { return 'width:' + w + 'px;height:' + H + 'px'; };     // the page scales svg to its container
+    var yax = el('svg', {style: px(L), 'aria-hidden': 'true'});
+    var svg = el('svg', {style: px(W), role: 'group', 'aria-label': 'symmetric error of every benchmark, largest mean first'});
+    ax.ticks.forEach(function (v) {
+      yax.appendChild(el('text', {x: L - 6, y: ax.y(v) + 4, 'class': 'ax', 'text-anchor': 'end'}, fmtPcAx(v)));
+      svg.appendChild(el('line', {x1: 0, x2: W, y1: ax.y(v), y2: ax.y(v), 'class': 'grid'}));
+    });
+    list.forEach(function (b, k) {
+      var cx = PADL + cw * (k + 0.5), name = G.names[b.i], g = el('g', {'class': 'col', tabindex: 0, role: 'link',
+        'aria-label': name + ', mean symmetric error ' + fmtPc(b.s.mean) + ', median ' + fmtPc(b.s.med)});
+      g.appendChild(el('rect', {x: cx - cw / 2, width: cw, y: T, height: H - T, 'class': 'hit'}));
+      drawBox(g, b.s, cx, 18, ax.y);
+      b.p.forEach(function (p, j) {     // spread sideways, so that equal errors stay visible
+        g.appendChild(el('circle', {cx: cx + ((j * 5) % 11 - 5), cy: ax.y(p[1]), r: 1.7, 'class': cls(p[0]), 'fill-opacity': 0.8}));
+      });
+      g.appendChild(diamond(cx, ax.y(b.s.mean), 5.5));
+      g.appendChild(el('text', {x: cx + 4, y: H - Bm + 14, 'class': 'ax', 'text-anchor': 'end',
+                                transform: 'rotate(-55 ' + (cx + 4) + ' ' + (H - Bm + 14) + ')'},
+                       name.length > 24 ? name.slice(0, 23) + '…' : name));
+      statTip(g, name, b.s);
+      var go = function () {
+        tipBox().hidden = true;
+        $id('bench-' + b.i).scrollIntoView({behavior: 'smooth', block: 'start'});
+      };
+      g.addEventListener('click', go);
+      g.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') go(); });
+      svg.appendChild(g);
+    });
+    var m = G.msym[MODE];
+    if (m > 0) {
+      svg.appendChild(el('line', {x1: 0, x2: W, y1: ax.y(m), y2: ax.y(m), 'class': 'eq', 'pointer-events': 'none'}));
+      svg.appendChild(el('text', {x: 4, y: ax.y(m) - 5, 'class': 'ax'}, 'all: ' + fmtPc(m)));
+    }
+    var sc = document.createElement('div');
+    sc.className = 'bscroll'; sc.tabIndex = 0; sc.setAttribute('role', 'region');
+    sc.setAttribute('aria-label', 'one column per benchmark, scrolls sideways');
+    sc.appendChild(svg); box.appendChild(yax); box.appendChild(sc); sc.scrollLeft = keep;
+  }
+  var RESIZE = 0;
+  window.addEventListener('resize', function () {
+    clearTimeout(RESIZE); RESIZE = setTimeout(function () { drawBenches(G[MODE] || []); }, 150);
+  });
+  function drawOverview() {
+    var P = G[MODE] || [];
+    drawScurve(P); drawCDF(P); drawScatter(P); drawRank(P); drawTimeBox(P); drawBenches(P); showBand(PIN);
+  }
   function setMode(m) {
     MODE = m === 'anc' ? 'anc' : 'raw';
     drawOverview();

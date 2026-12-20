@@ -8,8 +8,8 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from gfx942_diagnostics import BENCHMARKS, FETCH, cases, paired
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.gfx942_diagnostics import BENCHMARKS, FETCH, RETURNS, add_placements, cases, paired
 from gfx942_diagnostics_isa import node_offset
 
 
@@ -45,6 +45,63 @@ class Diagnostics(unittest.TestCase):
                   for p in (c["params"] for c in cases("mfma_issue"))}
         self.assertEqual(matrix, set(itertools.product(
             [64, 256, 1024, 4096], [1, 4, 8, 16], ["fp16", "bf16", "fp8"], [1, 4])))
+
+    def test_memory_return_matrix(self):
+        serial = [0, 1, 2, 4, 8, 16, 32, 64, 128, 256]
+        burst = [0, 1, 2, 3, 4, 5, 6, 8, 12, 14]
+        states = ["cold", "hot"]
+        paths = ["scalar", "vector"]
+        expected = set(itertools.product(serial, ["wave"], paths, [2, 4, 8, 16], [0], states))
+        expected.update(itertools.product(serial, ["wave"], ["vector"], [2], [1, 4, 16, 32], states))
+        expected.update(itertools.product(serial, ["group"], paths, [2], [0], states))
+        expected.update(itertools.product(burst, ["burst"], ["vector"], [1], [0, 1], states))
+        plan = list(cases(RETURNS))
+        self.assertEqual(len(plan), 320)
+        self.assertEqual({tuple(c["params"].values()) for c in plan}, expected)
+        for c in plan:
+            p = c["params"]
+            self.assertEqual(c["axis"], "probe_loads")
+            self.assertEqual(c["grid_x"], p["num_waves"] * 64)
+            self.assertEqual(c["group_x"], 64 if p["mode"] == "group" else c["grid_x"])
+            self.assertEqual(c["kernel"], "return_burst" if p["mode"] == "burst" else "return_" + p["path"])
+
+    def test_placement_records(self):
+        start = 2**58
+        first = dict(hw_id=0x300, xcc_id=1, end_hw_id=0x313, end_xcc_id=1,
+                     begin_tick=str(start), end_tick=str(start + 20))
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "stdout.log"
+
+            def run(second):
+                kernel = dict(type="kernel", name="observe_vector")
+                placement = dict(type="placement", waves=[first, second])
+                log.write_text("\n".join(json.dumps(e, separators=(",", ":")) for e in [kernel, placement]))
+                result = dict(kernel="observe_vector")
+                add_placements([result], log)
+                return result
+
+            # Changing SIMD slots, group ID or reserved XCC bits preserves the physical CU.
+            other = dict(first, hw_id=0x103ff, xcc_id=0xf1, begin_tick=str(start + 10))
+            a = run(other)
+            self.assertTrue(a["stable_cus"])
+            self.assertFalse(a["distinct_cus"])
+            self.assertEqual(a["overlap_ticks"], 10)
+            self.assertEqual(a["wg1_xcc_id"], 0xf1)
+            # Include SE_ID[2] and the low four bits of XCC_ID.
+            for second in (dict(other, hw_id=0x8300, end_hw_id=0x8300),
+                           dict(other, xcc_id=9, end_xcc_id=9)):
+                b = run(second)
+                self.assertTrue(b["stable_cus"] and b["distinct_cus"])
+            self.assertFalse(run(dict(other, end_hw_id=0x400))["stable_cus"])
+            c = run(dict(first, begin_tick=str(start + 21), end_tick=str(start + 30)))
+            self.assertEqual(c["overlap_ticks"], 0)
+            with self.assertRaises(ValueError):
+                run(dict(first, end_tick="1"))
+            with self.assertRaises(ValueError):
+                add_placements([{}, {}], log)
+            run(first)
+            with self.assertRaises(ValueError):
+                add_placements([dict(kernel="observe_scalar")], log)
 
     def test_scalar_layouts(self):
         for n, group in itertools.product(range(1, 65), range(72)):

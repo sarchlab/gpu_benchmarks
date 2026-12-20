@@ -88,7 +88,62 @@ def scalar(name, before, body):
     assert body == [*ops, "s_add_u32 s5, s5, s7"], body
 
 
+def returns(name, listing):
+    # The profiler variants may read clocks and IDs. Timed symbols never do.
+    ops = [op for op, _ in listing.values()]
+    observed = name.startswith("observe_")
+    assert ops.count("s_memrealtime s[20:21]") == ops.count("s_memrealtime s[22:23]") == int(observed)
+    ids = [op for op in ops if op.startswith("s_getreg_b32 ")]
+    if observed:
+        assert ids == [f"s_getreg_b32 s{i}, hwreg(HW_REG_{reg}_ID)"
+                       for i, reg in enumerate(("HW", "XCC", "HW", "XCC"), start=24)]
+        assert ops.index(ids[1]) < ops.index("s_memrealtime s[20:21]")
+        assert ops.index("s_memrealtime s[22:23]") < ops.index(ids[2])
+        store = ops.index("global_store_dwordx4 v0, v[4:7], s[10:11] offset:64")
+        assert ops[store+1] == "s_nop 1"  # Two states before reusing v4..v7.
+    else:
+        assert not ids
+    assert "s_lshl_b64 s[16:17], 1, s13" in ops and "s_lshl_b32 s5, s14, 11" in ops
+    scalar = name.endswith("_scalar")
+    loads = [op for op in ops if op.startswith(("s_load_dword ", "global_load_dword "))]
+    chase = "s_load_dword s5, s[8:9], s5" if scalar else "global_load_dword v1, v1, s[8:9]"
+    wait = "s_waitcnt lgkmcnt(0)" if scalar else "s_waitcnt vmcnt(0)"
+    assert loads[0] == chase and ops[ops.index(chase) + 1] == wait
+    if name != "return_burst":
+        probe = "s_load_dword s6, s[8:9], s5" if scalar else "global_load_dword v2, v1, s[8:9]"
+        assert loads == [chase, probe] and ops[ops.index(probe) + 1] == wait
+        assert ops.count("s_barrier") == 1
+        barrier = ops.index("s_barrier")
+        assert ops[barrier-1:barrier+2] == ["s_mov_b64 exec, -1", "s_barrier", "s_mov_b64 exec, s[20:21]"]
+        if not scalar:
+            assert ops.index(chase) < ops.index("s_mov_b64 exec, s[16:17]") < ops.index(probe)
+        return
+
+    # All 14 conditional branches skip to the same wait, never an earlier drain.
+    older = "global_load_dword v2, v0, s[8:9]"
+    assert loads[:3] == [chase, "global_load_dword v3, v1, s[8:9]", older]
+    start = ops.index(older)
+    assert ops[start-2] == "s_mov_b64 exec, 1"
+    assert ops[start+1] == "s_mov_b64 exec, s[16:17]"
+    drain = ops.index(wait, start)
+    assert drain == start + 2 + 3*14
+    addresses = list(listing)
+    for i in range(14):
+        index = start + 2 + 3*i
+        assert ops[index] == f"s_cmp_eq_u32 s12, {i}"
+        assert ops[index+1].startswith("s_cbranch_scc1 ")
+        assert target(addresses[index+1], ops[index+1]) == addresses[drain]
+        suffix = f" offset:{4*i}" if i else ""
+        assert ops[index+2] == f"global_load_dword v{i+4}, v1, s[8:9]" + suffix
+        assert ops[drain+1+i] == f"v_add_u32_e32 v3, v3, v{i+4}"
+    assert ops[drain+15:drain+17] == ["s_nop 0", "v_readfirstlane_b32 s6, v3"]
+    assert "v_readfirstlane_b32 s6, v2" in ops[drain:]
+
+
 def check(name, entry, listing):
+    if name.startswith(("return_", "observe_")):
+        returns(name, listing)
+        return
     if name == "instruction_fetch_interference":
         interference(entry, listing)
         return
@@ -108,7 +163,10 @@ def check(name, entry, listing):
 
 if __name__ == "__main__":
     tool, elf, path = sys.argv[1:]
-    symbols = json.loads(Path(path).read_text())["kernels"]
+    spec = json.loads(Path(path).read_text())
+    symbols = spec["kernels"]
+    if spec["benchmark"] == "memory_return_interference":
+        symbols += ["observe_scalar", "observe_vector"]
     for name, (entry, listing) in disassemble(tool, elf, symbols).items():
         check(name, entry, listing)
     print(f"Checked {len(symbols)} gfx942 kernels in {elf}")

@@ -97,6 +97,7 @@
     s_mov_b32 s4, s12
     s_cmp_eq_u32 s3, 0
     s_cselect_b32 s5, 0, s5
+    // Reconverge for the shared barrier, then restore each wave's active lane.
     s_mov_b64 s[20:21], exec
     s_mov_b64 exec, -1
     s_barrier
@@ -125,6 +126,9 @@
         v_mov_b32 v6, s22
         v_mov_b32 v7, s23
         global_store_dwordx4 v0, v[4:7], s[10:11] offset:64
+        // MI300 ISA table 11 requires two states before a VALU overwrite
+        // of the data registers of a four-dword global store.
+        s_nop 1
         v_mov_b32 v4, s24
         v_mov_b32 v5, s25
         v_mov_b32 v6, s26
@@ -167,6 +171,9 @@ diag_begin return_burst
     .irp reg,4,5,6,7,8,9,10,11,12,13,14,15,16,17
         v_add_u32 v3, v3, v\reg
     .endr
+    // Leave one state between the final VALU write and lane extraction.
+    // An immediate read on gfx942 can omit v17 at the 14-load endpoint.
+    s_nop 0
     v_readfirstlane_b32 s6, v3
     s_add_u32 s7, s7, s6
     s_mov_b64 exec, 1

@@ -99,6 +99,8 @@ def returns(name, listing):
                        for i, reg in enumerate(("HW", "XCC", "HW", "XCC"), start=24)]
         assert ops.index(ids[1]) < ops.index("s_memrealtime s[20:21]")
         assert ops.index("s_memrealtime s[22:23]") < ops.index(ids[2])
+        store = ops.index("global_store_dwordx4 v0, v[4:7], s[10:11] offset:64")
+        assert ops[store+1] == "s_nop 1"  # Two states before reusing v4..v7.
     else:
         assert not ids
     assert "s_lshl_b64 s[16:17], 1, s13" in ops and "s_lshl_b32 s5, s14, 11" in ops
@@ -134,6 +136,7 @@ def returns(name, listing):
         suffix = f" offset:{4*i}" if i else ""
         assert ops[index+2] == f"global_load_dword v{i+4}, v1, s[8:9]" + suffix
         assert ops[drain+1+i] == f"v_add_u32_e32 v3, v3, v{i+4}"
+    assert ops[drain+15:drain+17] == ["s_nop 0", "v_readfirstlane_b32 s6, v3"]
     assert "v_readfirstlane_b32 s6, v2" in ops[drain:]
 
 

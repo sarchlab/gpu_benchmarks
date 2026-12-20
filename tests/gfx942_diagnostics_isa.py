@@ -13,6 +13,17 @@ def target(pc, op):
     return pc + 4 + 4 * (offset - 65536 if offset >= 32768 else offset)
 
 
+def node_offset(op):
+    # ROCm 10.2 distinguishes an encoded literal from an inline constant
+    # with the same value. Earlier llvm-objdump versions print both bare.
+    prefix = "s_add_u32 s6, s4, "
+    assert op.startswith(prefix)
+    value = op[len(prefix):]
+    if value.startswith("lit(") and value.endswith(")"):
+        value = value[4:-1]
+    return int(value, 0)
+
+
 def interference(entry, listing):
     assert entry % 8192 == 0
     instructions = {pc: x[0] for pc, x in listing.items()}
@@ -39,10 +50,10 @@ def interference(entry, listing):
                 pc += 12
             assert instructions[pc] == "s_add_u32 s3, s3, 1"
             addr = instructions[pc + 4]
-            assert addr.startswith("s_add_u32 s6, s4, ")
+            assert listing[pc + 4][1] == 2
             assert instructions[pc + 12] == "s_addc_u32 s7, s5, 0"
             assert instructions[pc + 16] == "s_setpc_b64 s[6:7]"
-            pc = anchor + int(addr.split()[-1], 0)
+            pc = anchor + node_offset(addr)
         assert pc == gate and sorted(order) == list(range(16))
         orders.append(order)
     assert orders[0] == orders[1] and orders[0] != sorted(orders[0])

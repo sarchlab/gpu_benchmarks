@@ -43,9 +43,16 @@ amd-smi metric --clock > clocks-after.txt
 The collector verifies the embedded image, shuffles cases within each
 of seven repetitions, enables CPU verification and runs the standard
 vector-add warmer before every target. Fetch interference uses a fresh
-process for every case and repetition. Each of the other tests runs one
-process per repetition, so code can remain resident between cases.
-Each repetition resets the data for every case.
+process for every case and repetition.
+
+For the scalar and MFMA sweeps only, this collector opts into the hosts'
+`--batch FILE` mode. Each repetition starts a new process and loads the
+module once. The first case in that repetition's shuffled order runs
+with a freshly loaded module. Later cases may reuse resident code.
+Every case resets the data, runs the warmer and emits its own kernel
+record and summary. Ordinary standalone and `gpubench` invocations
+keep one launch and one summary per process. Analyze these protocols
+separately because the initial instruction-cache state may differ.
 
 Use `results.csv` and the saved `manifest.json` to pair the full argument
 list, launch dimensions, symbol and code-object SHA-256 with simulator
@@ -113,6 +120,12 @@ operation on the target dword.
 | clean | 1,048,576 | No device write | 1,048,576 |
 | store | 1,048,577 | Scalar store of 1,048,576 and wait | 1,048,576 |
 | dec | 1,048,576 | Returning scalar decrement and wait | 1,048,575 |
+
+The store path issues `s_store_dword glc`, then `s_waitcnt lgkmcnt(0)`
+before polling with `s_load_dword glc`. On gfx942 the store writes
+through L1 and the load selects the L1 miss-and-evict policy. This
+path therefore requires no explicit scalar cache writeback for that
+store. See [AMD Instinct MI300 ISA, Chapter 8, Table 38](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-mi300-cdna3-instruction-set-architecture.pdf#page=67).
 
 The store sentinel makes a lost write observable. Mutating modes assign
 each wave its own word. Unvisited words must retain their initial values.

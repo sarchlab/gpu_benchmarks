@@ -10,9 +10,18 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from gfx942_diagnostics import BENCHMARKS, FETCH, cases, paired
+from gfx942_diagnostics_isa import node_offset
 
 
 class Diagnostics(unittest.TestCase):
+    def test_indirect_gate_offset(self):
+        prefix = "s_add_u32 s6, s4, "
+        for value in ("0x10", "lit(0x10)"):
+            self.assertEqual(node_offset(prefix + value), 16)
+        for invalid in ("lit(0x10", "0x10)", "lit(0x10) junk", "lit(lit(0x10))"):
+            with self.assertRaises(ValueError):
+                node_offset(prefix + invalid)
+
     def test_manifest(self):
         counts = {FETCH: 80, "mfma_issue": 96, "scalar_atomic_service": 240, "scalar_polling": 111}
         self.assertEqual(set(counts), set(BENCHMARKS))

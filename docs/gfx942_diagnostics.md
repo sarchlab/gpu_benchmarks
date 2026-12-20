@@ -1,5 +1,10 @@
 # Instruction, counter and matrix diagnostics on MI300X
 
+The default manifest contains the four tests described below. The
+[memory return experiment](../tier1/memory_return_interference/hip/README.md)
+uses the same collector with `--benchmark memory_return_interference`
+and a separate placement pass.
+
 All four Tier 1 tests load a gfx942 assembly kernel from an embedded code
 object. Each measured dispatch includes its own device-side setup, any
 conditioning specified below, and the result stores. The host fills the

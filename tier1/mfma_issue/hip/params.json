@@ -1,0 +1,73 @@
+{
+  "benchmark": "mfma_issue",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "rocm"
+  ],
+  "description": "Issue 16x16 matrix multiply-accumulates with FP32 accumulators in one or four independent chains.",
+  "scaling_param": {
+    "name": "instructions",
+    "description": "Number of MFMA instructions per wave.",
+    "type": "int",
+    "values": [
+      64,
+      256,
+      1024,
+      4096
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "num_waves",
+      "description": "Wave64s in the single workgroup.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        4,
+        8,
+        16
+      ]
+    },
+    {
+      "name": "dtype",
+      "description": "Input type, with E4M3 FNUZ for fp8.",
+      "type": "enum",
+      "default": "fp16",
+      "values": [
+        "fp16",
+        "bf16",
+        "fp8"
+      ]
+    },
+    {
+      "name": "chains",
+      "description": "Round-robin accumulator sets per wave.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        4
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the vector-add clock warmer before the measured dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "mfma_fp16_c1",
+    "mfma_fp16_c4",
+    "mfma_bf16_c1",
+    "mfma_bf16_c4",
+    "mfma_fp8_c1",
+    "mfma_fp8_c4"
+  ]
+}

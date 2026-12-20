@@ -24,6 +24,14 @@ on:
       - 'tests/global_memory_concurrency_*'
       - 'tier1/natural_workgroup_placement/hip/**'
       - 'tier1/cu_*/hip/**'
+      - 'tier1/instruction_fetch_interference/hip/**'
+      - 'tier1/memory_return_interference/hip/**'
+      - 'tier1/mfma_issue/hip/**'
+      - 'tier1/scalar_atomic_service/hip/**'
+      - 'tier1/scalar_polling/hip/**'
+      - 'scripts/gfx942_diagnostics.py'
+      - 'tests/gfx942_diagnostics*.py'
+      - 'tests/instruction_pointer_chase_isa.py'
       - 'tier1/instruction_sequence/hip/**'
       - 'tests/instruction_sequence_isa.py'
       - 'tier1/loop_wait/hip/**'
@@ -142,6 +150,12 @@ jobs:
             exit 1
           fi
           grep -Fx "invalid numeric parameter: 7" /tmp/cu-loop.log
+      - name: Check instruction, scalar and matrix diagnostics
+        run: |
+          python3 tests/gfx942_diagnostics.py
+          for b in instruction_fetch_interference scalar_atomic_service scalar_polling mfma_issue memory_return_interference; do
+            make -C "tier1/$b/hip" PLATFORM=rocm check-isa
+          done
       - name: Verify the linked loop placement kernels
         run: |
           make -C tier1/instruction_sequence/hip PLATFORM=rocm all check-isa

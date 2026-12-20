@@ -187,3 +187,12 @@ gpu_benchmarks_trace*
 /tier1/instruction_sequence/hip/*.hsaco
 
 status-dashboard/
+# gfx942 diagnostic hosts and linked code objects
+/tier1/instruction_fetch_interference/hip/instruction_fetch_interference
+/tier1/instruction_fetch_interference/hip/*.hsaco
+/tier1/mfma_issue/hip/mfma_issue
+/tier1/mfma_issue/hip/*.hsaco
+/tier1/scalar_atomic_service/hip/scalar_atomic_service
+/tier1/scalar_atomic_service/hip/*.hsaco
+/tier1/scalar_polling/hip/scalar_polling
+/tier1/scalar_polling/hip/*.hsaco

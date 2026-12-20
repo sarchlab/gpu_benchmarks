@@ -222,6 +222,11 @@ gpu_benchmarks/
 │   ├── instruction_pointer_chase/   # gfx942 dependent branch chain
 │   ├── instruction_startup/         # gfx942 empty dispatch with a PC conditioner
 │   ├── instruction_page_chase/      # gfx942 fixed-work virtual-region sweep
+│   ├── instruction_fetch_interference/
+│   ├── memory_return_interference/
+│   ├── mfma_issue/
+│   ├── scalar_atomic_service/
+│   ├── scalar_polling/
 │   ├── code_fetch_latency/
 │   ├── cache_bandwidth/
 │   ├── pcie_bandwidth/
@@ -413,6 +418,11 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |
 | `instruction_startup` | ns, cycles | [Empty-dispatch first issue with matched PC conditioners](tier1/instruction_startup/hip/README.md) |
 | `instruction_page_chase` | ns/traversal | [Fixed-work branch chain distributed across virtual code regions](tier1/instruction_page_chase/hip/README.md) |
+| `instruction_fetch_interference` | ns | [Matched hot and cold instruction streams sharing a workgroup](docs/gfx942_diagnostics.md#instruction-fetch-interference) |
+| `memory_return_interference` | ns | [Scalar and vector load interference across lanes, waves and workgroups](tier1/memory_return_interference/hip/README.md) |
+| `mfma_issue` | ns/instruction | [FP16, BF16 and FP8 matrix instructions with one or four accumulator chains](docs/gfx942_diagnostics.md#mfma-issue) |
+| `scalar_atomic_service` | ns/operation | [Atomic and load contention versus sector alignment and spacing](docs/gfx942_diagnostics.md#scalar-atomic-service) |
+| `scalar_polling` | ns/read | [Coherent scalar reads after host initialization, a store or a decrement](docs/gfx942_diagnostics.md#scalar-polling) |
 | `code_fetch_latency` | ns | [Cold launch time versus loop-body code size and loop count](tier1/code_fetch_latency/hip/README.md); derive the fixed dispatch cost, the repeat-pass cost per FMA and the first-pass extra downstream |
 | `pcie_bandwidth` | GB/s | PCIe/Thunderbolt host-device transfer bandwidth |
 | `mixbench` | GFLOPS/GB/s | Nominal compute/logical-byte intensity sweep |

@@ -1,0 +1,64 @@
+{
+  "benchmark": "memory_return_interference",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": ["rocm"],
+  "description": "Probe scalar and vector load interference within a wave, across waves and across workgroups. Compare the same and different active lanes at identical addresses.",
+  "scaling_param": {
+    "name": "probe_loads",
+    "description": "Measured hot reads per probe, excluding conditioning. Serial unless mode is burst.",
+    "type": "int",
+    "values": [0, 1, 2, 3, 4, 5, 6, 8, 12, 14, 16, 32, 64, 128, 256]
+  },
+  "non_scaling_params": [
+    {
+      "name": "mode",
+      "description": "Probe from peers in one group, younger loads in the same wave, or a second group.",
+      "type": "enum",
+      "default": "wave",
+      "values": ["wave", "burst", "group"]
+    },
+    {
+      "name": "path",
+      "description": "Ordinary vector or scalar loads on both paths.",
+      "type": "enum",
+      "default": "vector",
+      "values": ["vector", "scalar"]
+    },
+    {
+      "name": "num_waves",
+      "description": "Total wave64 count across the grid.",
+      "type": "int",
+      "default": 2,
+      "values": [1, 2, 4, 8, 16]
+    },
+    {
+      "name": "probe_lane",
+      "description": "Active vector probe lane. The interferer uses lane 0. Scalar cases always use 0.",
+      "type": "int",
+      "default": 0,
+      "values": [0, 1, 4, 16, 32]
+    },
+    {
+      "name": "interferer_state",
+      "description": "Prime the measured chain (hot) or a disjoint chain (cold).",
+      "type": "enum",
+      "default": "cold",
+      "values": ["cold", "hot"]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the vector-add clock warmer before each dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["return_scalar", "return_vector", "return_burst"],
+  "sweep_groups": [
+    {"probe_loads": [0,1,2,4,8,16,32,64,128,256], "mode": ["wave"], "path": ["vector","scalar"], "num_waves": [2,4,8,16], "probe_lane": [0], "interferer_state": ["cold","hot"]},
+    {"probe_loads": [0,1,2,4,8,16,32,64,128,256], "mode": ["wave"], "path": ["vector"], "num_waves": [2], "probe_lane": [1,4,16,32], "interferer_state": ["cold","hot"]},
+    {"probe_loads": [0,1,2,3,4,5,6,8,12,14], "mode": ["burst"], "path": ["vector"], "num_waves": [1], "probe_lane": [0,1], "interferer_state": ["cold","hot"]},
+    {"probe_loads": [0,1,2,4,8,16,32,64,128,256], "mode": ["group"], "path": ["vector","scalar"], "num_waves": [2], "probe_lane": [0], "interferer_state": ["cold","hot"]}
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "benchmark": "scalar_polling",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": [
+    "rocm"
+  ],
+  "description": "Compare repeated coherent scalar reads after initialization by the host, a scalar store or an atomic decrement.",
+  "scaling_param": {
+    "name": "iterations",
+    "description": "Operations per wave after any initialization.",
+    "type": "int",
+    "values": [
+      1,
+      8,
+      64
+    ]
+  },
+  "non_scaling_params": [
+    {
+      "name": "num_blocks",
+      "description": "Number of single-wave workgroups.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ]
+    },
+    {
+      "name": "sectors",
+      "description": "Count of visited 64 B sectors.",
+      "type": "int",
+      "default": 1,
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64
+      ]
+    },
+    {
+      "name": "init",
+      "description": "Action by each wave before its first read.",
+      "type": "enum",
+      "default": "clean",
+      "values": [
+        "clean",
+        "dec",
+        "store"
+      ]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the vector-add clock warmer before the measured dispatch.",
+      "type": "enum",
+      "default": "true",
+      "values": [
+        "true",
+        "false"
+      ]
+    }
+  ],
+  "kernels": [
+    "poll_clean",
+    "poll_store",
+    "poll_dec"
+  ],
+  "sweep_groups": [
+    {"iterations": [1, 8, 64], "num_blocks": [1, 16], "sectors": [1], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [4, 8], "sectors": [1], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [32], "sectors": [2], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [32], "sectors": [1], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [64], "sectors": [4], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [64], "sectors": [1, 2], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [128], "sectors": [8], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [128], "sectors": [2, 4], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [256], "sectors": [16], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [256], "sectors": [4, 8], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [512], "sectors": [32], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [512], "sectors": [8, 16], "init": ["clean"]},
+    {"iterations": [1, 8, 64], "num_blocks": [1024], "sectors": [64], "init": ["clean", "store", "dec"]},
+    {"iterations": [1, 8, 64], "num_blocks": [1024], "sectors": [16, 32], "init": ["clean"]}
+  ]
+}

@@ -35,7 +35,7 @@
  *   BENCH_PARAM_mode                throughput | latency (default throughput)
  *   BENCH_PARAM_num_blocks          default 1
  *   BENCH_PARAM_threads_per_block   multiple of 128 (default 256)
- *   BENCH_PARAM_vector_add_warmup   default true
+ *   BENCH_PARAM_vector_add_warmup   default false
  *
  * Measurement: the selected kernel is launched and timed EXACTLY ONCE per
  * process; rates are derived downstream.

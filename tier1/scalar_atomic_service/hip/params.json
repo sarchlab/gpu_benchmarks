@@ -103,7 +103,7 @@
       "name": "vector_add_warmup",
       "description": "Run the vector-add clock warmer before the measured dispatch.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

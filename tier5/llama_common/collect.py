@@ -1,4 +1,4 @@
-"""Run independent vector-warmed generation sequences under rocprofv3."""
+"""Run independent generation sequences under rocprofv3."""
 import argparse
 import csv
 from hashlib import sha256
@@ -13,7 +13,7 @@ import tempfile
 from cases import HERE, cases, selection
 
 
-def samples_by_dispatch(trace):
+def samples_by_dispatch(trace, warmup):
     # In long generation sequences adjacent rocprofv3 start timestamps can
     # invert. The HIP host submits on one queue. Keep its Dispatch_Id order
     # and the raw timestamps, checking every interval against both markers.
@@ -30,11 +30,11 @@ def samples_by_dispatch(trace):
             raise ValueError(f"invalid dispatch {dispatch}")
         last_id = dispatch
         if name == "bench_warmer_kernel":
-            if queue is not None:
-                raise ValueError("warmer inside generation")
+            if not warmup or queue is not None:
+                raise ValueError("unexpected warmer")
             warmer = (source, end)
         elif name == "lt_begin":
-            if queue is not None or not warmer or warmer[0] != source or warmer[1] > start:
+            if queue is not None or (warmup and (not warmer or warmer[0] != source or warmer[1] > start)):
                 raise ValueError(f"bad begin marker or missing warmer at {dispatch}")
             queue = source
             begin_end = latest_end = end
@@ -42,7 +42,7 @@ def samples_by_dispatch(trace):
         elif name == "lt_end":
             if source != queue or not launches or start < latest_end:
                 raise ValueError(f"bad end marker at {dispatch}")
-            yield launches, launches[0]["start_ns"] - warmer[1]
+            yield launches, (launches[0]["start_ns"] - warmer[1] if warmup else None)
             warmer = queue = None
         elif queue is not None:
             if source != queue or start < begin_end:
@@ -72,8 +72,8 @@ def matches(op, symbol):
     return actual == op["trace"]
 
 
-def pair(trace, reports, plans, repeats, expected):
-    samples = samples_by_dispatch(trace)
+def pair(trace, reports, plans, repeats, expected, *, warmup=False):
+    samples = samples_by_dispatch(trace, warmup)
     results = iter(json.loads(line) for line in reports.read_text().splitlines())
     for plan in plans:
         count = plan["batch"]*plan["generated"]
@@ -98,17 +98,17 @@ def pair(trace, reports, plans, repeats, expected):
                         event["workgroup"] != op["workgroup"]):
                     raise ValueError(f"launch {i} for {plan['id']} expected {op['trace']} got {event}")
                 yield dict(event, kernel=op["trace"], id=plan["id"], launch=i, repetition=rep,
-                           warmer_gap_ns=gap)
+                           vector_add_warmup=warmup, warmer_gap_ns=gap)
         expected[plan["id"]] = reference
     if next(samples, None) is not None or next(results, None) is not None:
         raise ValueError("extra samples or reports")
 
 
-def collect(bundle, out, selected, repeats, chunk):
+def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
     if repeats < 1 or chunk < 1:
         raise ValueError("positive repeats and chunk required")
     out.mkdir(parents=True, exist_ok=True)
-    run = dict(repeats=repeats, plans={}, sources={})
+    run = dict(vector_add_warmup=warmup, repeats=repeats, plans={}, sources={})
     for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py"):
         run["sources"][filename] = sha256((HERE/filename).read_bytes()).hexdigest()
     for case in selected:
@@ -134,7 +134,7 @@ def collect(bundle, out, selected, repeats, chunk):
                    "--", sys.executable, str(HERE/"worker.py"), str(lib), str(bundle),
                    str(reports), str(repeats), *ids]
             with (folder/"profile.log").open("w") as log:
-                subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": "true"},
+                subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
                                check=True, stdout=log, stderr=log)
             trace, = folder.rglob("*kernel_trace.csv")
             plans = []
@@ -144,7 +144,7 @@ def collect(bundle, out, selected, repeats, chunk):
                     raise ValueError(f"plan changed during collection for {key}")
                 plans.append(json.loads(raw))
             answers = {}
-            rows = list(pair(trace, reports, plans, repeats, answers))
+            rows = list(pair(trace, reports, plans, repeats, answers, warmup=warmup))
             for row in rows:
                 print(json.dumps(row, separators=(",", ":")), file=measurements)
             measurements.flush()
@@ -155,8 +155,9 @@ def collect(bundle, out, selected, repeats, chunk):
 def single(benchmark):
     from os import getenv
     folder = getenv("LLAMA_BUNDLE")
-    if not folder or getenv("BENCH_PARAM_vector_add_warmup", "true") != "true":
-        raise ValueError("set LLAMA_BUNDLE and enable the vector-add warmer")
+    warmup = getenv("BENCH_PARAM_vector_add_warmup", "false")
+    if not folder or warmup not in ("true", "false"):
+        raise ValueError("set LLAMA_BUNDLE and use true or false for vector_add_warmup")
     spec = json.loads((HERE.parent/benchmark/"params.json").read_text())
     params = {"model_size": int(getenv("BENCH_PARAM_model_size", spec["scaling_param"]["values"][0]))}
     for p in spec["non_scaling_params"]:
@@ -166,11 +167,11 @@ def single(benchmark):
     case, = [c for c in cases() if c["benchmark"] == benchmark and params.items() <= c.items()]
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(getenv("GPUBENCH_ROCPROF_OUTPUT", tmp)).resolve()
-        collect(Path(folder).resolve(), out, [case], 1, 1)
+        collect(Path(folder).resolve(), out, [case], 1, 1, warmup=warmup == "true")
         rows = [json.loads(line) for line in (out/"measurements.jsonl").read_text().splitlines()]
     ms = sum(r["end_ns"]-r["start_ns"] for r in rows)/1e6
     print(json.dumps(dict(type="kernel", name="generate", time_ms=ms,
-                          params=dict(params, vector_add_warmup=True))))
+                          params=dict(params, vector_add_warmup=warmup == "true"))))
     print(json.dumps(dict(type="summary", total_time_ms=ms, metrics=[])))
 
 
@@ -181,5 +182,7 @@ if __name__ == "__main__":
     ap.add_argument("--ids", type=int, nargs="+")
     ap.add_argument("--repeats", type=int, default=7)
     ap.add_argument("--chunk", type=int, default=4)
+    ap.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
     args = ap.parse_args()
-    collect(args.bundle.resolve(), args.output.resolve(), selection(args.ids), args.repeats, args.chunk)
+    collect(args.bundle.resolve(), args.output.resolve(), selection(args.ids), args.repeats, args.chunk,
+            warmup=args.vector_add_warmup == "true")

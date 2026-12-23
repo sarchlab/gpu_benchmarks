@@ -11,7 +11,7 @@ BENCH_PARAM_base_count=17 BENCH_PARAM_pattern=xor BENCH_PARAM_layout=tile \
   rocprofv3 --kernel-trace --output-format csv -- ./l2_index_probe
 ```
 
-The default vector-add warmer runs before the host uploads the ring. There
+When enabled, the vector-add warmer runs before the host uploads the ring. There
 is no chase primer. Take the duration of the single `l2_index_probe` dispatch
 from the kernel trace and divide by the number of steps for ns/load.
 This includes compulsory accesses, loop instructions and dispatch overhead.
@@ -40,8 +40,8 @@ shift + 2048 * (128 * i + low) + 128 * j
 | xor | i | i rounded down to even |
 | spread | 2i | 2i |
 
-The default is one base, single, modulo. The full matrix has 216 cases
-with `vector_add_warmup=true`. The optional false setting is for diagnostics.
+The default is one base, single, modulo. The full matrix has 216 cases.
+Set `BENCH_PARAM_vector_add_warmup=true` to enable the optional warmer.
 
 ## Predictions and limits
 

@@ -47,6 +47,53 @@ class DispatchReference(unittest.TestCase):
         self.assertNotIn("clock_warmup", c)
         self.assertEqual(c["launches"], [[*self.sig, 4], [*self.sig, 104]])
 
+    def test_unwarmed_reference_and_unexpected_warmer(self):
+        plan = self.root / "plan.json"
+        configs = json.loads(plan.read_text())
+        configs[0]["parameters"]["vector_add_warmup"] = "false"
+        plan.write_text(json.dumps(configs))
+        for run in self.runs:
+            trace = self.root / run["trace_dir"] / "kernel_trace.csv"
+            lines = trace.read_text().splitlines(keepends=True)
+            trace.write_text("".join([lines[0], *lines[2:]]))
+        with self.assertRaisesRegex(ValueError, "warmup disagrees"):
+            export(self.root, [self.template])
+        with gzip.open(self.template, "rt") as f:
+            template = json.load(f)
+        template["series"][0]["cases"][0]["clock_warmup"] = "none"
+        self.template.write_bytes(gzip.compress(json.dumps(template).encode()))
+        result = export(self.root, [self.template])
+        self.assertFalse(result["series"][0]["cases"][0]["vector_add_warmup"])
+        with trace.open("a") as f:
+            csv.writer(f).writerow([1, 1, 4, "bench_warmer_kernel", *self.sig[1:], 701, 800])
+        with self.assertRaisesRegex(ValueError, "unexpected vector-add warmer"):
+            export(self.root, [self.template])
+
+    def test_warmers_before_multiple_targets(self):
+        run = self.runs[0]
+        trace = self.root / run["trace_dir"] / run["traces"][0]
+        header = trace.read_text().splitlines()[0]
+        a, b = [["stage_" + name, *self.sig[1:]] for name in ("a", "b")]
+        warmer = ["bench_warmer_kernel", *self.sig[1:]]
+        first = [1, 1, 1, *warmer, 1, 19]
+        second = [1, 1, 3, *warmer, 33, 49]
+
+        def read(*extra):
+            with trace.open("w", newline="") as f:
+                f.write(header + "\n")
+                csv.writer(f).writerows([*extra, [1, 1, 2, *a, 20, 32], [1, 1, 4, *b, 50, 72]])
+            return read_dispatches(self.root, run, [a, b], "foo")
+
+        self.assertEqual(read(first, second), ([12, 22], True))
+        self.assertEqual(read(first), ([12, 22], True))
+        self.assertEqual(read(), ([12, 22], False))
+        with self.assertRaisesRegex(ValueError, "before the first target"):
+            read(second)
+        with self.assertRaisesRegex(ValueError, "unexpected vector-add warmer"):
+            read(first, [2, *second[1:]])
+        with self.assertRaisesRegex(ValueError, "unexpected vector-add warmer"):
+            read(first, [1, 1, 5, *warmer, 73, 80])
+
     def test_primer_and_signature(self):
         self.assertEqual(read_dispatches(self.root, self.runs[0], [self.sig], "pointer_chasing_vector"), ([101], True))
         with self.assertRaisesRegex(ValueError, "signature mismatch"):

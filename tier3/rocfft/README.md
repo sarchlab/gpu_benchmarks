@@ -34,14 +34,14 @@ with each trace.
 ## Collect kernel traces
 
 Use a fresh output directory. Each repetition restores the input,
-resets the output and workspace and runs the vector-add warmer on
-separate storage. There is no FFT warmup. The MI300X calibration target
+resets the output and workspace and optionally warms separate storage
+with `BENCH_PARAM_vector_add_warmup=true`. There is no FFT warmup. The MI300X calibration target
 is 1,680 MHz. For shorter runs, split the TSV into disjoint subsets with
 a header in each file.
 
 ```sh
 python3 cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
   ./rocfft --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \
@@ -53,7 +53,7 @@ Keep every physical dispatch between the synchronized `lt_begin` and
 `lt_end` markers. Compute the median of the seven device durations
 (`end_ns - start_ns`) by configuration and one-based launch index.
 The collector checks full verification, warmers, dispatch order, kernel
-names and geometry across repetitions. `gaps.csv` records the interval
+names and geometry across repetitions. With warmup enabled, `gaps.csv` records the interval
 from the end of the warmer to the first target. Raw host logs include
 buffer addresses for local ABI diagnostics. The exported measurements
 omit addresses.

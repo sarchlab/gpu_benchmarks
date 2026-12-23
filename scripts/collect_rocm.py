@@ -176,8 +176,14 @@ def campaign_clock_log(output, bdf, name, mhz):
         os.close(fd)
 
 
+def add_warmup_argument(parser):
+    parser.add_argument("--vector-add-warmup", choices=("true", "false"), default="false",
+                        help="run the extra vector-add warmer before measurement (default: false)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_warmup_argument(parser)
     parser.add_argument("--gpu", type=int, help="physical HIP device index (required with multiple GPUs)")
     parser.add_argument("--clock-mhz", type=int, default=1680, help="verified minimum and maximum GFX clock")
     parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="collection directory (automatically resumes an existing campaign)")
@@ -198,7 +204,8 @@ def main():
         binary = Path(build) / "gpubench"
         subprocess.run(["go", "build", "-o", str(binary), "./cmd/gpubench"], cwd=ROOT, check=True)
         command = [str(binary), "collect-dispatches", "--calibration", "--output", str(output / "collection"),
-                   "--reps", str(args.reps), "--cpu-verify", args.cpu_verify]
+                   "--reps", str(args.reps), "--cpu-verify", args.cpu_verify,
+                   "--vector-add-warmup", args.vector_add_warmup]
         for flag in ("tier", "benchmark", "timeout"):
             if getattr(args, flag) is not None:
                 command.extend(["--" + flag, str(getattr(args, flag))])

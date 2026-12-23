@@ -12,7 +12,7 @@ import subprocess
 import time
 import uuid
 
-from collect_rocm import ROOT, campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import add_warmup_argument, ROOT, campaign_clock_log, run_clamped, select_gpu
 
 
 KIB = 1024
@@ -75,7 +75,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def read_sample(folder, case):
+def read_sample(folder, case, warmup=False):
     name = KERNELS[case["benchmark"]]
     with (folder / "command.log").open() as f:
         records = [json.loads(line) for line in f if line.startswith('{"type":"kernel"')]
@@ -83,6 +83,7 @@ def read_sample(folder, case):
         raise ValueError(f"{folder}: unexpected benchmark output")
     observed = records[0]["params"]
     if (observed.get("verification") != "full_cpu_v1" or
+            observed.get("vector_add_warmup", warmup) is not warmup or
             any(observed.get(k) != v for k, v in params(case).items())):
         raise ValueError(f"{folder}: wrong parameters or missing verification")
     trace, = folder.glob("*kernel_trace.csv")
@@ -94,11 +95,11 @@ def read_sample(folder, case):
     geometry = [threads * case["num_blocks"], 1, 1, threads, 1, 1]
     if end <= start or [int(target[k]) for k in DIMS] != geometry:
         raise ValueError(f"{folder}: invalid target timing or geometry")
-    warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"
-            and r["Agent_Id"] == target["Agent_Id"]]
-    if not warm or max(int(r["End_Timestamp"]) for r in warm) > start:
-        raise ValueError(f"{folder}: missing or late vector-add warmer")
-    return dict(**case, kernel=name, grid_x=geometry[0], block_x=threads,
+    warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"]
+    if bool(warm) != warmup or any(r["Agent_Id"] != target["Agent_Id"] or
+                                  int(r["End_Timestamp"]) > start for r in warm):
+        raise ValueError(f"{folder}: unexpected, missing or late vector-add warmer")
+    return dict(**case, vector_add_warmup=warmup, kernel=name, grid_x=geometry[0], block_x=threads,
                 start_ns=start, end_ns=end, trace_sha256=digest(trace))
 
 
@@ -106,9 +107,9 @@ def executable(benchmark):
     return ROOT / "tier1" / benchmark / "hip" / benchmark
 
 
-def collect(case, index, dest):
+def collect(case, index, dest, warmup):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
-    env.update(HIP_VISIBLE_DEVICES=str(index), BENCH_PARAM_vector_add_warmup="true",
+    env.update(HIP_VISIBLE_DEVICES=str(index), BENCH_PARAM_vector_add_warmup=str(warmup).lower(),
                BENCH_PARAM_verify="true")
     env.update({f"BENCH_PARAM_{k}": str(v) for k, v in params(case).items()})
     # Only a successfully verified run is visible to resume.
@@ -119,7 +120,7 @@ def collect(case, index, dest):
                         "--output-directory", str(work), "--output-file", "trace", "--",
                         str(executable(case["benchmark"]))], env=env, check=True,
                        stdout=stream, stderr=subprocess.STDOUT, timeout=120)
-    row = read_sample(work, case)
+    row = read_sample(work, case, warmup)
     work.rename(dest)
     return row
 
@@ -127,11 +128,13 @@ def collect(case, index, dest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-revision", help="GPU Benchmarks git SHA when collecting outside a checkout")
+    add_warmup_argument(parser)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sweep", choices=("page", "tile"), default="page")
     parser.add_argument("--plan", action="store_true", help="emit the configurations without a GPU")
     args = parser.parse_args()
+    warmup = args.vector_add_warmup == "true"
     cases = list(tile_plan() if args.sweep == "tile" else plan())
     if args.plan:
         print(json.dumps(cases, indent=2))
@@ -157,7 +160,7 @@ def main():
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
         parser.error("specify a full git SHA")
-    metadata = dict(revision=revision, gpu=gpu, pci=pci, cases=cases, clock_mhz=1680, repetitions=7,
+    metadata = dict(vector_add_warmup=warmup, revision=revision, gpu=gpu, pci=pci, cases=cases, clock_mhz=1680, repetitions=7,
                     sha256={f.name: digest(f) for f in files},
                     profiler=subprocess.check_output(["rocprofv3", "--version"], text=True).strip())
 
@@ -168,7 +171,7 @@ def main():
             for rep in range(1, 8):
                 for i, case in enumerate(cases):
                     dest = output / f"case{i:03d}-r{rep}"
-                    row = read_sample(dest, case) if dest.exists() else collect(case, index, dest)
+                    row = read_sample(dest, case, warmup) if dest.exists() else collect(case, index, dest, warmup)
                     row["rep"] = rep
                     if writer is None:
                         writer = csv.DictWriter(f, fieldnames=list(row))

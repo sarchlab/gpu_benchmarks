@@ -89,10 +89,10 @@ run IDs (the earliest matching successful run) with each selected configuration.
 Choose the input database for the dataset you intend to trace; this match alone
 does not establish binary, device, or input provenance equivalence.
 
-The requested `vector_add_warmup` setting participates in eligibility, as recorded
-in the timing run. After selection, trace execution still forces the warmer off
-to exclude it from capture. For example, default `true` selection can use matching
-`true` timing runs even though the trace process receives `false`.
+The requested `vector_add_warmup` setting must match the timing run. The
+default is now `false`. To select older warmed runs, pass
+`--vector-add-warmup true` along with the matching workload parameters.
+After selection, NVBit capture always forces the warmer off.
 
 An existing but unreadable database, invalid schema, or malformed successful row
 is an error; the CLI does not fall back to unfiltered tracing. An empty valid
@@ -168,9 +168,18 @@ gpubench run --benchmark cuda_nbody --scaling-values 256 --param timesteps=10 \
   The `.trace.xz` files are intermediates and can be deleted afterwards.
 - `--trace-sample` (live block sampling) is `v1`-only.
 
-`scripts/trace_collect.py` uses this mode to trace every successful
-configuration of a timing DB and records the size of each stage (raw text,
-`.trace.xz`, `.tracez`); see its `--help`.
+`scripts/trace_collect.py` uses this mode to trace successful configurations
+from a timing DB and records the size of each stage (raw text, `.trace.xz`,
+`.tracez`). The trace ID is independent of the timing warmup setting.
+
+Standalone `trace_collect.py`, `report.py` and `simulation_run.py` (selection
+and demo checks) use one timing mode across benchmarks and profilers.
+They select warmed timings automatically when every tagged run is warmed.
+In a mixed database they use unwarmed timings by default and print how to
+select the other mode. Pass `--vector-add-warmup true` or
+`--vector-add-warmup false` to choose explicitly. Untagged timings are
+retained only for workloads with no tagged run. `scripts/run_all.py` always
+passes an explicit setting, defaulting to `false`.
 
 ## Step 3: Output Structure
 

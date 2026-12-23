@@ -61,13 +61,13 @@ entry is `gpubench run --platform rocm --benchmark miopen --sweep-non-scaling=tr
 
 Use a fresh trace directory. Record the GPU, ROCm and MIOpen versions,
 clock settings and solver list with the run. The MI300X calibration target
-is 1,680 MHz. Each repetition resets the output, runs the vector-add
-warmer on separate storage and invokes the operator once, without a
-workload warmup. The sweep TSV may be split into disjoint chunks with
+is 1,680 MHz. Each repetition resets the output and invokes the operator
+once. Set `BENCH_PARAM_vector_add_warmup=true` to enable the optional
+vector-add warmer on separate storage. The sweep TSV may be split into disjoint chunks with
 the header retained.
 
 ```sh
-BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
   ./miopen --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \
@@ -81,7 +81,7 @@ and `lt_end` are retained, excluding host delays. The collector verifies
 the warmer, markers, launch order, kernel names and grid stability. MIOpen may report overlapping
 dispatch intervals on one queue. The collector requires ordered start times
 and positive durations fully within the markers. The sum of individual
-launch durations can therefore exceed elapsed time. Check
+launch durations can therefore exceed elapsed time. With warmup enabled, check
 `gaps.csv` for long gaps between the warmer and first target, especially
 when the library kernel cache is cold. The raw host logs include tensor
 addresses for local ABI diagnostics. The exported data omits addresses.

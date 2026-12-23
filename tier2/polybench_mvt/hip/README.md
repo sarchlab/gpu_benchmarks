@@ -81,7 +81,7 @@ make PLATFORM=rocm
 | Env var | Description | Default |
 |---------|-------------|---------|
 | `BENCH_PARAM_n` | Matrix dimension (N×N) | 4096 |
-| `BENCH_PARAM_vector_add_warmup` | Vector-add warmer (clock boost + LLC eviction) before the timed pass | true |
+| `BENCH_PARAM_vector_add_warmup` | Vector-add warmer (clock boost + LLC eviction) before the timed pass | false |
 
 The pass runs exactly once per execution; repetition is the harness's job
 (`gpubench run --reps N`).

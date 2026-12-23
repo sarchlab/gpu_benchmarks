@@ -17,8 +17,9 @@ after its size is recorded.
 
 Configurations: every configuration with a status='ok' run in the guidance DB
 (the ground-truth timing DB) that is listed in the benchmark's
-params_selected.json (--all-params: also the others), vector_add_warmup excluded
-(gpubench forces it off while tracing). Rows of benchmarks that are no longer in
+params_selected.json (--all-params: also the others). vector_add_warmup selects
+which timing rows to use. gpubench forces it off while tracing and it does not
+change the trace ID. Rows of benchmarks that are no longer in
 the repository are ignored. Per benchmark and non-scaling combination, sizes run smallest
 first; once one times out, the larger sizes of that combination are skipped.
 
@@ -174,6 +175,10 @@ class Config:
         self.bench = bench
         self.sp_name = sp_name
         self.sp_value = canon(sp_value)
+        # Match the full timing run in gpubench, but trace only the workload.
+        self.warmup = ns.get('vector_add_warmup')
+        if 'vector_add_warmup' in ns and self.warmup not in ('true', 'false'):
+            raise ValueError('invalid vector_add_warmup in timing DB: %r' % self.warmup)
         self.ns = {k: canon(v) for k, v in sorted(ns.items()) if k not in MEASUREMENT_PARAMS}
         self.ns_json = json.dumps(self.ns, sort_keys=True, separators=(',', ':'))
         self.config_json = json.dumps(
@@ -192,6 +197,40 @@ class Config:
     def sort_key(self):
         # Declared order, not value order: e.g. npb_mg classes run S, W, A, B, C.
         return (self.tier, self.bench, self.ns_json, self.size_rank, fmt_value(self.sp_value))
+
+
+def add_warmup_argument(ap, default=None):
+    ap.add_argument('--vector-add-warmup', choices=('true', 'false'), default=default,
+                    help='vector-add warmer for timing runs (default: %s)' %
+                         (default or 'false unless all tagged runs are warmed'))
+
+
+class TimingFilter:
+    """Choose one measurement mode for the whole database, before profiler filtering."""
+
+    def __init__(self, path, warmup=None):
+        modes = set()
+        self.tagged = set()
+        con = sqlite3.connect('file:%s?mode=ro' % path, uri=True)
+        try:
+            for tier, b, sp, sv, ns in con.execute(
+                    'SELECT DISTINCT tier, benchmark, scaling_param_name, scaling_param_value,'
+                    ' non_scaling_params_json FROM runs'):
+                c = Config(tier, b, sp, sv, json.loads(ns or '{}'))
+                if c.warmup is not None:
+                    modes.add(c.warmup)
+                    self.tagged.add(c.trace_id)
+        finally:
+            con.close()
+        self.warmup = warmup or ('true' if modes == {'true'} else 'false')
+        other = 'false' if self.warmup == 'true' else 'true'
+        if other in modes:
+            print('Timing DB: using --vector-add-warmup %s. To select the other runs, use '
+                  '--vector-add-warmup %s.' % (self.warmup, other), file=sys.stderr)
+
+    def accepts(self, c):
+        # A missing tag is usable only for workloads without a tagged run.
+        return c.trace_id not in self.tagged if c.warmup is None else c.warmup == self.warmup
 
 
 class Collector:
@@ -328,6 +367,7 @@ class Collector:
             "SELECT DISTINCT tier, benchmark, scaling_param_name, scaling_param_value,"
             " non_scaling_params_json FROM runs WHERE status = 'ok'").fetchall()
         con.close()
+        timing = TimingFilter(path, self.a.vector_add_warmup)
         tiers = set(int(t) for t in self.a.tiers.split(','))
         seen = {}
         ranks = {}
@@ -340,6 +380,8 @@ class Collector:
             if not in_repo(self.repo, tier, bench):
                 continue
             c = Config(tier, bench, spn, spv, json.loads(nsp or '{}'))
+            if not timing.accepts(c):
+                continue
             if not self.a.all_params:
                 if bench not in selections:
                     selections[bench] = load_selection(self.repo, tier, bench)
@@ -364,16 +406,16 @@ class Collector:
         con.close()
         times = {}
         for tier, bench, spn, spv, nsp, t in rows:
-            times.setdefault(Config(tier, bench, spn, spv, json.loads(nsp or '{}')).trace_id,
-                             []).append(t)
+            c = Config(tier, bench, spn, spv, json.loads(nsp or '{}'))
+            times.setdefault((c.trace_id, c.warmup), []).append(t)
 
         def median(v):
             v = sorted(v)
             return v[len(v) // 2]
         best = {}
         for c in allc:
-            key = (c.size_rank, median(times[c.trace_id]) if c.trace_id in times else float('inf'),
-                   c.sort_key())
+            samples = times.get((c.trace_id, c.warmup))
+            key = (c.size_rank, median(samples) if samples else float('inf'), c.sort_key())
             if c.bench not in best or key < best[c.bench][0]:
                 best[c.bench] = (key, c)
         return sorted((c for _, c in best.values()), key=Config.sort_key)
@@ -397,6 +439,8 @@ class Collector:
                 '--post-process', self.post_process, '--trace-output', self.staging,
                 '--timeout', str(self.a.timeout), '--db', self.a.guidance_db,
                 '--scaling-values', fmt_value(cfg.sp_value)]
+        if cfg.warmup is not None:
+            args += ['--vector-add-warmup', cfg.warmup]
         for k, v in cfg.ns.items():
             args += ['--param', '%s=%s' % (k, fmt_value(v))]
         return args
@@ -1310,6 +1354,7 @@ def main():
     ap.add_argument('mode', choices=['setup', 'demo', 'run', 'stats', 'report'])
     ap.add_argument('--root', default=DEFAULT_TRACE_ROOT,
                     help='trace root for run/stats/report (default: %(default)s)')
+    add_warmup_argument(ap)
     ap.add_argument('--guidance-db', default=None,
                     help='timing DB whose ok configurations are traced '
                          '(default: <repo>/%s)' % DEFAULT_GUIDANCE_DB)

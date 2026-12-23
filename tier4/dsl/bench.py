@@ -15,8 +15,8 @@ def selection():
         value = os.getenv("BENCH_PARAM_" + field["name"], field["default"])
         params[field["name"]] = int(value) if field["type"] == "int" else value
     params["size"] = int(os.getenv("BENCH_PARAM_size", "1024"))
-    if params["vector_add_warmup"] != "true":
-        raise ValueError("hardware calibration requires vector-add warmup")
+    if params["vector_add_warmup"] not in ("true", "false"):
+        raise ValueError("vector_add_warmup must be true or false")
     requested = {k: v for k, v in params.items()
                  if k not in ("size", "op", "dsl", "vector_add_warmup") and v not in (0, "-")}
     for case in cases():
@@ -33,7 +33,7 @@ if __name__ == "__main__":
         raise SystemExit(1)
     with TemporaryDirectory() as temp:
         out = Path(os.getenv("GPUBENCH_ROCPROF_OUTPUT", temp)).resolve()
-        collect(Path(bundle).resolve(), out, [case], 1, 1)
+        collect(Path(bundle).resolve(), out, [case], 1, 1, warmup=params["vector_add_warmup"] == "true")
         events = [json.loads(line) for line in (out / "measurements.jsonl").read_text().splitlines()]
     ms = sum(e["end_ns"] - e["start_ns"] for e in events) / 1e6
     print(json.dumps(dict(type="kernel", name="dsl_" + case["op"], params=params, time_ms=ms)))

@@ -51,7 +51,7 @@ harness's job (`gpubench run --reps N`).
 | `num_nodes` | `BENCH_PARAM_num_nodes` (or `--num_nodes N`) | 65536 | number of graph nodes (scaling axis) |
 | `edges_per_node` | `BENCH_PARAM_edges_per_node` (or `--edges_per_node E`) | 20 | out-degree of each node |
 | `block_size` | `BENCH_PARAM_block_size` (or `--block_size B`) | 256 | GPU thread-block size |
-| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | `true` | cold-cache calibration before the timed traversal |
+| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | `false` | cold-cache calibration before the timed traversal |
 
 Resolved `num_nodes` and `block_size` must be positive, and
 `edges_per_node` must be nonnegative. Zero-edge graphs remain supported through

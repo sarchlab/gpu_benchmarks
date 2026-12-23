@@ -57,7 +57,7 @@
       "name": "vector_add_warmup",
       "description": "When true, run the untimed vector-add warmer to raise clocks and disturb cache state; qualify its effect on the target. False disables it without promising a particular cache state.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

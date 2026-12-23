@@ -39,7 +39,7 @@ Read this as "a ray-tracing benchmark in the spirit of Altis," not Altis's `rayt
 | `BENCH_PARAM_width` | Image width in pixels | 1024 |
 | `BENCH_PARAM_height` | Image height in pixels | 1024 |
 | `BENCH_PARAM_spheres` | Number of spheres | 64 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is | false |
 
 Width and height are independent — setting `width` does not change `height`.
 

@@ -25,7 +25,7 @@ This benchmark follows the suite-wide protocol (see the root README
 - By default, each execution launches the empty kernel **exactly once** and
   times it with GPU events (`hipEvent`) plus a host chrono bracket.
   See the consecutive-launch mode below for dispatches in the same process.
-- Unless `BENCH_PARAM_vector_add_warmup=false` (default `true`), a vector-add
+- When `BENCH_PARAM_vector_add_warmup=true`, a vector-add
   warmer runs ~100 ms of sustained load immediately before the timed launch,
   intended to raise clocks and disturb cache state. Qualify the resulting
   clock state on the target GPU.
@@ -66,7 +66,7 @@ argv):
 |-----------|---------|-------------|
 | `BENCH_PARAM_num_blocks` (or argv[1]) | 1024 | Thread blocks in the empty grid; primary overhead axis. Swept 1 → 2097152 in `params.json`. |
 | `BENCH_PARAM_block_size` (or argv[2]) | 256 | Threads per block. Swept at 32 and every multiple of 64 through 1024 in `params.json`. |
-| `BENCH_PARAM_vector_add_warmup` | true | Cold-cache clock warmer on/off (suite-wide). |
+| `BENCH_PARAM_vector_add_warmup` | false | Cold-cache clock warmer on/off (suite-wide). |
 
 ## Example Output
 
@@ -96,8 +96,8 @@ record for the single timed launch plus a final summary. Illustrative timings:
 
 The default invocation and geometry sweep still time one dispatch. To measure
 relaunches, set `BENCH_PARAM_launch_count` to 3. The three dispatches use the
-same empty kernel and grid in one process, with one vector-add clock warmer
-before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes after every
+same empty kernel and grid in one process. When enabled, the vector-add
+warmer runs once before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes after every
 dispatch. `BENCH_PARAM_sync_mode=end` enqueues all three on the default stream
 and waits once at the end. Its HIP event record covers the whole sequence.
 
@@ -115,7 +115,7 @@ python3 scripts/collect_empty_kernel_relaunch.py --gpu 0 --output empty-relaunch
 The dedicated collector uses the 272 cases in `relaunch_cases.json`. It covers
 both synchronization modes, all 17 block sizes and the eight existing grid
 sizes through 262,144 workgroups. It runs seven independent processes per case. It checks dispatch count,
-geometry, queue, ordering and the completed clock warmer. It saves raw
+geometry, queue, ordering and the selected warmer mode. It saves raw
 rocprofv3 traces, clock readbacks, per-launch samples and medians. The
 existing `params.json` keeps the independent geometry sweep unchanged.
 
@@ -146,8 +146,8 @@ make -C tier1/empty_kernel/hip PLATFORM=rocm
 python3 scripts/collect_empty_kernel_fence.py --output empty-aql-fences
 ```
 
-The collector runs seven fresh processes per case and warms the GPU with
-vec-add once before each sequence. The packets use system-scope acquire,
+The collector runs seven fresh processes per case. Both empty-kernel
+collectors skip vector-add warmup unless passed `--vector-add-warmup true`. The packets use system-scope acquire,
 the same barrier bit, and one completion signal per dispatch. Under
 `sync_mode=each`, the host waits on each packet's completion signal. Under
 `sync_mode=end`, it submits all three packets before waiting on the last

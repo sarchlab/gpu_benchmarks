@@ -118,6 +118,7 @@ def main():
         selected=json.loads(json.dumps(manifest));selected['scaling_param']['values']=admitted
         for control in selected['non_scaling_params']:
             if control['name']=='timesteps':control['default']=t;control['values']=[t]
+            if control['name']=='vector_add_warmup':control['default']='true';control['values']=['true']
         (bench/'params.json').write_text(json.dumps(selected,indent=2)+'\n')
         shutil.copy2(binary,bench/'cuda_nbody');assert digest(bench/'cuda_nbody')==binary_hash
         profile['collection_workspaces'].append(str(destination.relative_to(work)))

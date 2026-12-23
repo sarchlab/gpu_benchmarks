@@ -44,7 +44,7 @@ def validate_dispatch(row, case):
     return dict(kernel=symbol, grid=grid, workgroup=workgroup)
 
 
-def targets(trace):
+def targets(trace, warmup):
     with trace.open(newline="") as source:
         records = sorted(csv.DictReader(source), key=lambda row: int(row["Dispatch_Id"]))
     last = warm = None
@@ -56,9 +56,11 @@ def targets(trace):
             raise ValueError(f"invalid dispatch {dispatch}")
         last = dispatch
         if name.split("(")[0] == "bench_warmer_kernel":
+            if not warmup:
+                raise ValueError(f"unexpected warmer at {dispatch}")
             warm = (row["Agent_Id"], end)
         elif "rmsnorm_opus_kernel" in name:
-            if not warm or row["Agent_Id"] != warm[0] or start < warm[1]:
+            if warmup and (not warm or row["Agent_Id"] != warm[0] or start < warm[1]):
                 raise ValueError(f"absent or incomplete same-device warmer at {dispatch}")
             yield row, start, end
             warm = None
@@ -74,7 +76,7 @@ def collect(trace, stdout, plan, repeats):
     if repeats < 1:
         raise ValueError("repeats must be positive")
     events = (json.loads(line) for line in stdout.read_text().splitlines() if line.strip())
-    samples = targets(trace)
+    samples = None
     result = []
     for case in plan:
         verification = "full" if case["rows"] * case["hidden"] <= 4096 else "sampled"
@@ -82,10 +84,13 @@ def collect(trace, stdout, plan, repeats):
         for i in range(repeats):
             event = next(events, {})
             params = event.get("params", {})
+            if samples is None:
+                warmup = params.get("vector_add_warmup")
+                samples = targets(trace, warmup)
             if (event.get("type") != "kernel" or event.get("name") != "aiter_rmsnorm"
                     or event.get("iter") != i or not case.items() <= params.items()
                     or params.get("verification") != verification
-                    or params.get("vector_add_warmup") is not True):
+                    or not isinstance(warmup, bool) or params.get("vector_add_warmup") is not warmup):
                 raise ValueError(f"bad or missing host record for {case} repetition {i+1}")
             sample = next(samples, None)
             if not sample:
@@ -95,8 +100,9 @@ def collect(trace, stdout, plan, repeats):
             if previous and signature != previous:
                 raise ValueError(f"dispatch changed within {case}")
             previous = signature
-            result.append(dict(case, repetition=i+1, launch=1, start_ns=start, end_ns=end, **signature))
-    if next(events, None) is not None or next(samples, None) is not None:
+            result.append(dict(case, vector_add_warmup=warmup, repetition=i+1, launch=1,
+                               start_ns=start, end_ns=end, **signature))
+    if samples is None or next(events, None) is not None or next(samples, None) is not None:
         raise ValueError("extra samples")
     return result
 

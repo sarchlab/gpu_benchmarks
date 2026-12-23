@@ -7,16 +7,34 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tier5"/"llama_common"))
 from cases import MODELS, cases, selection
-from collect import pair
+from collect import collect, pair
 from graph import buffers, calls
 from lt import parse
 from plan import bind, bind_lt
 
 
 class TestLlama(unittest.TestCase):
+    def test_profiler_warmup(self):
+        def simulate(cmd, **kwargs):
+            if cmd[0] == "rocprofv3":
+                (Path(cmd[cmd.index("-d") + 1]) / "kernel_trace.csv").touch()
+
+        for mode in (False, True):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp, \
+                    patch("collect.subprocess.run", side_effect=simulate) as run, patch("collect.pair") as paired:
+                folder = Path(tmp)
+                (folder / "plans").mkdir()
+                (folder / "plans" / "0.json").write_text("{}")
+                out = folder / "output"
+                collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
+                self.assertIs(json.loads((out / "run.json").read_text())["vector_add_warmup"], mode)
+                self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
+                self.assertIs(paired.call_args.kwargs["warmup"], mode)
+
     def test_steps(self):
         tasks = list(cases())
         self.assertEqual(len(tasks), 264)
@@ -136,10 +154,10 @@ class TestLlama(unittest.TestCase):
                       "Agent_Id", "Queue_Id", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z",
                       "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"]
 
-            def check(events):
+            def check(events, warmup=True):
                 with trace.open("w") as f:
                     csv.writer(f).writerows([fields, *reversed(events)])
-                return list(pair(trace, report, [plan], 1, {}))
+                return list(pair(trace, report, [plan], 1, {}, warmup=warmup))
 
             rows = [[*e, 1, 1, 256, 1, 1, 256, 1, 1] for e in intervals]
             result = check(rows)
@@ -166,11 +184,14 @@ class TestLlama(unittest.TestCase):
                     for i, name in enumerate(("bench_warmer_kernel", "lt_begin", "embed", "lt_end"))]
             answer = dict(id=0, repetition=1, verified=True, tokens=[123]*8, maxima=[2.5]*8)
             report.write_text(json.dumps(answer))
-            def check(events):
+            def check(events, warmup=True):
                 with trace.open("w") as f:
                     csv.writer(f).writerows([fields, *events])
-                return list(pair(trace, report, [plan], 1, {}))
+                return list(pair(trace, report, [plan], 1, {}, warmup=warmup))
             self.assertEqual(check(rows)[0]["warmer_gap_ns"], 15)
+            self.assertIsNone(check(rows[1:], warmup=False)[0]["warmer_gap_ns"])
+            with self.assertRaises(ValueError):
+                check(rows, warmup=False)
             for bad in (rows[1:], rows[:-1], rows[:2]+rows[-1:]):
                 with self.assertRaises(ValueError):
                     check(bad)

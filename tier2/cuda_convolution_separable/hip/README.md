@@ -18,7 +18,7 @@ Derived from the [CUDA SDK convolutionSeparable](https://github.com/NVIDIA/cuda-
 
 The row+column kernel pair runs **exactly once** per process execution (see
 the root README "Measurement Methodology"). With
-`BENCH_PARAM_vector_add_warmup` (default `true`), a vector-add warmer boosts
+`BENCH_PARAM_vector_add_warmup` set to `true`, a vector-add warmer boosts
 the GPU clock and evicts the last-level cache immediately before the timed
 run. Repetition = `gpubench run --reps N`.
 
@@ -31,7 +31,7 @@ Environment variables override argv:
 | `BENCH_PARAM_width` / `--width` | Image width | 4096 |
 | `BENCH_PARAM_height` / `--height` | Image height | 4096 |
 | `BENCH_PARAM_radius` / `--radius` | Filter kernel radius (≤ 32) | 8 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 

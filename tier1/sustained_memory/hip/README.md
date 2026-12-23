@@ -28,6 +28,6 @@ Build with `make PLATFORM=rocm` and run `./sustained_memory`. The standard
 GPU Benchmarks entry checks the outputs and emits the target duration from
 `rocprofv3 --kernel-trace` (on PATH). For external collection, feed rows such
 as `read 0 16 per_wave 512` (operation, burst, waves, footprint, instructions)
-to `./sustained_memory --batch` under the same profiler. The warmer uses a
-separate allocation before each target dispatch. Fit time against
+to `./sustained_memory --batch` under the same profiler. Batch mode skips the warmer
+unless `BENCH_PARAM_vector_add_warmup=true` is set. Fit time against
 instructions per lane, with `waves * 64 * 16` logical bytes per increment.

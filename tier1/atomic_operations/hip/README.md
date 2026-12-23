@@ -43,7 +43,7 @@ so attempts above this threshold count operations, not counter changes.
 For Min, only the first update to a given counter changes its value.
 
 From the repository root on MI300X, build and inspect the seven loops,
-then collect the sweep with clock limits, a vector-add warmer and seven
+then collect the sweep with clock limits and seven
 independent processes per case.
 
 ```sh
@@ -114,7 +114,7 @@ effective integers, more than one positional argument, unsafe thread-index produ
 unsupported device geometry fail before measurement. Integer parsing does not
 silently truncate or fall back. AMD hardware qualification is separate.
 
-Uploads and allocations precede the entry warmer. By default
+Uploads and allocations precede the optional entry warmer.
 `BENCH_PARAM_vector_add_warmup=true` runs the shared vector-add warmer immediately
 before the selected kernel. This targets cold cache at a raised clock; achieving
 that state requires hardware qualification. `false` disables the warmer.

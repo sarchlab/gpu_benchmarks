@@ -1130,7 +1130,7 @@ func cmdRun(args runArgs) int {
 		}
 	}
 
-	// Measurement-param override (applies globally to every tier1/tier2 benchmark
+	// Measurement-param override (applies globally to every benchmark
 	// that declares it; benchmarks without the param are unaffected).
 	measurementOverrides := map[string]string{}
 	if args.vectorAddWarmup != "" {
@@ -1436,8 +1436,14 @@ func cmdRun(args runArgs) int {
 				totalDBSkipped += len(configs) - len(filtered)
 				configs = filtered
 				if len(configs) == 0 {
-					eprintf("[%3d/%d] tier%d/%s — skipped (no matching successful configurations in DB)\n",
-						idx+1, len(benchmarks), b.Tier, b.Benchmark)
+					hint := ""
+					if slices.ContainsFunc(b.NonScalingParams, func(p NonScalingParam) bool {
+						return p.Name == "vector_add_warmup"
+					}) {
+						hint = " Check --vector-add-warmup against the timing DB."
+					}
+					eprintf("[%3d/%d] tier%d/%s — skipped (no matching successful configurations in DB)%s\n",
+						idx+1, len(benchmarks), b.Tier, b.Benchmark, hint)
 					continue
 				}
 			}

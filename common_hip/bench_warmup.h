@@ -124,13 +124,11 @@ static inline void bench_warmer_run(void)
     } while (elapsed_ms < BENCH_WARMER_TARGET_MS);
 }
 
-/* BENCH_PARAM_vector_add_warmup — default ON (cold-cache calibration mode).
- * Set to 0/false/no to skip the warmer and time the operation as-is
- * (warm cache, whatever clock state the GPU is in). */
+/* Skip the extra scratch kernel unless BENCH_PARAM_vector_add_warmup is enabled. */
 static inline int bench_vector_add_warmup(void)
 {
     const char *v = getenv("BENCH_PARAM_vector_add_warmup");
-    if (!v || !*v) return 1;
+    if (!v || !*v) return 0;
     return !(v[0] == '0' || v[0] == 'f' || v[0] == 'F' ||
              v[0] == 'n' || v[0] == 'N');
 }

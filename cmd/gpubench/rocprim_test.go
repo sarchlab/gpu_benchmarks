@@ -35,7 +35,7 @@ func TestRocPrimSweep(t *testing.T) {
 		ns := cfg.NSDict
 		key := ns["operation"].(string)
 		row := fmt.Sprintf("%v\t%s", cfg.ScalingValue, key)
-		if !want[row] || ns["vector_add_warmup"] != "true" {
+		if !want[row] || ns["vector_add_warmup"] != "false" {
 			t.Fatal(row)
 		}
 		delete(want, row)

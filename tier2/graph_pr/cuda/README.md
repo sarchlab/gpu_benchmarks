@@ -32,7 +32,7 @@ Environment variables (`BENCH_PARAM_vertices`, `BENCH_PARAM_degree`,
 
 | Env var | Default | Description |
 |---------|---------|-------------|
-| `BENCH_PARAM_vector_add_warmup` | true | Cold-cache calibration: boost the clock and evict the LLC before the timed run; set `false` to time as-is |
+| `BENCH_PARAM_vector_add_warmup` | false | Cold-cache calibration: boost the clock and evict the LLC before the timed run; set `false` to time as-is |
 
 **Generator note:** the graph is generated deterministically (fixed seed 42).
 Each vertex draws about `degree` outgoing endpoints uniformly at random —

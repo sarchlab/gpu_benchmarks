@@ -49,7 +49,7 @@ BENCH_PARAM_size=2048 ./polybench_gemm
 | Flag / Env var | Default | Description |
 |----------------|---------|-------------|
 | `--size N` / `BENCH_PARAM_size` | 1024 | Matrix dimension N (N×N) |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed launch |
 
 alpha (1.5) and beta (1.2) are fixed in the source. The kernel runs exactly
 once per execution; repetition is the harness's job (`gpubench run --reps N`).

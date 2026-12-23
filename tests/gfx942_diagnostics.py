@@ -137,17 +137,20 @@ class Diagnostics(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
 
-            def load(rows, output=logs):
+            def load(rows, output=logs, warmup=True):
                 (folder / "stdout.log").write_text("".join(
                     json.dumps(entry, separators=(",", ":")) + "\n" for entry in output))
                 with (folder / "trace_kernel_trace.csv").open("w", newline="") as handle:
                     writer = csv.DictWriter(handle, fieldnames=first.keys())
                     writer.writeheader()
                     writer.writerows(rows)
-                return list(paired(folder, plan, 3, "abc"))
+                return list(paired(folder, plan, 3, "abc", warmup))
 
             good = [second, first, warm, second_warm]
             self.assertEqual([r["start_ns"] for r in load(good)], [100, 230])
+            self.assertFalse(load([second, first], warmup=False)[0]["vector_add_warmup"])
+            with self.assertRaises(ValueError):
+                load(good, warmup=False)
             for bad in ([first, second_warm, second], [warm, first, second],
                         [*good, second], [warm, first, second_warm, dict(second, Grid_Size_X=128)],
                         [dict(warm, End_Timestamp=101), first, second, second_warm],

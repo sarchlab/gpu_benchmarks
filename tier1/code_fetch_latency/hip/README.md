@@ -19,7 +19,7 @@ extra cost of the first pass over code that has not been executed yet.
 | `BENCH_PARAM_loops` | 1 | Times the body is executed; at least 1, with `body_ops * loops` at most 1048576. The declared sweep uses 1, 4, 8 and 16 |
 | `BENCH_PARAM_num_blocks` | 1 | Thread blocks |
 | `BENCH_PARAM_threads_per_block` | 64 | Threads per block, at most 1024 |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock/cache warmer before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock/cache warmer before the timed launch |
 
 ## Entry sequence
 

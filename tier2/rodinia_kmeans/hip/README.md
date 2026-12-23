@@ -88,7 +88,7 @@ BENCH_PARAM_points=65536 ./rodinia_kmeans
 | `BENCH_PARAM_features` | 34 | Features per point (constant-memory limit: `clusters*features ≤ 1088`) |
 | `BENCH_PARAM_clusters` | 5 | Number of clusters (K) |
 | `BENCH_PARAM_max_iter` | 10 | K-means assignment iterations in the run |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Cold-cache calibration before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Cold-cache calibration before the timed run |
 
 After environment overrides, all four dimensions/counts must be positive and
 `clusters <= points` must hold so the initial-center copy stays within the input.

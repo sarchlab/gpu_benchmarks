@@ -52,8 +52,8 @@ class MIOpenTrace(unittest.TestCase):
             host.write_text("\n".join(map(json.dumps, events)))
             records[2]["End_Timestamp"] = 350  # target 2 starts at 300 and ends at 320
             results = parse()
-            with self.assertRaises(ValueError):
-                list(collector.groups(trace))  # other callers still require serialization
+            with self.assertRaisesRegex(ValueError, "invalid dispatch order at 3"):
+                list(collector.groups(trace, warmup=True))  # other callers still require serialization
             for i, field, bad in [
                 (2, "Start_Timestamp", 119),  # begin ends at 120
                 (3, "Start_Timestamp", 199),  # started before dispatch 2

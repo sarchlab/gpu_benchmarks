@@ -51,7 +51,7 @@
       "name": "vector_add_warmup",
       "type": "enum",
       "description": "Run the vector warmer before each measured call",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

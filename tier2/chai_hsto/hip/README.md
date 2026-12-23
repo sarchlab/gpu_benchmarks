@@ -40,7 +40,7 @@ BENCH_PARAM_size=1048576 ./chai_hsto # env vars override argv
 
 Environment variables: `BENCH_PARAM_size` (default 16777216),
 `BENCH_PARAM_block_size` (default 256), and `BENCH_PARAM_vector_add_warmup`
-(default true — cold-cache calibration: boosts the clock and evicts the LLC
+(default false, enabling it boosts the clock and evicts the LLC
 before the timed launch). The histogram is a fixed 256-bin workload (one bin
 per byte value); the bin count is not a parameter.
 

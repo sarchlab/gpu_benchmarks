@@ -59,7 +59,7 @@ BENCH_PARAM_size=1024 ./rodinia_gaussian
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BENCH_PARAM_size` | 512 | Matrix dimension N |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Cold-cache calibration before the timed pass |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Cold-cache calibration before the timed pass |
 
 `BENCH_PARAM_verify=false` skips CPU verification — an undeclared debug knob
 (not in `params.json`, not a sweep parameter). When verification runs and

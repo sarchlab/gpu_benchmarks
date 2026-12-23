@@ -47,7 +47,7 @@ value is `0` so the product is unchanged.
 
 The `spmv_jds` kernel launches **exactly once** per process execution (see the
 root README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed launch. Repetition =
 `gpubench run --reps N`.
 
@@ -57,7 +57,7 @@ last-level cache immediately before the timed launch. Repetition =
 |----------------|-------------|---------|
 | `BENCH_PARAM_num_rows` / `--num_rows` | Matrix rows (≤ ~160000) | 131072 |
 | `BENCH_PARAM_avg_nnz_per_row` / `--avg_nnz_per_row` | Avg non-zeros per row (depth < 5000) | 80 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 Direct-binary controls (not swept by `params.json`):
 `BENCH_PARAM_block_size` / `--block_size` overrides the launch block size

@@ -12,7 +12,7 @@ Contract:
     loads it WITHOUT launching it, so the single timed launch is the only
     launch of that kernel in the process (an instruction trace then holds
     exactly the timed launch, and no compile time falls inside the bracket).
-  - When BENCH_PARAM_vector_add_warmup is on (default), a clock warmer runs
+  - When BENCH_PARAM_vector_add_warmup is on, a clock warmer runs
     immediately before the timed launch: a read-modify-write over a 768 MB
     scratch buffer (far above the H100's 50 MB L2), repeated to ~100 ms of
     sustained load so the GPU clock ramps up from idle, the last pass evicting
@@ -48,9 +48,9 @@ _warmer_buf = None
 
 
 def vector_add_warmup():
-    """BENCH_PARAM_vector_add_warmup, default on; 0/false/no switch it off."""
+    """Set BENCH_PARAM_vector_add_warmup=true to enable the extra warmer."""
     v = os.environ.get('BENCH_PARAM_vector_add_warmup', '')
-    return not v or v[0] not in '0fFnN'
+    return bool(v) and v[0] not in '0fFnN'
 
 
 def warmer_run():

@@ -58,7 +58,7 @@
       "name": "vector_add_warmup",
       "description": "When true, run the clock/cache warmer before the timed launch. It does not promise a particular cache or clock state.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

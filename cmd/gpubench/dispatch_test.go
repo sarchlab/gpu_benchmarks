@@ -3,9 +3,77 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestDispatchWarmupDefaults(t *testing.T) {
+	placement := discoverBenchmarks("../..", nil, "", "l2_index_placement", "rocm")
+	if len(placement) != 1 {
+		t.Fatal("expected the ROCm L2 index placement benchmark")
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "false"},
+		{[]string{"--calibration"}, "false"},
+		{[]string{"--vector-add-warmup", "false"}, "false"},
+		{[]string{"--calibration", "--vector-add-warmup", "true"}, "true"},
+	} {
+		cmd := dispatchCommand()
+		if err := cmd.ParseFlags(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		got, err := cmd.Flags().GetString("vector-add-warmup")
+		if err != nil || got != tc.want {
+			t.Fatalf("warmup for %v: %q, %v", tc.args, got, err)
+		}
+		configs := generateConfigs(placement[0], true, nil, map[string]string{"vector_add_warmup": got})
+		if len(configs) == 0 {
+			t.Fatal("empty L2 index placement plan")
+		}
+		for _, cfg := range configs {
+			env := buildEnv(placement[0].ScalingParam.Name, cfg.ScalingValue, cfg.NSDict)
+			if !slices.Contains(env, "BENCH_PARAM_vector_add_warmup="+tc.want) {
+				t.Fatalf("warmup for %v missing from benchmark environment", tc.args)
+			}
+			stored := toJSONString(cfg.NSDict)
+			if !strings.Contains(stored, `"vector_add_warmup":"`+tc.want+`"`) {
+				t.Fatalf("warmup for %v: unexpected stored parameters %s", tc.args, stored)
+			}
+		}
+	}
+	for _, cfg := range generateConfigs(placement[0], true, nil, nil) {
+		if cfg.NSDict["vector_add_warmup"] != "false" {
+			t.Fatalf("ordinary run enabled the warmer: %v", cfg.NSDict)
+		}
+	}
+}
+
+func TestDispatchWarmupResume(t *testing.T) {
+	dir := t.TempDir()
+	cases := []dispatchCase{{ID: 1, Params: map[string]interface{}{"vector_add_warmup": "true"}}}
+	if err := writeDispatchJSON(filepath.Join(dir, "plan.json"), cases); err != nil {
+		t.Fatal(err)
+	}
+	metadata := map[string]interface{}{
+		"schema_version": 1, "benchmark_revision": "same", "repetitions": 7,
+		"platform":        &PlatformInfo{Hostname: "host", GPUModel: "gpu"},
+		"rocprof_version": "same", "cpu_verification": "off",
+	}
+	if err := writeDispatchJSON(filepath.Join(dir, "collection.json"), metadata); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDispatchResume(".", dir, cases, metadata); err != nil {
+		t.Fatalf("same warmup mode failed to resume: %v", err)
+	}
+	cases[0].Params["vector_add_warmup"] = "false"
+	if err := validateDispatchResume(".", dir, cases, metadata); err == nil || !strings.Contains(err.Error(), "warmup") {
+		t.Fatalf("expected warmup mismatch, got %v", err)
+	}
+}
 
 func TestProfileDispatchPreservesEveryLaunch(t *testing.T) {
 	dir := t.TempDir()
@@ -75,6 +143,7 @@ func TestSelfProfiledDispatchUsesWrapperTrace(t *testing.T) {
 	body := `#!/bin/sh
 set -eu
 [ "$BENCH_PARAM_verify" = false ]
+[ "$BENCH_PARAM_vector_add_warmup" = false ]
 cat > "$GPUBENCH_ROCPROF_OUTPUT/device_kernel_trace.csv" <<CSV
 Dispatch_Id,Agent_Id,Queue_Id,Kernel_Name,Start_Timestamp,End_Timestamp,Grid_Size_X,Grid_Size_Y,Grid_Size_Z,Workgroup_Size_X,Workgroup_Size_Y,Workgroup_Size_Z
 1,1,1,wide_read_x4,10,50,64,1,1,64,1,1
@@ -87,7 +156,7 @@ echo '{"type":"summary","total_time_ms":1}'
 	}
 	b := &BenchmarkParams{Benchmark: "wide_memory", Tier: 1, Dir: dir, Kernels: []string{"wide_read_x4"}}
 	out := filepath.Join(dir, "out")
-	paths, err := profileDispatch(b, dispatchCase{Axis: "rounds", X: 8}, out, 10, "off")
+	paths, err := profileDispatch(b, dispatchCase{Axis: "rounds", X: 8, Params: map[string]interface{}{"vector_add_warmup": "false"}}, out, 10, "off")
 	if err != nil || len(paths) != 1 || paths[0] != "device_kernel_trace.csv" {
 		t.Fatalf("%v: %v", paths, err)
 	}

@@ -25,8 +25,8 @@ isolate the cost of changing instruction width.
 Build with `make PLATFORM=rocm` and run `./wide_memory`. The standard entry
 point reads the manifest's `BENCH_PARAM_*` settings and reports the target
 dispatch duration from a counter-free `rocprofv3 --kernel-trace`. Install
-rocprofv3 on PATH. The vector-add clock warmer runs before the dispatch and
-uses separate storage. Each GPU Benchmarks repetition executes one verified
+rocprofv3 on PATH. The optional vector-add clock warmer uses separate storage.
+Batch mode skips it unless `BENCH_PARAM_vector_add_warmup=true` is set. Each GPU Benchmarks repetition executes one verified
 target; use seven repetitions for calibration.
 
 For a bulk trace, feed rows such as `write 4 8 16 64` (operation, dwords per

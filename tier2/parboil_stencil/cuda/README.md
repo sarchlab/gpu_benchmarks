@@ -42,7 +42,7 @@ averaging operator was a different workload; recollect its measurements.
 
 The stencil (all `num_timesteps` launches) runs **exactly once** per process
 execution (see the root README "Measurement Methodology"). With
-`BENCH_PARAM_vector_add_warmup` (default `true`), a vector-add warmer boosts
+`BENCH_PARAM_vector_add_warmup` set to `true`, a vector-add warmer boosts
 the GPU clock and evicts the last-level cache immediately before the timed
 run. Repetition = `gpubench run --reps N`.
 
@@ -68,7 +68,7 @@ host before collection.
 |----------|-------------|---------|
 | `BENCH_PARAM_grid_dim` / `--grid_dim` | Grid dimension N (N×N×N) | 64 |
 | `BENCH_PARAM_num_timesteps` / `--num_timesteps` | Stencil time-steps per run | 10 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 

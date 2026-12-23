@@ -32,7 +32,7 @@ func TestAiterRMSNormSweep(t *testing.T) {
 	for _, cfg := range generateConfigs(p, true, nil, nil) {
 		ns := cfg.NSDict
 		key := fmt.Sprintf("%v\t%v\t%s\t%s", cfg.ScalingValue, ns["hidden"], ns["dtype"], ns["mode"])
-		if !want[key] || ns["vector_add_warmup"] != "true" {
+		if !want[key] || ns["vector_add_warmup"] != "false" {
 			t.Fatalf("unexpected or unheated case %s", key)
 		}
 		delete(want, key)

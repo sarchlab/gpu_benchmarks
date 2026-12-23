@@ -70,7 +70,7 @@ In addition:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
 
 ## Output
 

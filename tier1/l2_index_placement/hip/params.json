@@ -35,8 +35,8 @@
       "name": "vector_add_warmup",
       "type": "enum",
       "description": "Warm the GPU before uploading each target ring.",
-      "default": "true",
-      "values": ["true"]
+      "default": "false",
+      "values": ["true", "false"]
     }
   ],
   "kernels": ["l2_index_probe"],

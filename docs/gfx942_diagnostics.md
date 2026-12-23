@@ -46,15 +46,16 @@ amd-smi metric --clock > clocks-after.txt
 ```
 
 The collector verifies the embedded image, shuffles cases within each
-of seven repetitions, enables CPU verification and runs the standard
-vector-add warmer before every target. Fetch interference uses a fresh
+of seven repetitions and enables CPU verification. Both `collect` and
+`placement` skip the vector-add warmer by default. Use `--vector-add-warmup true`
+to run it before each target. Fetch interference uses a fresh
 process for every case and repetition.
 
 For the scalar and MFMA sweeps only, this collector opts into the hosts'
 `--batch FILE` mode. Each repetition starts a new process and loads the
 module once. The first case in that repetition's shuffled order runs
 with a freshly loaded module. Later cases may reuse resident code.
-Every case resets the data, runs the warmer and emits its own kernel
+Every case resets the data and emits its own kernel
 record and summary. Ordinary standalone and `gpubench` invocations
 keep one launch and one summary per process. Analyze these protocols
 separately because the initial instruction-cache state may differ.

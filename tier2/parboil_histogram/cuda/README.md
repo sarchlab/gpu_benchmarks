@@ -46,7 +46,7 @@ the valid block count. `img_height` should be a multiple of 16 (`UNROLL`), and
 
 The 4-kernel pipeline runs **exactly once** per process execution (see the root
 README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed run. Repetition =
 `gpubench run --reps N`.
 
@@ -58,7 +58,7 @@ last-level cache immediately before the timed run. Repetition =
 | `BENCH_PARAM_img_height` | Input height (multiple of 16) | 4096 |
 | `BENCH_PARAM_histo_width` | Histogram width | 256 |
 | `BENCH_PARAM_histo_height` | Histogram height | 8192 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Build / Run
 

@@ -50,7 +50,7 @@
       "name": "vector_add_warmup",
       "description": "Run the vector-add clock warmer before each dispatch.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": ["true", "false"]
     }
   ],

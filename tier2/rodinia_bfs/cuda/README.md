@@ -60,7 +60,7 @@ harness's job.
 | `num_nodes` | `BENCH_PARAM_num_nodes` (or `--num_nodes N`) | 65536 | number of graph nodes (scaling axis) |
 | `edges_per_node` | `BENCH_PARAM_edges_per_node` (or `--edges_per_node E`) | 20 | out-degree of each node |
 | `block_size` | `BENCH_PARAM_block_size` (or `--block_size B`) | 256 | GPU thread-block size |
-| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | `true` | cold-cache calibration before the timed traversal |
+| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | `false` | cold-cache calibration before the timed traversal |
 
 `params.json` declares the scaling sweep (`num_nodes`, 1024 … 8388608) and the
 non-scaling values (`edges_per_node` ∈ {5, 20, 80}, `block_size` = 256,

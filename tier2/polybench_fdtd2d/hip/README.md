@@ -85,7 +85,7 @@ make clean
 |----------|---------|-------------|
 | `BENCH_PARAM_size` | 512 | Grid dimension (N×N) |
 | `BENCH_PARAM_tmax` | 50 | FDTD time steps per execution |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed run |
 
 The TMAX-step simulation runs exactly once per execution; repetition is the harness's job (`gpubench run --reps N`).
 

@@ -6,12 +6,13 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tier4/dsl"))
 from bundle import digest, index
 from cases import cases
-from collect import completed_cases, pair
+from collect import collect, completed_cases, measure, pair
 from compile_case import bind
 from plan import make_plan
 
@@ -61,6 +62,28 @@ class DSLTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 index(folder)
 
+    def test_profiler_warmup(self):
+        with TemporaryDirectory() as d, patch("collect.subprocess.run") as run, patch("collect.pair") as paired:
+            folder = Path(d)
+            (folder / "kernel_trace.csv").touch()
+            for mode in (False, True):
+                measure(folder / "launch.so", folder, folder, [dict(id=0)], 1, mode)
+                self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
+                self.assertIs(paired.call_args.kwargs["warmup"], mode)
+
+    def test_warmup_resume(self):
+        with TemporaryDirectory() as d, patch("collect.index"), patch("collect.versions", return_value={}):
+            folder = Path(d)
+            metadata = folder / "run.json"
+            metadata.write_text(json.dumps(dict(vector_add_warmup=True)))
+            with self.assertRaisesRegex(ValueError, "warmup"):
+                collect(folder, folder, [dict(id=0)], 1, 1)
+            metadata.unlink()
+            (folder / "completed").mkdir()
+            (folder / "completed" / "0.sha256").touch()
+            with self.assertRaisesRegex(ValueError, "missing run.json"):
+                collect(folder, folder, [dict(id=0)], 1, 1)
+
     def test_trace(self):
         with TemporaryDirectory() as d:
             folder = Path(d)
@@ -69,7 +92,7 @@ class DSLTest(unittest.TestCase):
             log.write_text(json.dumps(dict(id=0,repetition=1,verified=True)))
             result = dict(id=0,size=1024,launches=[
                 dict(trace=name,grid=[512,1,1],workgroup=[128,1,1]) for name in ("one","two")])
-            def measure(names):
+            def measure(names, warmup=True):
                 with trace.open("w") as f:
                     writer = csv.writer(f)
                     writer.writerow(["Dispatch_Id","Agent_Id","Queue_Id","Kernel_Name",
@@ -77,9 +100,14 @@ class DSLTest(unittest.TestCase):
                                      *[f"{v}_Size_{x}" for v in ("Grid","Workgroup") for x in "XYZ"]])
                     for i, name in enumerate(names):
                         writer.writerow([i,1,1,name,i*100,i*100+90,512,1,1,128,1,1])
-                return list(pair(trace,log,[result],1))
+                return list(pair(trace,log,[result],1,warmup=warmup))
             names = ["bench_warmer_kernel","lt_begin","one","two","lt_end"]
             self.assertEqual([d["launch"] for d in measure(names)], [1,2])
+            unwarmed = measure(names[1:], warmup=False)
+            self.assertEqual([r["warmer_gap_ns"] for r in unwarmed], [None, None])
+            self.assertFalse(unwarmed[0]["vector_add_warmup"])
+            with self.assertRaises(ValueError):
+                measure(names, warmup=False)
             for bad in (names[1:],names[:-1],names+names,[*names[:2],"two","one","lt_end"]):
                 with self.assertRaises(ValueError):
                     measure(bad)

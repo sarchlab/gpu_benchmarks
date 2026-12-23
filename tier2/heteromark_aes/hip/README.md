@@ -39,7 +39,7 @@ vectors](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-3
 
 The encryption kernel launches **exactly once** per process execution (see the
 root README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed launch (the plaintext upload is
 untimed). Repetition = `gpubench run --reps N`. The workload is fixed AES-256
 (14 rounds).
@@ -50,7 +50,7 @@ untimed). Repetition = `gpubench run --reps N`. The workload is fixed AES-256
 |---------|-------------|---------|
 | `BENCH_PARAM_size` / `--size` | Number of 16-byte blocks to encrypt | 1048576 |
 | `BENCH_PARAM_block_size` / `--block_size` | Threads per block | 256 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 

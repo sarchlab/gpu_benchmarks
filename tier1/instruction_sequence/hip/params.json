@@ -92,9 +92,10 @@
       "name": "vector_add_warmup",
       "description": "Precede the timed dispatch with a vector-add warmer",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
-        "true"
+        "true",
+        "false"
       ]
     }
   ],

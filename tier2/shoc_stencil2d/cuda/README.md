@@ -37,7 +37,7 @@ The measured run — all `iterations` ping-pong stencil steps over the pristine
 input — executes **exactly once** per process; there is no in-program warmup
 or repetition loop. Each kernel launch is bracketed with GPU events and the
 times are accumulated into one record. When `BENCH_PARAM_vector_add_warmup` is
-`true` (default), the vector-add warmer runs after the (untimed) buffer
+`true`, the vector-add warmer runs after the (untimed) buffer
 initialization and immediately before the first timed launch: ~100 ms of
 sustained load ramps the GPU clock while its final pass evicts the last-level
 cache, so the run is cold-cache at a boosted clock. Repetition is the
@@ -87,7 +87,7 @@ Environment variables override the flags:
 | `BENCH_PARAM_n` | 2048 | Grid dimension |
 | `BENCH_PARAM_iterations` | 5 | Stencil time-steps |
 | `BENCH_PARAM_block_size` | 16 | Thread-block dimension (block_size × block_size) |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 Resolved `n` must be at least 3 so the stencil has an interior cell; iterations
 and block size must be positive. Require `n*n <= INT_MAX` for the signed array

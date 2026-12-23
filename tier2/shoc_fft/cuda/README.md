@@ -36,7 +36,7 @@ Derived from the SHOC benchmark suite (https://github.com/vetter/shoc) — the `
 
 The forward+inverse batched FFT runs **exactly once** per execution — there is
 no in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is
-`true` (default), the vector-add warmer runs after the (untimed) data upload
+`true`, the vector-add warmer runs after the (untimed) data upload
 and immediately before the timed launches: ~100 ms of sustained load ramps the
 GPU clock while its final pass evicts the last-level cache, so the kernels are
 measured cold-cache at a boosted clock. Repetition is the harness's job:
@@ -57,7 +57,7 @@ measured cold-cache at a boosted clock. Repetition is the harness's job:
 |----------|---------|-------------|
 | `BENCH_PARAM_n_ffts` | 32768 | Number of 512-point FFTs |
 | `BENCH_PARAM_precision` | float | `float` or `double` |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 ## Output
 

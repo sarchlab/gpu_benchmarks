@@ -55,7 +55,7 @@ Environment variables (override argv):
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BENCH_PARAM_size` | 256 | Matrix dimension N |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
 
 The 3mm pass runs exactly once per execution; repetition is the harness's job (`gpubench run --reps N`).
 

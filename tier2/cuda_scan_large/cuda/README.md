@@ -30,7 +30,7 @@ Read this as "a large-array scan benchmark in the spirit of the CUDA SDK sample,
 
 The full hierarchical scan runs **exactly once** per process execution (see
 the root README "Measurement Methodology"). With
-`BENCH_PARAM_vector_add_warmup` (default `true`), a vector-add warmer boosts
+`BENCH_PARAM_vector_add_warmup` set to `true`, a vector-add warmer boosts
 the GPU clock and evicts the last-level cache immediately before the timed
 run. Repetition = `gpubench run --reps N`.
 
@@ -39,7 +39,7 @@ run. Repetition = `gpubench run --reps N`.
 | Variable (or `--flag`) | Description | Default |
 |----------|-------------|---------|
 | `BENCH_PARAM_size` / `--size` | Number of uint elements to scan | 16777216 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 `BENCH_PARAM_verify=false|0|skip` skips CPU verification (undeclared debug
 knob, not in `params.json` and never swept).

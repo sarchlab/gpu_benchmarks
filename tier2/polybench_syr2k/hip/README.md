@@ -55,7 +55,7 @@ BENCH_PARAM_matrix_size=2048 BENCH_PARAM_inner_size=512 ./polybench_syr2k
 | `BENCH_PARAM_inner_size` | 1024 | Inner dimension M |
 | `BENCH_PARAM_alpha` | 1.5 | Alpha scaling factor |
 | `BENCH_PARAM_beta` | 1.2 | Beta scaling factor |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed launch |
 
 The kernel runs exactly once per execution; repetition is the harness's job
 (`gpubench run --reps N`).

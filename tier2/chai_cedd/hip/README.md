@@ -57,7 +57,7 @@ make PLATFORM=cuda test      # GPU stage, guard and production-pass tests
 |---|---|---|
 | `W=` / `BENCH_PARAM_width` | 2048 | Width; environment takes precedence |
 | `H=` / `BENCH_PARAM_height` | 2048 | Height; environment takes precedence |
-| `BENCH_PARAM_vector_add_warmup` | true | Shared entry warmer; false leaves the incoming state as-is |
+| `BENCH_PARAM_vector_add_warmup` | false | Shared entry warmer; false leaves the incoming state as-is |
 
 Both dimensions must be integers ≥3 and their product must fit signed kernel
 indexing. The manifest preserves 22 widths (64…16384) and four heights

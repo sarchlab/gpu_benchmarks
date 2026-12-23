@@ -27,7 +27,7 @@
       "name": "vector_add_warmup",
       "description": "Optional clock/cache warmer after initial uploads and immediately before the first GPU forward kernel. No reconditioning before the dependent weight update; intervening original hybrid stages can change cache/clock state.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

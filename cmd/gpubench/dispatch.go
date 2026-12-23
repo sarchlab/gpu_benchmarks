@@ -32,17 +32,11 @@ func dispatchCommand() *cobra.Command {
 				return fmt.Errorf("tier must be 1 through 5")
 			}
 		}
-		if warmer != "" && warmer != "true" && warmer != "false" {
+		if warmer != "true" && warmer != "false" {
 			return fmt.Errorf("vector-add-warmup must be true or false")
 		}
-		if calibration {
-			if tier != "" && tier != "1" && tier != "2" {
-				return errors.New("calibration covers tiers 1 and 2")
-			}
-			if warmer == "false" {
-				return errors.New("calibration requires vector-add warmup")
-			}
-			warmer = "true"
+		if calibration && tier != "" && tier != "1" && tier != "2" {
+			return errors.New("calibration covers tiers 1 and 2")
 		}
 		mode, err := dispatchVerificationMode(verify, calibration)
 		if err != nil {
@@ -51,11 +45,11 @@ func dispatchCommand() *cobra.Command {
 		cmd.SilenceUsage = true
 		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, mode)
 	}}
-	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with an in-process vector-add warmer")
+	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with calibration verification defaults")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
 	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "Collection directory for raw traces, plan and run log")
-	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "", "Override declared vector-add warmers (true/false; default: per benchmark)")
+	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "false", "Run the in-process vector-add warmer (true/false)")
 	cmd.Flags().StringVar(&verify, "cpu-verify", "", "CPU result verification on or off (default off for calibration, on otherwise)")
 	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
@@ -147,10 +141,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err != nil {
 		return err
 	}
-	overrides := map[string]string{}
-	if warmer != "" {
-		overrides["vector_add_warmup"] = warmer
-	}
+	overrides := map[string]string{"vector_add_warmup": warmer}
 	var cases []dispatchCase
 	benches := make(map[string]*BenchmarkParams)
 	for _, b := range selected {

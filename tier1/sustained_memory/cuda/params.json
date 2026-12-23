@@ -70,7 +70,7 @@
       "name": "vector_add_warmup",
       "description": "Run the clock/cache warmer before the timed launch. false times the kernel as-is.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

@@ -36,7 +36,7 @@
  *                                   body_ops * loops at most 1048576)
  *   BENCH_PARAM_num_blocks         (default 1)
  *   BENCH_PARAM_threads_per_block  (default 64)
- *   BENCH_PARAM_vector_add_warmup  (default true; clock-boost + LLC-evict
+ *   BENCH_PARAM_vector_add_warmup  (default false; clock-boost + LLC-evict
  *                                   warmer before the timed launch)
  * Integer parameters must be whole decimal numbers in range; anything else
  * is rejected before device access.

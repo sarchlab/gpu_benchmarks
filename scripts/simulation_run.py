@@ -955,7 +955,7 @@ class Simulator:
             version, self.db_path, '\n'.join([fmt % head] + [fmt % tuple(r) for r in lines])))
 
 
-def gt_kernel_check(sim, gt_db, version):
+def gt_kernel_check(sim, gt_db, version, warmup=None):
     """Demo aid: how well do simulated kernel names line up with the timed ones?"""
     if not os.path.isfile(gt_db):
         sim.say('kernel-name check skipped: no %s' % gt_db)
@@ -966,6 +966,7 @@ def gt_kernel_check(sim, gt_db, version):
                        " WHERE sim_version=? AND status='ok'", (version,)).fetchall()
     con.close()
     g = sqlite3.connect('file:%s?mode=ro' % gt_db, uri=True)
+    timing = tc.TimingFilter(gt_db, warmup)
     sim.say('kernel names, simulated trace vs ground truth (timed):')
     for tid, b, sp, sv, ns, kj, tier in rows:
         want = None
@@ -973,7 +974,7 @@ def gt_kernel_check(sim, gt_db, version):
                 "SELECT id, non_scaling_params_json FROM runs WHERE status='ok' AND benchmark=?"
                 " AND scaling_param_value=? AND repetition=1", (b, sv)):
             c = tc.Config(tier, b, sp, sv, json.loads(nsj or '{}'))
-            if c.trace_id == tid:
+            if c.trace_id == tid and timing.accepts(c):
                 want = set(n for (n,) in g.execute(
                     'SELECT DISTINCT kernel_name FROM kernel_results WHERE run_id=?', (rid,)))
                 break
@@ -1006,14 +1007,14 @@ def ns_canon(d):
     return json.dumps({k: tc.canon(v) for k, v in d.items()}, sort_keys=True, separators=(',', ':'))
 
 
-def select_usable(gt_db, index_path):
+def select_usable(gt_db, index_path, warmup=None):
     """{(tier, bench): {ns_json: set(scaling value text)}} with hardware timing and an ok trace,
     and the trace status counts."""
     import report  # noqa: E402  (ground-truth loader shared with the report)
     for path in (gt_db, index_path):
         if not os.path.isfile(path):
             raise SystemExit('select: database not found: %s' % path)
-    gt = report.load_gt(gt_db)[0]
+    gt = report.load_gt(gt_db, timing=tc.TimingFilter(gt_db, warmup))[0]
     usable, statuses = {}, {}
     con = sqlite3.connect('file:%s?mode=ro' % index_path, uri=True)
     con.row_factory = sqlite3.Row
@@ -1144,7 +1145,7 @@ def select_reason(trajectories, statuses):
 def select_params(a):
     """The select mode: write params_selected.json for every tier 1/2 benchmark."""
     index_path = os.path.join(os.path.abspath(a.trace_root), 'index.db')
-    usable, statuses = select_usable(a.gt_db, index_path)
+    usable, statuses = select_usable(a.gt_db, index_path, a.vector_add_warmup)
     print('select: gt %s\n        traces %s\n        at least %d, at most %d points per benchmark'
           % (a.gt_db, index_path, SELECT_MIN_POINTS, SELECT_MAX_POINTS))
     kept = excluded = written = total = 0
@@ -1228,6 +1229,7 @@ def main():
     ap.add_argument('--trace-root', default=tc.DEFAULT_TRACE_ROOT,
                     help='holds index.db and data/ (default: %(default)s)')
     ap.add_argument('--mgpusim', default=DEFAULT_MGPUSIM, help='mgpusim checkout (default: %(default)s)')
+    tc.add_warmup_argument(ap)
     ap.add_argument('--gt-db', default=None, help='ground-truth DB for the demo kernel-name check '
                     '(default: <repo>/%s)' % DEFAULT_GT_DB)
     ap.add_argument('--jobs', type=int, default=None, help='simulations at once (default: 32, demo 8)')
@@ -1299,7 +1301,7 @@ def main():
         return 0
     sim.stats(sim.version, jobs)
     if a.mode == 'demo':
-        gt_kernel_check(sim, a.gt_db, sim.version)
+        gt_kernel_check(sim, a.gt_db, sim.version, a.vector_add_warmup)
         con = sqlite3.connect(sim.db_path)
         r = con.execute("SELECT MAX(peak_rss_mb), SUM(num_insts)/SUM(sim_sec) FROM sims"
                         " WHERE status='ok' AND sim_version=?", (sim.version,)).fetchone()

@@ -58,7 +58,7 @@ settings and ROCm versions with the trace.
 ```sh
 op=$(basename "$PWD")
 python3 ../aiter_common/cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true rocprofv3 --kernel-trace --output-format csv \
+rocprofv3 --kernel-trace --output-format csv \
   --output-directory profile -- "./$op" --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 ../aiter_common/collect.py --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" > measurements.jsonl
@@ -67,8 +67,8 @@ case "$op" in
 esac
 ```
 
-The collector checks each host case, verification status, same-GPU vector-add
-warmer, kernel specialization, launch geometry and dispatch timestamps.
+The collector checks each host case, verification status, vector-add warmup
+setting, kernel specialization, launch geometry and dispatch timestamps.
 For each case use the median of the seven `end_ns - start_ns` values. The
 host JSON events are for normal suite runs. Keep the profiled executable,
 matching hashes, build revision, license, host log and raw trace. Archive
@@ -78,8 +78,9 @@ matching hashes, build revision, license, host log and raw trace. Archive
 
 ## Verification
 
-Every repetition reuses the deterministic input, clears the output, and runs
-the suite vector warmer on separate storage before the target. No workload
+Every repetition reuses the deterministic input and clears the output.
+Set `BENCH_PARAM_vector_add_warmup=true` to enable the optional vector-add
+warmer on separate storage before the target. No workload
 warmup is performed. For RoPE and SiLU the flat input uses the RMSNorm hash with seed 1,
 scaled by four to give multiples of 1/4 from −2 through 2. CPU verification
 checks the entire output for at most 4,096 elements, otherwise all columns

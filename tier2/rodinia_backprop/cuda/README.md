@@ -60,7 +60,7 @@ order and float learning-rate literals. **Recollect their performance results.**
 | Parameter | Control | Default | Meaning |
 |---|---|---|---|
 | `input` | `BENCH_PARAM_input` or `--input N` | 1000000 | Positive input count; rounded down to a multiple of 16, with minimum 16 |
-| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | true | Optional entry warmer; false runs as-is |
+| `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | false | Optional entry warmer; false runs as-is |
 
 The environment overrides the command line. Hidden/output sizes are fixed at
 16/1. Launch geometry is `grid(1, input/16)`, `threads(16,16)`. Requests exceeding

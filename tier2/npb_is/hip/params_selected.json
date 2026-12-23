@@ -44,9 +44,9 @@
       "name": "vector_add_warmup",
       "description": "When true, the vector-add warmer boosts the GPU clock and evicts the last-level cache once before the ten-iteration algorithm. When false, run as-is with no GPU primer; trace collection uses this setting.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
-        "true"
+        "false"
       ]
     }
   ],

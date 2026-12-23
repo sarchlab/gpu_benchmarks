@@ -21,7 +21,7 @@ Faithful reproduction of the [CUDA N-Body sample](https://developer.nvidia.com/g
 
 The simulation (all `timesteps` kernel launches) runs **exactly once** per
 process execution (see the root README "Measurement Methodology"). With
-`BENCH_PARAM_vector_add_warmup` (default `true`), a vector-add warmer boosts
+`BENCH_PARAM_vector_add_warmup` set to `true`, a vector-add warmer boosts
 the GPU clock and evicts the last-level cache immediately before the timed
 run. Repetition = `gpubench run --reps N`.
 
@@ -31,7 +31,7 @@ run. Repetition = `gpubench run --reps N`.
 |---------|-------------|---------|
 | `BENCH_PARAM_bodies` / `--bodies` | Number of bodies | 16384 |
 | `BENCH_PARAM_timesteps` / `--timesteps` | Simulation timesteps per run | 10 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 
@@ -145,7 +145,7 @@ python3 tests/nbody_h100_profile.py \
 ```
 
 Use a new output directory. This compiles an isolated CUDA `sm_90` binary,
-runs complete checks with the default warmer, and writes raw logs and
+runs complete checks with the warmer enabled, and writes raw logs and
 `profile.json`. Only a profile with `complete: true` is ready to use; a stopped
 qualification leaves an incomplete checkpoint. It creates a `collection/timesteps-T` workspace for each
 admitted timestep value, containing only its admitted body counts and a copy

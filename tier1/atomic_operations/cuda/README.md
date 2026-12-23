@@ -55,7 +55,7 @@ malformed/nonpositive effective integers, more than one positional argument,
 unsafe thread-index products, and unsupported device geometry fail before
 measurement. Integer parsing does not silently truncate or fall back.
 
-Uploads and allocations precede the entry warmer. By default
+Uploads and allocations precede the optional entry warmer.
 `BENCH_PARAM_vector_add_warmup=true` runs the shared vector-add warmer immediately
 before the selected kernel. This targets cold cache at a raised clock; achieving
 that state requires hardware qualification. `false` disables the warmer.

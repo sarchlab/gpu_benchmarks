@@ -15,7 +15,7 @@
     {"name": "precision", "description": "Linear precision, with BF16 non-linear ops for FP8", "type": "enum", "default": "fp16", "values": ["fp16", "bf16", "fp8"]},
     {"name": "batch", "description": "Number of independent sequences", "type": "int", "default": 1, "values": [1, 4, 16, 64]},
     {"name": "context", "description": "Prompt tokens per sequence", "type": "int", "default": 16, "values": [16, 64, 256, 1024]},
-    {"name": "vector_add_warmup", "description": "Run the suite warmer before the generation sequence", "type": "enum", "default": "true", "values": ["true"]}
+    {"name": "vector_add_warmup", "description": "Run the suite warmer before the generation sequence", "type": "enum", "default": "false", "values": ["true", "false"]}
   ],
   "sweep_groups": [
     {"model_size": [260000, 15000000], "precision": ["fp16", "bf16", "fp8"], "batch": [1, 4, 16, 64], "context": [16, 64, 256]},

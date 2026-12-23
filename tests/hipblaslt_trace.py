@@ -51,6 +51,25 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(pairs[-1]["end_ns"], 880)
         self.assertTrue(self.gaps.read_text().splitlines()[-1].endswith(",120"))
 
+    def test_unwarmed_sweep(self):
+        for record in self.events[1:]:
+            record["params"]["vector_add_warmup"] = False
+        with self.assertRaises(ValueError):
+            self.parse()
+        self.records = [r for r in self.records if not r["Kernel_Name"].startswith("bench_warmer")]
+        self.assertEqual([r["vector_add_warmup"] for r in self.parse()], [False]*4)
+        self.assertEqual(len(self.gaps.read_text().splitlines()), 1)  # header only
+        for mode in (True, None, "false", 0):
+            self.events[2]["params"]["vector_add_warmup"] = mode
+            with self.assertRaises(ValueError):
+                self.parse()
+
+    def test_reject_invalid_initial_warmup(self):
+        for value in (None, "false", 0, 1):
+            self.events[1]["params"]["vector_add_warmup"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "repetition 1"):
+                self.parse()
+
     def test_reject_unverified(self):
         self.events[2]["params"]["verification"] = "skipped"
         with self.assertRaises(ValueError):

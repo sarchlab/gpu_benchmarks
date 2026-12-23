@@ -105,11 +105,12 @@ def secs(s):
 
 
 # ── load ─────────────────────────────────────────────────────────────────
-def load_gt(path, profiler=None):
+def load_gt(path, profiler=None, timing=None):
     """Per trace_id: config, suite, median time (and ncu cycles), reps, kernel names; plus run stats.
 
-    profiler: keep only the runs of that profiler (ncu, nsys, event); None keeps every run.
+    profiler: ncu, nsys or event. None keeps all profilers in the selected timing mode.
     """
+    timing = timing or tc.TimingFilter(path)
     con = ro(path)
     cols = set(r[1] for r in con.execute('PRAGMA table_info(runs)'))
     extra = ', profiler, total_cycles, clock_lock_mhz' if 'profiler' in cols else \
@@ -127,6 +128,7 @@ def load_gt(path, profiler=None):
     plat = con.execute('SELECT * FROM platforms ORDER BY id LIMIT 1').fetchone()
     con.close()
     cfgs = {}
+    selected = []
     for r in runs:
         if r['tier'] == 3 and '_' in r['benchmark']:
             # tier3 is one suite (vendor_library) in params.json; group it by library
@@ -138,6 +140,9 @@ def load_gt(path, profiler=None):
             r['suite'] = r['benchmark'].rsplit('_', 1)[0]
         c = tc.Config(r['tier'], r['benchmark'], r['scaling_param_name'], r['scaling_param_value'],
                       json.loads(r['non_scaling_params_json'] or '{}'))
+        if not timing.accepts(c):
+            continue
+        selected.append(r)
         g = cfgs.setdefault(c.trace_id, {
             'trace_id': c.trace_id, 'tier': c.tier, 'suite': r['suite'], 'benchmark': c.bench,
             'sp': c.sp_name, 'sv': tc.fmt_value(c.sp_value), 'ns_json': c.ns_json,
@@ -164,6 +169,7 @@ def load_gt(path, profiler=None):
         g['median_ms'] = statistics.median(t) if t else None
         g['median_cycles'] = statistics.median(g['cycles']) if g['cycles'] and len(g['cycles']) == len(t) else None
         g['cv'] = (statistics.pstdev(t) / statistics.mean(t)) if len(t) > 1 and statistics.mean(t) else None
+    runs = selected
     span = (min((r['started_at'] for r in runs if r['started_at']), default=''),
             max((r['finished_at'] for r in runs if r['finished_at']), default=''))
     locks = sorted(set(r['clock_lock_mhz'] for r in runs if r['clock_lock_mhz']))
@@ -2139,6 +2145,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
+    tc.add_warmup_argument(ap)
     ap.add_argument('--gt-db', default=DEFAULT_GT, help='ground truth (default: %(default)s)')
     ap.add_argument('--trace-db', default=DEFAULT_INDEX, help='trace index.db (default: %(default)s)')
     ap.add_argument('--sim-db', default=None,
@@ -2152,10 +2159,12 @@ def main():
     for name, p in (('ground truth', a.gt_db), ('trace index', a.trace_db), ('simulation', a.sim_db)):
         if not p or not os.path.isfile(p):
             sys.exit('%s database not found: %s' % (name, p))
-    gts = {g: load_gt(a.gt_db, g) for g in GT_ORDER}
+    timing = tc.TimingFilter(a.gt_db, a.vector_add_warmup)
+    gts = {g: load_gt(a.gt_db, g, timing) for g in GT_ORDER}
     if not any(gts[g][0] for g in GT_ORDER):
-        sys.exit('%s has no profiler runs (gpubench run --profilers ncu,nsys,event); legacy runs without a '
-                 'profiler are not used' % a.gt_db)
+        sys.exit('%s has no profiler runs for --vector-add-warmup %s '
+                 '(gpubench run --profilers ncu,nsys,event). Legacy runs without a profiler '
+                 'are not used.' % (a.gt_db, timing.warmup))
     index_rows = load_index(a.trace_db)
     sims, sim_runs, versions = load_sim(a.sim_db)
     if not versions:
@@ -2193,6 +2202,8 @@ def main():
         'sources': ', '.join('<code>%s</code>' % e(os.path.basename(p))
                              for p in (a.gt_db, a.trace_db, a.sim_db)),
     }
+    if timing.tagged:
+        vals['sources'] += ' (timing filter: vector_add_warmup=%s)' % timing.warmup
     page = PAGE
     for k, v in vals.items():
         page = page.replace('{{%s}}' % k, v)

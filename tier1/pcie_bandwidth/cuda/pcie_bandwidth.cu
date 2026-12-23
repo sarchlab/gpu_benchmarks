@@ -14,7 +14,7 @@
  * Pinned (page-locked) host memory is allocated with cudaMallocHost() to
  * bypass OS paging and saturate the PCIe link. Each selected test is run
  * EXACTLY ONCE and timed with CUDA events; there is no in-program warmup or
- * iteration loop. When BENCH_PARAM_vector_add_warmup is on (default), a
+ * iteration loop. When BENCH_PARAM_vector_add_warmup is on, a
  * vector-add warmer runs immediately before the timed transfer to boost the
  * GPU clock and evict the last-level cache. Repetition is the harness's job
  * (gpubench --reps).

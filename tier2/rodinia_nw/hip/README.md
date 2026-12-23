@@ -54,7 +54,7 @@ BENCH_PARAM_sequence_length=33 ./rodinia_nw
 | `sequence_length` | 2048 | Requested sequence length |
 | `block_size` | 16 | Tile edge and threads per block |
 | `penalty` | 2 | Positive linear gap penalty |
-| `vector_add_warmup` (environment only) | true | Standard entry warmer |
+| `vector_add_warmup` (environment only) | false | Standard entry warmer |
 
 Environment values override CLI values. The existing positive CLI fallback is
 preserved. The 80 declared size/penalty configurations and block-size default
@@ -122,7 +122,7 @@ reference-resource failure. `--sweep` also runs every declared configuration;
 CI compiles hooks with `--compile-only` without claiming GPU execution.
 
 On the qualified H100 PCIe host (CUDA 12.9.86, GCC 11.4), all 80 declared
-configurations pass full verification with the default warmer. The 122-case
+configurations pass full verification with the warmer enabled. The 122-case
 production/control/fault run takes at most 4.723 seconds per process; the
 largest matrix contains 604,028,929 checked cells. Sixteen complete GPU matrices,
 including the largest case and rounded/manual controls, match the pinned

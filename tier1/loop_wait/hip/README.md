@@ -154,8 +154,8 @@ entry and exit and the host-side launch and verification are in
 BENCH_PARAM_layout=head_offset_28 BENCH_PARAM_instruction=v_fma_f32 ./loop_wait
 ```
 
-Each execution launches and times one kernel **exactly once**. Unless
-`BENCH_PARAM_vector_add_warmup` is `false`, the vector-add warmer runs before
+Each execution launches and times one kernel **exactly once**. When
+`BENCH_PARAM_vector_add_warmup` is set to `true`, the vector-add warmer runs before
 the timed launch. Repeat measurements come from fresh processes:
 `gpubench run --reps N`.
 
@@ -169,7 +169,7 @@ the timed launch. Repeat measurements come from fresh processes:
 | `BENCH_PARAM_ops_per_iter` | 4 | Copies per iteration: 2, 4, 8 or 16 |
 | `BENCH_PARAM_threads_per_block` | 64 | Threads per block; 64 is one wavefront (declared sweep: 64) |
 | `BENCH_PARAM_num_blocks` | 1 | Blocks in the grid (declared sweep: one block) |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the vector-add warmer before the timed launch |
 
 Each of the nine default layouts supports every listed instruction and `ops_per_iter`.
 The separate `entry_offset_N` sweep uses `v_add_u32` and `ops_per_iter=2`.

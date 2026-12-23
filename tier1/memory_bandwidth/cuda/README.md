@@ -85,8 +85,8 @@ gpubench run --tier 1 --benchmark memory_bandwidth --reps 7
 ## Measurement Protocol
 
 Each selected direction is copied **exactly once** per process execution and
-timed with GPU events; there is no in-program warmup or iteration loop. Unless
-`BENCH_PARAM_vector_add_warmup=false`, a vector-add warmer runs immediately
+timed with GPU events; there is no in-program warmup or iteration loop. When
+`BENCH_PARAM_vector_add_warmup=true`, a vector-add warmer runs immediately
 before each timed copy, intended to raise clocks and disturb cache state.
 Qualify the resulting state on the target. Repetition is done by
 re-running the process (`gpubench run --reps N`).
@@ -117,7 +117,7 @@ produces the following record shape (illustrative timings):
 | `BENCH_PARAM_buffer_size_mb` (or argv[1]) | 256 | Transfer buffer size in MiB |
 | `BENCH_PARAM_transfer_type` | d2d | Declared sweep: `d2d`; direct-binary modes also accept `h2d`, `d2h`, `all` |
 | `BENCH_PARAM_use_pinned_memory` | true | Declared sweep: `true`; direct binary also accepts `false` for pageable host setup |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the untimed warmer before each selected copy; fixed per harness run, not swept |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the untimed warmer before each selected copy; fixed per harness run, not swept |
 
 ## Notes
 

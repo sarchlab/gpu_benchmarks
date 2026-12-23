@@ -48,7 +48,7 @@ For smaller runs, split the plan into disjoint files and retain the header.
 
 ```sh
 python3 cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
   ./rocblas --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \
@@ -56,14 +56,14 @@ python3 collect.py --plan cases.tsv --stdout runs.jsonl \
   --gaps gaps.csv > measurements.jsonl
 ```
 
-Each repetition clears the output and runs the vector-add warmer on
-separate storage. There is no BLAS warmup. The collector keeps **every**
+Each repetition clears the output. Set `BENCH_PARAM_vector_add_warmup=true`
+to enable the optional vector-add warmer. There is no BLAS warmup. The collector keeps **every**
 dispatch strictly between the `lt_begin` and `lt_end` markers, including
 reductions and fixups. The result contains the configuration, repetition
 and one-based launch index, kernel symbol, grid and workgroup dimensions
 in threads, and device start and end times in nanoseconds. Take the median
 of seven durations per configuration and launch index. The collector
-rejects missing warmers, unverified results and changing dispatch sequences.
+rejects warmer mismatches, unverified results and changing dispatch sequences.
 
 The raw sweep info records contain device addresses and lengths for local
 ABI checks. The output buffer is called `d` for both y and C. Keep the

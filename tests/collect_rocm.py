@@ -94,7 +94,9 @@ class ClockTest(unittest.TestCase):
             self.assertEqual((root / "clocks.jsonl").read_text(), header * 2)
 
     def test_verification_mode_forwarded_to_dispatch_collector(self):
-        for options, expected in (([], "off"), (["--cpu-verify", "on"], "on")):
+        for options, expected, warmup in (([], "off", "false"),
+                                          (["--cpu-verify", "on"], "on", "false"),
+                                          (["--vector-add-warmup", "true"], "off", "true")):
             with self.subTest(options=options), tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
                 mocks.enter_context(patch.object(sys, "argv", ["collect_rocm.py", "--output", directory, *options]))
                 mocks.enter_context(patch.object(collector.shutil, "which", return_value="tool"))
@@ -107,6 +109,7 @@ class ClockTest(unittest.TestCase):
                 self.assertEqual(collector.main(), 0)
                 command = process.call_args.args[0]
                 self.assertEqual(command[command.index("--cpu-verify") + 1], expected)
+                self.assertEqual(command[command.index("--vector-add-warmup") + 1], warmup)
 
     def test_inherited_visibility_is_rejected(self):
         with patch.dict(os.environ, {"HIP_VISIBLE_DEVICES": "1"}):

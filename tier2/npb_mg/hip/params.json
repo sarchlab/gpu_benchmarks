@@ -29,7 +29,7 @@
       "name": "vector_add_warmup",
       "description": "Run one vector-add warmer after setup and before the complete measured NAS algorithm. Intended entry cache/clock preparation; no guarantee of residency or clock rate.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

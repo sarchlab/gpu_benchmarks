@@ -99,13 +99,14 @@ public:
 
 struct Run {
     Windows windows;
+    bool warm;
     std::string layout;
     hipModule_t main_module, scout_module;
     hipFunction_t probe_kernel, scout_kernel;
     uint32_t *host, *result;
     bench_timer_t timer;
 
-    Run(int device, const std::string &name) : windows(device), layout(name) {
+    Run(int device, const std::string &name, bool warmup) : windows(device), warm(warmup), layout(name) {
         CHECK(hipModuleLoadData(&main_module, _binary_l2_index_probe_hsaco_start));
         CHECK(hipModuleLoadData(&scout_module, _binary_l2_index_scout_hsaco_start));
         CHECK(hipModuleGetFunction(&probe_kernel, main_module, "l2_index_probe"));
@@ -129,10 +130,11 @@ struct Run {
             host[ring[i] / 4] = ring[(i + 1) % ring.size()];
         uint32_t sentinel[] = {UINT32_MAX, UINT32_MAX};
         CHECK(hipMemcpy(result, sentinel, sizeof(sentinel), hipMemcpyHostToDevice));
-        if (full_warmup) {
-            bench_pass_warm();
-        } else {
+        if (warm && full_warmup) {
+            bench_warmer_run();
+        } else if (warm) {
             // Only scouts use this short eviction pass between candidate trials.
+            bench_warmer_init();
             bench_warmer_kernel<<<4096, 256>>>(bench_warmer_buf, bench_warmer_n, 2);
             CHECK(hipGetLastError());
             CHECK(hipDeviceSynchronize());
@@ -197,10 +199,10 @@ struct Run {
         std::snprintf(params, sizeof(params),
                       "\"base_count\":%u,\"pattern\":\"xor\",\"layout\":\"%s\",\"placement\":\"%s\","
                       "\"steps\":%u,\"slot\":%zu,\"va\":\"%p\",\"scout_gap\":%.6f,"
-                      "\"scout_separated\":%s,\"vector_add_warmup\":true,\"verification\":\"%s\"",
+                      "\"scout_separated\":%s,\"vector_add_warmup\":%s,\"verification\":\"%s\"",
                       bases, layout.c_str(), slow ? "slow" : "fast", p::steps, slot,
                       static_cast<void *>(data), choice.gap, choice.separated() ? "true" : "false",
-                      bench_verification_label("offset_and_sum_v1"));
+                      warm ? "true" : "false", bench_verification_label("offset_and_sum_v1"));
         bench_emit_iter("l2_index_probe", 0, &lap, params);
         return lap.gpu_ms;
     }
@@ -223,7 +225,8 @@ int main(int argc, char **argv) {
     if (layout != "tile" && layout != "tile_shifted") fail("unsupported layout");
     if (mode != "fast" && mode != "slow") fail("unsupported placement");
     if (param("BENCH_PARAM_pattern", "xor") != "xor") fail("unsupported pattern");
-    if (param("BENCH_PARAM_vector_add_warmup", "true") != "true") fail("requires vector_add_warmup=true");
+    auto warm = param("BENCH_PARAM_vector_add_warmup", "false");
+    if (warm != "true" && warm != "false") fail("invalid vector_add_warmup");
 
     int device;
     hipDeviceProp_t prop;
@@ -232,7 +235,7 @@ int main(int argc, char **argv) {
     if (std::strncmp(prop.gcnArchName, "gfx942", 6) ||
         (prop.gcnArchName[6] && prop.gcnArchName[6] != ':')) fail("requires gfx942");
 
-    Run run(device, layout);
+    Run run(device, layout, warm == "true");
     std::mt19937 random(seed);
     auto choice = run.scout(random);
     double total = 0;

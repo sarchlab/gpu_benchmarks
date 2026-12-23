@@ -28,7 +28,7 @@ Two transpose variants are benchmarked:
 
 Each variant launches **exactly once** per process execution (see the root
 README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before each timed launch. Repetition =
 `gpubench run --reps N`.
 
@@ -37,7 +37,7 @@ last-level cache immediately before each timed launch. Repetition =
 | Env var (or `--flag`) | Description | Default |
 |---------|-------------|---------|
 | `BENCH_PARAM_size` / `--size` | Matrix dimension N (N×N) | 4096 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 The resolved dimension must be positive and satisfy `N*N <= INT_MAX`, because
 the GPU kernels and CPU reference use signed integer flat indices. On supported

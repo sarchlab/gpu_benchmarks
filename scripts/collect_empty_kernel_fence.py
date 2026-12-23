@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 from collect_empty_kernel_relaunch import BENCH, SAMPLE_FIELDS, checksum, dispatches, write_csv, write_json
-from collect_rocm import campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
 
 SCOPES = {"none": 0, "agent": 1, "system": 2}
 RELEASE_SHIFT = 11
@@ -39,21 +39,23 @@ def packets(log, scope, count):
     return records
 
 
-def read_sample(path, case, rep):
+def read_sample(path, case, rep, warmup=False):
     trace_paths = sorted(path.glob("*kernel_trace.csv"))
-    rows = dispatches(trace_paths, case, rep)
+    rows = dispatches(trace_paths, case, rep, warmup)
     return [dict(row, **{key: packet[key] for key in ("queue_index", "header", "setup")})
             for row, packet in zip(rows, packets(path / "command.log", case["release_fence"], case["launch_count"]))]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_warmup_argument(parser)
     parser.add_argument("--gpu", type=int, choices=[0],
                         help="the host must expose exactly one GPU (index 0)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
     parser.add_argument("--reps", type=int, default=7)
     args = parser.parse_args()
+    warmup = args.vector_add_warmup == "true"
     if args.reps < 1:
         parser.error("--reps must be positive")
     cases = [dict(num_blocks=1, block_size=128, launch_count=3, sync_mode=mode, release_fence=scope)
@@ -70,7 +72,7 @@ def main():
     output.mkdir(exist_ok=True)
     metadata = {
         "gpu": name, "pci": bdf, "cases": cases, "repetitions": args.reps,
-        "gfx_limits_mhz": [1680, 1680], "vector_add_warmup": True,
+        "gfx_limits_mhz": [1680, 1680], "vector_add_warmup": warmup,
         "acquire_fence": "system", "packet_barrier": True,
         "binary_sha256": checksum(binary), "code_object_sha256": checksum(object_file),
         "rocprofv3": subprocess.check_output(["rocprofv3", "--version"], text=True).strip(),
@@ -88,12 +90,12 @@ def main():
                     if (checksum(path / old["trace_file"]) != old["trace_sha256"] or
                             checksum(path / "command.log") != old["log_sha256"]):
                         raise ValueError(f"{path}: stored evidence checksum differs")
-                    rows.extend(read_sample(path, case, rep))
+                    rows.extend(read_sample(path, case, rep, warmup))
                     continue
                 if any(path.iterdir()):
                     raise ValueError(f"{path}: inspect and move the incomplete capture before resuming")
                 env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index),
-                       "BENCH_PARAM_vector_add_warmup": "true",
+                       "BENCH_PARAM_vector_add_warmup": args.vector_add_warmup,
                        **{f"BENCH_PARAM_{key}": str(value) for key, value in case.items()}}
                 sample()
                 with (path / "command.log").open("w") as log:
@@ -103,7 +105,7 @@ def main():
                          "--", str(binary)], env=env, check=True, timeout=120,
                         stdout=log, stderr=subprocess.STDOUT)
                 sample()
-                rows.extend(read_sample(path, case, rep))
+                rows.extend(read_sample(path, case, rep, warmup))
                 (trace,) = path.glob("*kernel_trace.csv")
                 write_json(receipt, {"trace_file": trace.name, "trace_sha256": checksum(trace),
                                      "log_sha256": checksum(path / "command.log")})
@@ -128,11 +130,11 @@ def main():
             for ordinal in range(1, case["launch_count"]+1):
                 group = [r for r in rows if (r["sync_mode"], r["release_fence"], r["launch"]) ==
                          (mode, scope, ordinal)]
-                summary.append(dict(sync_mode=mode, release_fence=scope, launch=ordinal,
+                summary.append(dict(sync_mode=mode, release_fence=scope, launch=ordinal, vector_add_warmup=warmup,
                                     median_ns=median(r["duration_ns"] for r in group),
                                     median_gap_ns=median(r["gap_ns"] for r in group) if ordinal>1 else None))
         write_csv(output / "hardware.csv",
-                  ("sync_mode", "release_fence", "launch", "median_ns", "median_gap_ns"), summary)
+                  ("sync_mode", "release_fence", "launch", "median_ns", "median_gap_ns", "vector_add_warmup"), summary)
 
 
 if __name__ == "__main__":

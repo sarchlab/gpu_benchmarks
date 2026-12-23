@@ -95,7 +95,7 @@ test and compiles the GPU test; actual GPU execution is a separate check.
 | `BENCH_PARAM_block_size` | 256 | Positive multiple of 32 within the device limit |
 | `BENCH_PARAM_num_blocks` | 1 | Positive number of blocks |
 | `BENCH_PARAM_access_pattern` | `no_conflict` | `no_conflict`, `conflict`, or standalone `both` |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Enable the untimed warmer |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Enable the untimed warmer |
 
 The declared sweep keeps one block. A device-wide claim needs a separately
 qualified grid and measurement; multiplying by SM/CU count is an extrapolation.

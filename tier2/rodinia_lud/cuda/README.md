@@ -108,7 +108,7 @@ Derived metrics (e.g. GFLOPS) are computed downstream from `time_ms` and params.
 | Env var | Description | Default |
 |---------|-------------|---------|
 | `BENCH_PARAM_size` | Matrix dimension N | 512 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache calibration before the timed pass | `true` |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache calibration before the timed pass | `false` |
 
 `BENCH_PARAM_verify=false` (also `0` or `skip`) preserves the existing manual
 debug bypass. It is not a declared sweep parameter, and all emitted kernel

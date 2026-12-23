@@ -54,7 +54,7 @@ def cases(benchmark):
                        grid_x=grid_x, group_x=group_x)
 
 
-def paired(folder, planned, rep, digest):
+def paired(folder, planned, rep, digest, warmup=False):
     """Match every verified executable output and dispatch in launch order."""
     records = []
     with (folder / "stdout.log").open() as log:
@@ -65,6 +65,8 @@ def paired(folder, planned, rep, digest):
     with trace.open(newline="") as f:
         rows = sorted(csv.DictReader(f), key=lambda r: int(r["Dispatch_Id"]))
     names = {c["kernel"] for c in planned}
+    if not warmup and any(row["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel" for row in rows):
+        raise ValueError(f"{folder}: unexpected clock warmer")
     hits = [i for i, row in enumerate(rows) if row["Kernel_Name"].partition("(")[0] in names]
     if len(records) != len(planned) or len(hits) != len(planned):
         raise ValueError(f"{folder}: unexpected host or kernel dispatch count")
@@ -79,12 +81,12 @@ def paired(folder, planned, rep, digest):
                 dims != [case["grid_x"], 1, 1, case["group_x"], 1, 1]):
             raise ValueError(f"{folder}: parameter, verification, kernel, geometry or time mismatch at {i}")
         previous = rows[i - 1] if i else None
-        if (not previous or previous["Kernel_Name"].partition("(")[0] != "bench_warmer_kernel"
+        if warmup and (not previous or previous["Kernel_Name"].partition("(")[0] != "bench_warmer_kernel"
                 or previous["Agent_Id"] != row["Agent_Id"] or int(previous["End_Timestamp"]) > start):
             raise ValueError(f"{folder}: missing or overlapping clock warmer at {i}")
         yield dict(benchmark=case["benchmark"], args=" ".join(case["args"]), rep=rep,
                    kernel=case["kernel"], grid_x=case["grid_x"], group_x=case["group_x"],
-                   start_ns=start, end_ns=end, sha256=digest)
+                   start_ns=start, end_ns=end, sha256=digest, vector_add_warmup=warmup)
 
 
 PLACEMENT_FIELDS = ("hw_id", "xcc_id", "end_hw_id", "end_xcc_id", "begin_tick", "end_tick")
@@ -121,10 +123,10 @@ def add_placements(records, log):
         record["overlap_ticks"] = max(0, end - start)
 
 
-def profile(exe, planned, folder, rep, digest, observe):
+def profile(exe, planned, folder, rep, digest, observe, warmup):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
-    env.update(BENCH_PARAM_vector_add_warmup="true", BENCH_PARAM_verify="true")
+    env.update(BENCH_PARAM_vector_add_warmup=str(warmup).lower(), BENCH_PARAM_verify="true")
     command = ["rocprofv3", "--kernel-trace", "--output-format", "csv", "--output-directory",
                str(folder), "--output-file", "trace", "--", str(exe)]
     if observe:
@@ -138,19 +140,20 @@ def profile(exe, planned, folder, rep, digest, observe):
         command.extend(["--batch", str(batch)])
     with (folder / "stdout.log").open("w") as log, (folder / "stderr.log").open("w") as err:
         subprocess.run(command, env=env, stdout=log, stderr=err, check=True, timeout=180)
-    results = list(paired(folder, planned, rep, digest))
+    results = list(paired(folder, planned, rep, digest, warmup))
     if observe:
         add_placements(results, folder / "stdout.log")
     return results
 
 
-def collect(plan, output, repetitions, observe=False):
+def collect(plan, output, repetitions, observe=False, warmup=False):
     if observe:
         plan = [dict(c, kernel="observe_" + c["params"]["path"])
                 for c in plan if c["params"]["mode"] == "group"]
     output.mkdir(parents=True)
     (output / "manifest.json").write_text(json.dumps(plan, indent=2) + "\n")
-    fields = "benchmark args rep kernel grid_x group_x start_ns end_ns sha256".split()
+    (output / "metadata.json").write_text(json.dumps(dict(vector_add_warmup=warmup)) + "\n")
+    fields = "benchmark args rep kernel grid_x group_x start_ns end_ns sha256 vector_add_warmup".split()
     if observe:
         fields += [f"wg{i}_{k}" for i in range(2) for k in PLACEMENT_FIELDS]
         fields += ["stable_cus", "distinct_cus", "overlap_ticks"]
@@ -171,7 +174,7 @@ def collect(plan, output, repetitions, observe=False):
                 batches = [[c] for c in planned] if benchmark == FETCH else [planned]
                 for i, batch in enumerate(batches):
                     folder = output / f"{benchmark}-{rep}-{i}"
-                    writer.writerows(profile(exe, batch, folder, rep, digest, observe))
+                    writer.writerows(profile(exe, batch, folder, rep, digest, observe, warmup))
                     f.flush()
                 print(benchmark, rep, len(planned), "verified", flush=True)
 
@@ -187,6 +190,7 @@ def main():
     placement.set_defaults(benchmark=RETURNS)
     for mode in (run, placement):
         mode.add_argument("output", type=Path)
+        mode.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
         mode.add_argument("--repetitions", type=int, default=7)
     args = parser.parse_args()
     specs = (args.benchmark,) if args.benchmark else BENCHMARKS
@@ -196,7 +200,8 @@ def main():
     else:
         if not 1 <= args.repetitions <= 30:
             parser.error("repetitions must be in [1, 30]")
-        collect(rows, args.output.resolve(), args.repetitions, observe=args.action == "placement")
+        collect(rows, args.output.resolve(), args.repetitions, observe=args.action == "placement",
+                warmup=args.vector_add_warmup == "true")
 
 
 if __name__ == "__main__":

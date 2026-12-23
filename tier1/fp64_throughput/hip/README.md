@@ -87,7 +87,7 @@ Parameters can also be set via environment variables
 
 | Env var | Default | Description |
 |---|---|---|
-| `BENCH_PARAM_vector_add_warmup` | `true` | Run the vector-add warmer (~100 ms of sustained load) before the timed launch; qualify clock/cache effects on the target |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Run the vector-add warmer (~100 ms of sustained load) before the timed launch; qualify clock/cache effects on the target |
 
 Each execution launches and times the kernel **exactly once** — there is no
 in-program warmup or iteration loop. Repeat measurements come from fresh

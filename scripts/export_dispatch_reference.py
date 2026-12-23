@@ -102,10 +102,15 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
         raise ValueError(f"dispatch signature mismatch in {run['trace_dir']}: "
                          f"expected {len(expected)} launches, observed {len(events)}")
     target_file, target_agent, _ = next(iter(queues))
-    first_start = min(starts)
-    warmed = any((path, agent) == (target_file, target_agent) and end <= first_start
-                 for path, agent, end in warmers)
-    return [e[2] for e in events[-len(measured):]], warmed
+    # A process may invoke bench_run_once for more than one target. Each
+    # invocation can issue its own warmer before the corresponding dispatch.
+    first_start, last_start = min(starts), max(starts)
+    if any((path, agent) != (target_file, target_agent) or end > last_start
+           for path, agent, end in warmers):
+        raise ValueError("unexpected vector-add warmer outside the target trace, GPU or time range")
+    if warmers and not any(end <= first_start for _, _, end in warmers):
+        raise ValueError("no vector-add warmer completed before the first target")
+    return [e[2] for e in events[-len(measured):]], bool(warmers)
 
 
 def warmup_settings(*layers):

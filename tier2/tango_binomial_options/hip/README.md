@@ -34,7 +34,7 @@ readiness tracker](https://github.com/sarchlab/gpu_benchmarks/issues/71).
 
 The binomial kernel is launched and timed **exactly once** per execution —
 there is no in-program warmup or iteration loop. When
-`BENCH_PARAM_vector_add_warmup` is `true` (default), the vector-add warmer runs
+`BENCH_PARAM_vector_add_warmup` is `true`, the vector-add warmer runs
 immediately before the timed launch: ~100 ms of sustained load ramps the GPU
 clock while its final pass evicts the last-level cache, so the kernel is
 measured cold-cache at a boosted clock. Repetition is the harness's job:
@@ -73,7 +73,7 @@ workload. It is still emitted in each record as `"steps":1024`.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BENCH_PARAM_options` | 512 | Number of options |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 ## Output
 

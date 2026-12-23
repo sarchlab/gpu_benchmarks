@@ -55,7 +55,7 @@ represent NAS CG and has been replaced with these five complete problems.
 |---|---:|---|
 | `BENCH_PARAM_matrix_size` | 14000 | The five class sizes above |
 | `BENCH_PARAM_block_size` | 256 | Power of two from 1 through 1024, within device limits |
-| `BENCH_PARAM_vector_add_warmup` | true | `true` or `false` |
+| `BENCH_PARAM_vector_add_warmup` | false | `true` or `false` |
 
 The manifest collects all five classes at block size 256. `--size N` is retained
 and takes precedence over `BENCH_PARAM_matrix_size`. Integers must parse fully

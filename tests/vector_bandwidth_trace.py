@@ -19,13 +19,30 @@ out = pathlib.Path(sys.argv[sys.argv.index("-d") + 1]) / "device_kernel_trace.cs
 with out.open("w") as f:
     w = csv.writer(f)
     w.writerow(["Other" if fault == "missing column" else "Kernel_Name", "Start_Timestamp", "End_Timestamp"])
-    w.writerow(["bench_warmer_kernel()", 0, 200000000])
+    if os.getenv("BENCH_PARAM_vector_add_warmup") == "true":
+        w.writerow(["bench_warmer_kernel()", 0, 200000000])
     for _ in range(0 if fault == "no target" else 2 if fault == "two targets" else 1):
         w.writerow([symbol, 300000000, 301250000])
 '''
 
 
 class TraceTest(unittest.TestCase):
+    def test_batch_warmup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wrapper = Path(tmp) / "wide_memory"
+            shutil.copy(SOURCE, wrapper)
+            executable = wrapper.with_suffix(".bin")
+            executable.write_text('#!/bin/sh\necho "$BENCH_PARAM_vector_add_warmup"\n')
+            executable.chmod(0o755)
+            for setting, expected in ((None, "false"), ("true", "true"), ("false", "false")):
+                with self.subTest(setting=setting):
+                    env = os.environ.copy()
+                    env.pop("BENCH_PARAM_vector_add_warmup", None)
+                    if setting is not None:
+                        env["BENCH_PARAM_vector_add_warmup"] = setting
+                    result = subprocess.check_output(["python3", wrapper, "--batch"], env=env, text=True)
+                    self.assertEqual(result.strip(), expected)
+
     def test_target_selection_and_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -44,6 +61,10 @@ class TraceTest(unittest.TestCase):
                                   capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertIn("wide_write_x3", (saved / "device_kernel_trace.csv").read_text())
+            unconfigured = env.copy()
+            unconfigured.pop("BENCH_PARAM_vector_add_warmup")
+            default = subprocess.check_output(["python3", wrapper], env=unconfigured, text=True)
+            self.assertEqual(json.loads(default.splitlines()[0])["params"]["vector_add_warmup"], "false")
             for fault in ("", "no target", "two targets", "missing column", "wrong case"):
                 with self.subTest(fault=fault):
                     proc = subprocess.run(["python3", wrapper], env=dict(env, FAULT=fault),

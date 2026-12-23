@@ -10,7 +10,7 @@ from unittest.mock import patch
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_block_handoff import DIMS, cases, dispatches, run_binary, symbols, validate
+from collect_block_handoff import DIMS, cases, collect_one, dispatches, run_binary, symbols, validate
 from export_dispatch_reference import key
 
 
@@ -55,6 +55,14 @@ class BlockTest(unittest.TestCase):
                         for s in symbols(case, True)) + "\n"
         chunks = "".join(f"chunk,{i},1,{(i-2)%512},{i%2}\n" for i in range(512))
         self.assertEqual(validate(log + chunks, case, True)[0]["handoff_fraction"], 0.5)
+        with tempfile.TemporaryDirectory() as tmp, patch("collect_block_handoff.run_binary",
+                                                        return_value=log + chunks) as run:
+            for index, mode in enumerate((False, True)):
+                result = collect_one(index, case, 1, 0, Path(tmp), diagnostic=True, warmup=mode)
+                self.assertIs(result[0]["vector_add_warmup"], mode)
+                self.assertEqual(run.call_args.args[1]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
+                with self.assertRaisesRegex(ValueError, "warmup mode"):
+                    collect_one(index, case, 1, 0, Path(tmp), diagnostic=True, warmup=not mode)
         with self.assertRaises(ValueError):
             validate(log + chunks.replace("0,1,510,", "0,1,511,"), case, True)
 
@@ -72,10 +80,13 @@ class BlockTest(unittest.TestCase):
                 writer.writerow([name, 1, i*queue, i+2, 40+i*100, 100+i*120, 32768, 1, 1, 64, 1, 1])
             return output.getvalue()
 
-        self.assertEqual([r["duration_ns"] for r in dispatches(trace(), case, 1, "test")], [60, 80])
+        self.assertEqual([r["duration_ns"] for r in dispatches(trace(), case, 1, "test", warmup=True)], [60, 80])
+        self.assertFalse(dispatches(trace(warm=False), case, 1, "test")[0]["vector_add_warmup"])
+        with self.assertRaises(ValueError):
+            dispatches(trace(), case, 1, "test")
         for broken in (trace(queue=2), trace(warm=False)):
             with self.assertRaises(ValueError):
-                dispatches(broken, case, 1, "test")
+                dispatches(broken, case, 1, "test", warmup=True)
 
 
 if __name__ == "__main__":

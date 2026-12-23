@@ -12,7 +12,7 @@
  *
  * Each selected pattern is launched EXACTLY ONCE and timed with CUDA events;
  * there are no internal measurement repetitions. When
- * BENCH_PARAM_vector_add_warmup is on (default), a vector-add warmer runs
+ * BENCH_PARAM_vector_add_warmup is on, a vector-add warmer runs
  * immediately before the timed launch to raise clocks and disturb cache state;
  * qualify its effect on the target. Shared initialization is inside the kernel.
  * Repetition is the harness's job (gpubench --reps).

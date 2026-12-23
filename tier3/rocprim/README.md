@@ -31,8 +31,8 @@ The suite command is `gpubench run --platform rocm --benchmark rocprim --sweep-n
 
 The host queries temporary storage before measurement. It allocates
 separate input, output and scratch buffers. Each repetition restores
-the input, fills the output bytes with 0xff, zeros the scratch and
-warms the clock with vector addition on separate data. The host runs
+the input, fills the output bytes with 0xff and zeros the scratch.
+Set `BENCH_PARAM_vector_add_warmup=true` to enable vector-add warmup. The host runs
 the selected algorithm once without warmup. Scratch is preserved
 between all dispatches of that call.
 
@@ -43,7 +43,7 @@ header retained.
 
 ```sh
 python3 cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
   ./rocprim --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \

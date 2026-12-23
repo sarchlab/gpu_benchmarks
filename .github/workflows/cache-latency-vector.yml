@@ -50,9 +50,9 @@ jobs:
           make -C tier1/l2_index_placement/hip PLATFORM=rocm all check-isa
           cmp tier1/l2_index_probe/hip/l2_index_probe.hsaco tier1/l2_index_placement/hip/l2_index_probe.hsaco
           bin=tier1/l2_index_placement/hip/l2_index_placement
-          for arg in base_count=55 base_count=81 pattern=spread layout=single placement=other vector_add_warmup=false; do
+          for arg in base_count=55 base_count=81 pattern=spread layout=single placement=other vector_add_warmup=invalid; do
             if env "BENCH_PARAM_$arg" "$bin" > /tmp/invalid.log 2>&1; then exit 1; fi
-            grep -E 'l2_index_placement: (unsupported|requires vector_add_warmup=true)' /tmp/invalid.log
+            grep -E 'l2_index_placement: (unsupported|invalid vector_add_warmup)' /tmp/invalid.log
           done
       - name: Share verified L2 index probe code object with simulator calibration
         uses: actions/upload-artifact@v4

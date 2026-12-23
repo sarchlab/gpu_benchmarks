@@ -58,7 +58,7 @@ func TestAiterOpsSweeps(t *testing.T) {
 				if spec.scale == "rows" {
 					key += "\t" + ns["dtype"].(string)
 				}
-				if !want[key] || ns["vector_add_warmup"] != "true" {
+				if !want[key] || ns["vector_add_warmup"] != "false" {
 					t.Fatalf("unexpected or unheated case %s", key)
 				}
 				delete(want, key)

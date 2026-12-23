@@ -15,7 +15,7 @@ def main():
     executable = str(program) + ".bin"
     command = [executable, program.name]
     if sys.argv[1:] == ["--batch"]:
-        # External rocprofv3 runs one process for many independently warmed cases.
+        os.environ.setdefault("BENCH_PARAM_vector_add_warmup", "false")
         os.execv(executable, command)
     if len(sys.argv) != 1:
         raise ValueError("expected no arguments or --batch")
@@ -24,7 +24,7 @@ def main():
     layout = "lane_stride_bytes" if wide else "footprint"
     scale = "rounds" if wide else "instructions_per_lane"
     defaults = {"operation": "read", variant: 1, "num_waves": 1, layout: 4 if wide else "per_group",
-                scale: 1 if wide else 64, "vector_add_warmup": "true"}
+                scale: 1 if wide else 64, "vector_add_warmup": "false"}
     params = {key: type(value)(os.getenv("BENCH_PARAM_" + key, value)) for key, value in defaults.items()}
     if params["vector_add_warmup"] not in ("true", "false"):
         raise ValueError("vector_add_warmup must be true or false")

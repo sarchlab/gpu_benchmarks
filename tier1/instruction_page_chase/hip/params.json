@@ -51,7 +51,8 @@
       "type": "enum",
       "default": "true",
       "values": [
-        "true"
+        "true",
+        "false"
       ]
     }
   ],

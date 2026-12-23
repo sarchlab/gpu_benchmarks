@@ -42,6 +42,14 @@ class TraceTest(unittest.TestCase):
         result = self.run_trace()
         self.assertEqual([(x["repetition"], x["start_ns"]) for x in result], [(1, 100), (2, 300)])
 
+    def test_unwarmed_sweep(self):
+        for event in self.events:
+            event["params"]["vector_add_warmup"] = False
+        with self.assertRaises(ValueError):
+            self.run_trace()
+        self.records = self.records[1::2]
+        self.assertEqual([x["vector_add_warmup"] for x in self.run_trace()], [False, False])
+
     def test_rocm_10_2_bfloat16_name(self):
         for row in self.records[1::2]:
             row["Kernel_Name"] = row["Kernel_Name"].replace("__bf16", "std::bfloat16_t")

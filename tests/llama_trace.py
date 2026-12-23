@@ -136,10 +136,10 @@ class TestLlama(unittest.TestCase):
                       "Agent_Id", "Queue_Id", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z",
                       "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"]
 
-            def check(events):
+            def check(events, warmup=True):
                 with trace.open("w") as f:
                     csv.writer(f).writerows([fields, *reversed(events)])
-                return list(pair(trace, report, [plan], 1, {}))
+                return list(pair(trace, report, [plan], 1, {}, warmup=warmup))
 
             rows = [[*e, 1, 1, 256, 1, 1, 256, 1, 1] for e in intervals]
             result = check(rows)
@@ -166,11 +166,14 @@ class TestLlama(unittest.TestCase):
                     for i, name in enumerate(("bench_warmer_kernel", "lt_begin", "embed", "lt_end"))]
             answer = dict(id=0, repetition=1, verified=True, tokens=[123]*8, maxima=[2.5]*8)
             report.write_text(json.dumps(answer))
-            def check(events):
+            def check(events, warmup=True):
                 with trace.open("w") as f:
                     csv.writer(f).writerows([fields, *events])
-                return list(pair(trace, report, [plan], 1, {}))
+                return list(pair(trace, report, [plan], 1, {}, warmup=warmup))
             self.assertEqual(check(rows)[0]["warmer_gap_ns"], 15)
+            self.assertIsNone(check(rows[1:], warmup=False)[0]["warmer_gap_ns"])
+            with self.assertRaises(ValueError):
+                check(rows, warmup=False)
             for bad in (rows[1:], rows[:-1], rows[:2]+rows[-1:]):
                 with self.assertRaises(ValueError):
                     check(bad)

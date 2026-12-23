@@ -99,7 +99,10 @@ inline int run(int argc, char **argv, const unsigned char *image,
     const bool batch = allow_batch && argc == 3 && !std::strcmp(argv[1], "--batch");
     if (!batch && argc != 1) fail("unexpected argument");
     std::ifstream input;
-    if (batch) input.open(argv[2]);
+    if (batch) {
+        if (setenv("BENCH_PARAM_vector_add_warmup", "false", 0)) fail("cannot set batch default");
+        input.open(argv[2]);
+    }
     hipDeviceProp_t prop{};
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, 0));
     if (std::strncmp(prop.gcnArchName, "gfx942", 6) || prop.warpSize != 64)

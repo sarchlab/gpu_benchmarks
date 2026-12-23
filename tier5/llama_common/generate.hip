@@ -40,12 +40,11 @@ extern "C" {
 Sequence *create_sequence() {
     hipDeviceProp_t props{};
     HIP(hipGetDeviceProperties(&props, 0));
-    if (std::strncmp(props.gcnArchName, "gfx942", 6) != 0 || props.warpSize != 64 ||
-        !bench_vector_add_warmup()) {
-        std::fputs("requires gfx942 wave64 and vector-add warmup\n", stderr);
+    if (std::strncmp(props.gcnArchName, "gfx942", 6) != 0 || props.warpSize != 64) {
+        std::fputs("requires gfx942 wave64\n", stderr);
         std::exit(EXIT_FAILURE);
     }
-    bench_warmer_init();
+    if (bench_vector_add_warmup(false)) bench_warmer_init();
     return new Sequence;
 }
 
@@ -78,7 +77,7 @@ void generate(Sequence *seq) {
     for (auto &b : seq->buffers)
         if (b.clear) HIP(hipMemset(b.ptr, 0, b.bytes));
     HIP(hipDeviceSynchronize());
-    bench_warmer_run();
+    if (bench_vector_add_warmup(false)) bench_warmer_run();
     lt_begin<<<1, 1>>>();
     HIP(hipDeviceSynchronize());
     for (auto &launch : seq->launches) launch.run();

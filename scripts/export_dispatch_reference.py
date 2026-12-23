@@ -103,9 +103,10 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
                          f"expected {len(expected)} launches, observed {len(events)}")
     target_file, target_agent, _ = next(iter(queues))
     first_start = min(starts)
-    warmed = any((path, agent) == (target_file, target_agent) and end <= first_start
-                 for path, agent, end in warmers)
-    return [e[2] for e in events[-len(measured):]], warmed
+    if any((path, agent) != (target_file, target_agent) or end > first_start
+           for path, agent, end in warmers):
+        raise ValueError("unexpected vector-add warmer on another GPU or after target start")
+    return [e[2] for e in events[-len(measured):]], bool(warmers)
 
 
 def warmup_settings(*layers):

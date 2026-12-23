@@ -40,8 +40,10 @@ is an offset in this handle. Neither it nor the VA identifies a physical
 page or predicts the best slot after reallocation.
 
 Each candidate gets three 32,769-step trials at 128 bases for the selected
-layout. The first trial of each group of 32 starts with a full clock warmer.
-The other scouts use two passes over the same scratch data. The minimum
+layout. The sweep skips both the full clock warmer and the short scout
+passes by default. With `BENCH_PARAM_vector_add_warmup=true`, the first
+trial of each group of 32 starts with a full clock warmer and the other
+scouts use two passes over the same scratch data. The minimum
 and maximum median host launch-to-sync times select both slots before
 any formal targets. Stderr records the scout times and choice. A gap below
 45 reference cycles per load (1.68 cycles/ns) produces a warning and
@@ -50,7 +52,7 @@ Keep these outcomes when reporting how often selection succeeds.
 
 The scout has its own symbol, `l2_index_scout`, assembled from the same
 source. The standard reference exporter matches only `l2_index_probe`.
-For each target, run the full suite vector-add warmer, upload a fresh
+For each target, run the warmer if enabled, upload a fresh
 64 MiB image in ascending 2 MiB chunks, then time exactly one dispatch.
 Only the target's kernel-trace end minus start divided by **65,537**
 gives ns/load. Exclude scouting, remaps, copying and warming. Collect

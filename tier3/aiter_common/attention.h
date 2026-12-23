@@ -133,7 +133,7 @@ int execute(int argc, char** argv) try {
     BENCH_TIMING_CHECK(hipModuleGetFunction(&function, module, Kernel::symbol));
     bench_timer_t timer;
     bench_timer_create(&timer);
-    const bool warm = bench_vector_add_warmup();
+    const bool warm = bench_vector_add_warmup(!sweep);
     for (const auto c : plan) {
         const Shape s = Kernel::shape(c);
         Tensors tensors(s);

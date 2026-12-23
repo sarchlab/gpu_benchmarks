@@ -36,7 +36,7 @@
       "type": "enum",
       "description": "Warm the GPU before uploading each target ring.",
       "default": "true",
-      "values": ["true"]
+      "values": ["true", "false"]
     }
   ],
   "kernels": ["l2_index_probe"],

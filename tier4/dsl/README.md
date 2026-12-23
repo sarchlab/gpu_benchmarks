@@ -97,8 +97,9 @@ and rebuilds the launcher per case. Use it for spot checks. For the
 complete sweep use `collect.py`. Unfiltered ROCm runs and dispatches skip
 this suite when `DSL_BUNDLE` is unset.
 
-Each sample resets output and workspace, runs the common vector-add
-clock warmer, then dispatches the target sequence exactly once. Inputs
+Each sample resets output and workspace, then dispatches the target
+sequence exactly once. Use `--vector-add-warmup true` to enable the
+optional warmer between reset and dispatch. Inputs
 are reused across repetitions. There are no target warmups. The runner
 checks all output elements for finiteness and up to 64 distributed
 positions per output against independent CPU calculations on every
@@ -109,7 +110,8 @@ as little-endian int32 data in the catalog.
 The collector checks dispatch order, device, geometry, kernel identity,
 warmup and verification status. It preserves the raw trace and writes
 `measurements.jsonl` with one record per physical dispatch, one-based
-launch and repetition indices, nanosecond timestamps, and warmup gap.
+launch and repetition indices, nanosecond timestamps, warmup mode and
+warmer gap (null when disabled).
 Use seven repetitions by default. Compute one duration per repetition
 by summing target kernel durations and report the median. Overlap can
 make this different from wall time. The gpubench single-case entry reports

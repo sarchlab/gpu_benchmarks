@@ -138,8 +138,8 @@ python3 reference.py --bundle "$BUNDLE" --ids 0 12 24
 ```
 
 Use `--ids 0 3 12 15 24` for a short pilot with FP16/BF16 batches 1 and 4
-and FP8 batch 1. Each sample runs the suite vector-add warmer on separate
-storage, then one complete generation. There is no target warmup. The host
+and FP8 batch 1. Each sample runs one complete generation. Use
+`--vector-add-warmup true` to run the optional warmer before generation. There is no target warmup. The host
 checks every logit for finiteness and each row for variation, recomputes
 all argmax decisions and requires repeated token IDs and maxima to agree.
 It cannot detect a consistent error earlier in the model by itself. Use
@@ -153,7 +153,7 @@ Within a sample, dispatch IDs give submission order. Adjacent target start
 timestamps can invert even on the same queue. Keep each raw timestamp and
 require every positive-duration interval to lie between both markers.
 It pairs counter-free rocprofv3 CSV records against the verified
-launch sequence and rejects missing warmers, mismatched geometry or kernel
+launch sequence and rejects warmer mismatches, mismatched geometry or kernel
 identity, incomplete sequences and failed repetitions. Keep the raw
 `trace-*/` directories. `measurements.jsonl` contains one timing record
 per dispatch with one-based repetition and launch indices. Compute each

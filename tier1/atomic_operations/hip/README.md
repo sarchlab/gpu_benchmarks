@@ -43,7 +43,7 @@ so attempts above this threshold count operations, not counter changes.
 For Min, only the first update to a given counter changes its value.
 
 From the repository root on MI300X, build and inspect the seven loops,
-then collect the sweep with clock limits, a vector-add warmer and seven
+then collect the sweep with clock limits and seven
 independent processes per case.
 
 ```sh

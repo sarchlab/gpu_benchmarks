@@ -2,7 +2,7 @@
 
 Run the same one-wave, one-instruction gfx942 target after a matched empty
 conditioner. All three entry symbols consist of `s_endpgm` with zero kernel
-arguments. The vector-add clock warmer completes before the conditioner.
+arguments. When enabled, the vector-add clock warmer completes before the conditioner.
 The conditioner and target are queued in order on one HIP stream without a
 timing event or host synchronization between them.
 

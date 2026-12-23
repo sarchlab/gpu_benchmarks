@@ -17,6 +17,7 @@ def read_plan(path, fields, rows):
 
 def check_log(path, plan, repeats, api, coverage):
     events = (json.loads(line) for line in path.read_text().splitlines() if line.strip())
+    warmup = None
     for case in plan:
         info = next(events, {})
         if info.get("type") != "info" or not case.items() <= info.items():
@@ -24,16 +25,19 @@ def check_log(path, plan, repeats, api, coverage):
         for i in range(repeats):
             event = next(events, {})
             params = event.get("params", {})
+            if warmup is None:
+                warmup = params.get("vector_add_warmup")
             if (event.get("type") != "kernel" or event.get("name") != api(case)
                     or event.get("iter") != i or not case.items() <= params.items()
                     or params.get("verification") != coverage
-                    or params.get("vector_add_warmup") is not True):
+                    or not isinstance(warmup, bool) or params.get("vector_add_warmup") is not warmup):
                 raise ValueError(f"failed, missing or unverified repetition {i+1} for {case}")
     if next(events, None) is not None:
         raise ValueError("unexpected extra log events")
+    return warmup
 
 
-def groups(trace, *, allow_overlap=False):
+def groups(trace, *, warmup=False, allow_overlap=False):
     # CSV records can arrive out of order. This workload uses one GPU and stream.
     with trace.open(newline="") as file:
         records = sorted(csv.DictReader(file), key=lambda row: int(row["Dispatch_Id"]))
@@ -51,11 +55,11 @@ def groups(trace, *, allow_overlap=False):
         last = dispatch
         agent = row["Agent_Id"]
         if name == "bench_warmer_kernel":
-            if marker is not None:
-                raise ValueError("warmer inside a sample")
+            if not warmup or marker is not None:
+                raise ValueError("unexpected warmer")
             warm = (agent, end)
         elif name == "lt_begin":
-            if marker is not None or not warm or warm[0] != agent or warm[1] > start:
+            if marker is not None or (warmup and (not warm or warm[0] != agent or warm[1] > start)):
                 raise ValueError(f"bad begin marker or absent warmer at {dispatch}")
             marker = (agent, row["Queue_Id"])
             previous_start = latest_end = end
@@ -72,7 +76,7 @@ def groups(trace, *, allow_overlap=False):
             if name == "lt_end":
                 if not launches:
                     raise ValueError("no dispatch inside markers")
-                yield launches, launches[0]["start_ns"] - warm[1]
+                yield launches, (launches[0]["start_ns"] - warm[1] if warmup else None)
                 marker = warm = None
             else:
                 dims = [int(row[f"{axis}_Size_{xyz}"]) for axis in ("Grid", "Workgroup")
@@ -93,8 +97,8 @@ def collect(trace, stdout, plan, repeats, gaps_path=None, *, fields, api, covera
             allow_overlap=False):
     if repeats < 1:
         raise ValueError("repeats must be positive")
-    check_log(stdout, plan, repeats, api, coverage)
-    samples = groups(trace, allow_overlap=allow_overlap)
+    warmup = check_log(stdout, plan, repeats, api, coverage)
+    samples = groups(trace, warmup=warmup, allow_overlap=allow_overlap)
     result = []
     gaps = []
     for case in plan:
@@ -104,13 +108,14 @@ def collect(trace, stdout, plan, repeats, gaps_path=None, *, fields, api, covera
             if not sample:
                 raise ValueError(f"missing sample {rep} for {case}")
             sample, gap = sample
-            gaps.append(dict(case, repetition=rep, gap_ns=gap))
+            if warmup:
+                gaps.append(dict(case, repetition=rep, gap_ns=gap))
             current = [(s["kernel"], s["grid"], s["workgroup"]) for s in sample]
             if signature is not None and current != signature:
                 raise ValueError(f"dispatch sequence changed for {case}")
             signature = current
             for launch, row in enumerate(sample, 1):
-                result.append(dict(case, repetition=rep, launch=launch, **row))
+                result.append(dict(case, vector_add_warmup=warmup, repetition=rep, launch=launch, **row))
     if next(samples, None):
         raise ValueError("extra samples in trace")
     if gaps_path:

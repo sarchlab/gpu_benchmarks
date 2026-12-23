@@ -9,12 +9,11 @@ extern "C" {
 void check_device() {
     hipDeviceProp_t props{};
     BENCH_WARMUP_CHECK(hipGetDeviceProperties(&props, 0));
-    if (std::strncmp(props.gcnArchName, "gfx942", 6) != 0 || props.warpSize != 64 ||
-        !bench_vector_add_warmup()) {
-        std::fputs("Requires gfx942 wave64 and vector-add warmup\n", stderr);
+    if (std::strncmp(props.gcnArchName, "gfx942", 6) != 0 || props.warpSize != 64) {
+        std::fputs("Requires gfx942 wave64\n", stderr);
         std::exit(EXIT_FAILURE);
     }
-    bench_warmer_init();
+    if (bench_vector_add_warmup(false)) bench_warmer_init();
 }
 
 void* allocate(size_t bytes) {
@@ -52,7 +51,7 @@ void unload_object(hipModule_t module) {
 
 void start_sample() {
     BENCH_WARMUP_CHECK(hipDeviceSynchronize());
-    bench_warmer_run();
+    if (bench_vector_add_warmup(false)) bench_warmer_run();
     lt_begin<<<1, 1>>>();
     BENCH_WARMUP_CHECK(hipDeviceSynchronize());
 }

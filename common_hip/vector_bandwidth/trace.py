@@ -15,7 +15,7 @@ def main():
     executable = str(program) + ".bin"
     command = [executable, program.name]
     if sys.argv[1:] == ["--batch"]:
-        # External rocprofv3 runs one process for many independently warmed cases.
+        os.environ.setdefault("BENCH_PARAM_vector_add_warmup", "false")
         os.execv(executable, command)
     if len(sys.argv) != 1:
         raise ValueError("expected no arguments or --batch")

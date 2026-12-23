@@ -87,7 +87,7 @@ template<class Workload>
 void run(const char* name, const std::string& axis, const Case& c, int repetitions,
          bool sweep, bench_timer_t* timer) {
     Workload op(c);
-    const bool warm = bench_vector_add_warmup();
+    const bool warm = bench_vector_add_warmup(!sweep);
     // Workloads with a second output verify both tensors in full.
     constexpr bool paired = requires { op.clear(); op.verify(); };
     const char* coverage = "full";

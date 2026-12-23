@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from collect_rocm import campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "tier1/xcd_line_handoff/hip"
@@ -38,7 +38,7 @@ def symbols(case, diagnostic=False):
             for role in ROLES]
 
 
-def dispatches(trace, case, rep, raw):
+def dispatches(trace, case, rep, raw, warmup=False):
     blocks = case["payload_kib"] * 1024 // case["bytes_per_wave"]
     rows = sorted(csv.DictReader(trace.splitlines()), key=lambda row: int(row["Dispatch_Id"]))
     targets = [r for r in rows if r["Kernel_Name"].startswith("xcd_block_")]
@@ -51,15 +51,15 @@ def dispatches(trace, case, rep, raw):
             int(first["End_Timestamp"]) > int(second["Start_Timestamp"])):
         raise ValueError(f"{raw}: invalid dispatch order")
     warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"]
-    if not warm or any(r["Agent_Id"] != first["Agent_Id"] or
-                       int(r["End_Timestamp"]) > int(first["Start_Timestamp"]) for r in warm):
-        raise ValueError(f"{raw}: expected a preceding vector-add warmer")
+    if bool(warm) != warmup or any(r["Agent_Id"] != first["Agent_Id"] or
+                                  int(r["End_Timestamp"]) > int(first["Start_Timestamp"]) for r in warm):
+        raise ValueError(f"{raw}: unexpected, missing or late vector-add warmer")
     result = []
     for role, row in zip(ROLES, targets):
         start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
         if not 0 < start < end or [int(row[k]) for k in DIMS] != [blocks * 64, 1, 1, 64, 1, 1]:
             raise ValueError(f"{raw}: invalid timestamps or geometry")
-        result.append(dict(case, repetition=rep, kernel=role, kernel_symbol=row["Kernel_Name"].partition("(")[0],
+        result.append(dict(case, vector_add_warmup=warmup, repetition=rep, kernel=role, kernel_symbol=row["Kernel_Name"].partition("(")[0],
                            num_blocks=blocks, threads_per_block=64, queue_id=row["Queue_Id"], agent_id=row["Agent_Id"],
                            dispatch_id=row["Dispatch_Id"], start_ns=start, end_ns=end, duration_ns=end-start,
                            raw_dir=raw))
@@ -106,7 +106,7 @@ def run_binary(tmp, env, diagnostic):
     return stdout.read_text()
 
 
-def collect_one(index, case, rep, gpu, output, diagnostic):
+def collect_one(index, case, rep, gpu, output, diagnostic, warmup):
     raw = f"{index:04d}-r{rep}.json.gz"
     path = output / raw
     if path.exists():
@@ -116,15 +116,20 @@ def collect_one(index, case, rep, gpu, output, diagnostic):
         env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
         env.update({"BENCH_PARAM_" + k: str(v) for k, v in case.items()})
         env.update(HIP_VISIBLE_DEVICES=str(gpu), BENCH_PARAM_verify="true",
-                   BENCH_PARAM_vector_add_warmup="true", XCD_HANDOFF_DIAGNOSTIC=str(int(diagnostic)))
+                   BENCH_PARAM_vector_add_warmup=str(warmup).lower(), XCD_HANDOFF_DIAGNOSTIC=str(int(diagnostic)))
         with tempfile.TemporaryDirectory(dir=output) as tmp:
-            record = dict(log=run_binary(tmp, env, diagnostic))
+            record = dict(log=run_binary(tmp, env, diagnostic), vector_add_warmup=warmup)
             if not diagnostic:
                 trace, = Path(tmp).rglob("*kernel_trace.csv")
                 record["trace"] = trace.read_text()
+    if record.get("vector_add_warmup") is not warmup:
+        raise ValueError(f"{raw}: different or unknown vector-add warmup mode")
     result = validate(record["log"], case, diagnostic)
-    if not diagnostic:
-        result = dispatches(record["trace"], case, rep, raw)
+    if diagnostic:
+        for row in result:
+            row["vector_add_warmup"] = warmup
+    else:
+        result = dispatches(record["trace"], case, rep, raw, warmup)
     if not path.exists():
         temp = path.with_suffix(".tmp")
         with gzip.open(temp, "wt") as dest:
@@ -135,6 +140,7 @@ def collect_one(index, case, rep, gpu, output, diagnostic):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_warmup_argument(parser)
     parser.add_argument("--gpu", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--plan", action="store_true")
@@ -142,6 +148,7 @@ def main():
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--stop", type=int)
     args = parser.parse_args()
+    warmup = args.vector_add_warmup == "true"
     matrix = list(cases())
     if args.stop is None:
         args.stop = len(matrix)
@@ -159,7 +166,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     obj = "xcd_block_handoff_diag.hsaco" if args.diagnostic else "xcd_block_handoff.hsaco"
-    metadata = dict(diagnostic=args.diagnostic, gpu=name, pci=bdf, clock_mhz=1680,
+    metadata = dict(vector_add_warmup=warmup, diagnostic=args.diagnostic, gpu=name, pci=bdf, clock_mhz=1680,
                     object_sha256=hashlib.sha256((BENCH / obj).read_bytes()).hexdigest(),
                     binary_sha256=hashlib.sha256((BENCH / "xcd_line_handoff").read_bytes()).hexdigest())
 
@@ -174,7 +181,7 @@ def main():
         with temp.open("w", newline="") as dest:
             for i in range(args.start, args.stop):
                 for rep in range(1, 2 if args.diagnostic else 8):
-                    rows = collect_one(i, matrix[i], rep, gpu, output, args.diagnostic)
+                    rows = collect_one(i, matrix[i], rep, gpu, output, args.diagnostic, warmup)
                     if writer is None:
                         writer = csv.DictWriter(dest, list(rows[0]))
                         writer.writeheader()

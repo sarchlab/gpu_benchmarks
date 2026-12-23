@@ -2,7 +2,7 @@
 
 A single GPU thread reads the first dword of each 128-byte line of buffer A in ascending address order. Its gfx942 assembly loop issues a `global_load_dword`, waits for it with `s_waitcnt vmcnt(0)`, and accumulates a checksum before the next load. Each step advances the 64-bit address by 128 bytes. The timing includes possible prefetching, loop instructions and dispatch costs.
 
-Each process allocates A, initializes two checksum slots, runs the vector-add clock warmer and copies the entire pinned host array of ones into A. For the two B controls, it then copies ones to a separate 1 MiB buffer B. The last read of A is timed.
+Each process allocates A, initializes two checksum slots, runs the optional vector-add clock warmer and copies the entire pinned host array of ones into A. For the two B controls, it then copies ones to a separate 1 MiB buffer B. The last read of A is timed.
 
 | Condition | Operations after initialization | Measured checksum |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Build with `make PLATFORM=rocm all check-isa`. For example:
 
 ```sh
 BENCH_PARAM_array_bytes=1048576 BENCH_PARAM_condition=after_read_write \
-BENCH_PARAM_vector_add_warmup=true rocprofv3 --kernel-trace --output-format csv -- ./sequential_memory_scan
+BENCH_PARAM_vector_add_warmup=false rocprofv3 --kernel-trace --output-format csv -- ./sequential_memory_scan
 ```
 
-The last `sequential_scan_read` dispatch is the measured one. Report its trace duration in ns and divide by `array_bytes / 128` for ns per dword accessed. The GPU event timer also isolates the final read. The auxiliary host timer can include waiting for setup. Use seven independent processes per configuration. The default warmer executes before H2D so the initializing copy always precedes the chosen GPU access history.
+The last `sequential_scan_read` dispatch is the measured one. Report its trace duration in ns and divide by `array_bytes / 128` for ns per dword accessed. The GPU event timer also isolates the final read. The auxiliary host timer can include waiting for setup. Use seven independent processes per configuration. When enabled, the warmer executes before H2D so the initializing copy always precedes the chosen GPU access history.

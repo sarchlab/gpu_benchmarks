@@ -139,6 +139,12 @@ class TraceTest(unittest.TestCase):
                             [dict(warm, End_Timestamp=101), target], [warm, target, target]]:
                 with self.assertRaises(ValueError):
                     run(records)
+            event["params"]["vector_add_warmup"] = False
+            stdout.write_text(json.dumps(event))
+            self.assertFalse(run([target])[0]["vector_add_warmup"])
+            with self.assertRaises(ValueError):
+                run([warm, target])
+            event["params"]["vector_add_warmup"] = True
             event["params"]["verification"] = "skipped"
             stdout.write_text(json.dumps(event))
             with self.assertRaises(ValueError):

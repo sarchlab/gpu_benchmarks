@@ -51,7 +51,7 @@ host timers. Use the following kernel traces for calibration.
 
 ```sh
 python3 cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true rocprofv3 --kernel-trace --output-format csv \
+rocprofv3 --kernel-trace --output-format csv \
   --output-directory profile -- ./aiter_rmsnorm --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" > measurements.jsonl
@@ -59,10 +59,10 @@ make extract
 ```
 
 Split the plan into disjoint subsets with the header preserved if needed.
-Use a fresh output directory and host log per subset. The vector-add warmer
-uses separate storage before every measured dispatch. There is no RMSNorm
-warmup. The collector checks the case keys, verification status, same-device
-warmer, timestamps, kernel specialization and launch geometry. Each JSON line
+Use a fresh output directory and host log per subset. Set `BENCH_PARAM_vector_add_warmup=true`
+to enable vector-add warmup before every measured dispatch. There is no RMSNorm
+warmup. The collector checks the case keys, verification status, warmup
+setting, timestamps, kernel specialization and launch geometry. Each JSON line
 records one dispatch, with one-based repetition and launch numbers. For each
 configuration take the median of the seven `end_ns - start_ns` values.
 

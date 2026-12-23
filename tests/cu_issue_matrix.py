@@ -6,8 +6,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cu_issue_plan import ROOT, cases
+from loop_wait_layout_plan import cases as layouts
 
 points = list(cases())
+for plan in (cases, layouts):
+    for mode in ("false", "true"):
+        for point in plan(mode):
+            assert point["params"]["vector_add_warmup"] == mode
+            assert point["env"]["BENCH_PARAM_vector_add_warmup"] == mode
 assert Counter(p["benchmark"] for p in points) == {"cu_loop": 132, "cu_grid": 30, "cu_vmem": 768}
 assert len({(p["benchmark"], tuple(sorted(p["params"].items()))) for p in points}) == len(points)
 for family in ("cu_loop", "cu_grid", "cu_vmem"):

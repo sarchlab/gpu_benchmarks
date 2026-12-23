@@ -68,14 +68,17 @@ class PageTest(unittest.TestCase):
             (root / "command.log").write_text(json.dumps(dict(type="kernel", name=symbol, params=params_out),
                                                           separators=(",", ":")) + "\n")
 
-            def parse(rows):
+            def parse(rows, warmup=True):
                 with (root / "trace_kernel_trace.csv").open("w") as f:
                     writer = csv.DictWriter(f, fieldnames=list(target))
                     writer.writeheader()
                     writer.writerows(rows)
-                return read_sample(root, case)
+                return read_sample(root, case, warmup)
 
             self.assertEqual(parse([warmer, target])["start_ns"], 100)
+            self.assertFalse(parse([target], warmup=False)["vector_add_warmup"])
+            with self.assertRaises(ValueError):
+                parse([warmer, target], warmup=False)
             for bad in ([target], [warmer, target, target], [dict(warmer, Agent_Id=1), target],
                         [dict(warmer, End_Timestamp=101), target], [warmer, dict(target, Grid_Size_X=threads - 1)]):
                 with self.assertRaises(ValueError):

@@ -81,8 +81,7 @@ bandwidth. The kernel receives `sweeps = passes × k`. The output reports
 Every combination is valid: at 2 MiB and 304 workgroups each wave still owns
 at least one slab. The sweep has 3240 configurations.
 
-When `vector_add_warmup` is on (the declared value, but a globally
-overridable measurement control), the suite's vector-add warmer runs before the
+When `vector_add_warmup` is on, the suite's vector-add warmer runs before the
 timed dispatch. It is intended to raise the clock and evict prior data, so that
 pass 1 starts cold; this benchmark does not verify the cache state it leaves.
 The timed bracket contains only the kernel launch.

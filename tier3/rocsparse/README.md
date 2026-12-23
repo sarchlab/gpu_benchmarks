@@ -63,7 +63,7 @@ To profile a subset, retain the TSV header and select complete rows.
 
 ```sh
 python3 cases.py > cases.tsv
-BENCH_PARAM_vector_add_warmup=true BENCH_PARAM_verify=true \
+BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
   ./rocsparse --sweep cases.tsv --repeats 7 > runs.jsonl
 python3 collect.py --plan cases.tsv --stdout runs.jsonl \
@@ -71,8 +71,8 @@ python3 collect.py --plan cases.tsv --stdout runs.jsonl \
   --runtime runtime.jsonl --gaps gaps.csv > measurements.jsonl
 ```
 
-Each repetition clears the output values and runs the vector-add warmer
-on separate storage. There is no product warmup. The collector validates
+Each repetition clears the output values. Set `BENCH_PARAM_vector_add_warmup=true`
+to enable vector-add warmup on separate storage. There is no product warmup. The collector validates
 the full dispatch sequence between synchronized markers before separating
 operator kernels from runtime work. Keep the original profiler CSV.
 
@@ -89,7 +89,7 @@ a compute-only simulation omits.
 Use the median of seven device durations (`end_ns - start_ns`) per
 configuration and one-based **operator** launch index in
 `measurements.jsonl`. The numeric result excludes the group-size
-transfer and host synchronization delay. The optional gaps file measures
-warmer completion to the first enclosed dispatch, including a runtime copy
+transfer and host synchronization delay. With warmup enabled, the optional gaps file measures
+the interval from warmer completion to the first enclosed dispatch, including a runtime copy
 when present. Keep raw host logs local because they include buffer
 addresses for ABI diagnostics. Exported measurements omit addresses.

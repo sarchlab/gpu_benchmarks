@@ -15,13 +15,13 @@ sys.path.insert(0, str(HERE.parents[1] / "tier3/blas_common"))
 from collector import groups
 
 
-def pair(trace, log, records, repeats):
+def pair(trace, log, records, repeats, *, warmup=False):
     reports = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     wanted = [dict(id=r["id"], repetition=i, verified=True)
               for r in records for i in range(1, repeats + 1)]
     if reports != wanted:
         raise ValueError("missing verification or unexpected case order")
-    traces = groups(trace, allow_overlap=True)
+    traces = groups(trace, warmup=warmup, allow_overlap=True)
     for case in records:
         for rep in range(1, repeats+1):
             sample = next(traces, None)
@@ -33,7 +33,7 @@ def pair(trace, log, records, repeats):
                         event["grid"] != target["grid"] or event["workgroup"] != target["workgroup"]):
                     raise ValueError(f"wrong kernel or geometry for {case['id']}: {event}")
                 yield dict(id=case["id"], size=case["size"], repetition=rep, launch=pos,
-                           warmer_gap_ns=gap, **event)
+                           vector_add_warmup=warmup, warmer_gap_ns=gap, **event)
     if next(traces, None) is not None:
         raise ValueError("extra measured samples")
 
@@ -43,17 +43,17 @@ def build(dest):
                     str(HERE / "launch.hip"), "-o", str(dest)], check=True)
 
 
-def measure(lib, bundle, dest, records, repeats):
+def measure(lib, bundle, dest, records, repeats, warmup):
     cmd = ["rocprofv3", "--kernel-trace", "--output-format", "csv", "-d", str(dest),
            "--", sys.executable, str(HERE / "worker.py"), str(lib), str(bundle), str(repeats)]
     cmd.extend(str(r["id"]) for r in records)
     log = dest / "runs.jsonl"
     cmd.extend(["--log", str(log)])
     with (dest / "profile.log").open("w") as stderr:
-        subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": "true"},
+        subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
                        stdout=stderr, stderr=stderr, check=True)
     trace, = dest.rglob("*kernel_trace.csv")
-    return list(pair(trace, log, records, repeats))
+    return list(pair(trace, log, records, repeats, warmup=warmup))
 
 
 def versions(bundle, repeats):
@@ -78,17 +78,19 @@ def completed_cases(folder):
     return done
 
 
-def collect(bundle, out, selection, repeats, chunk):
+def collect(bundle, out, selection, repeats, chunk, *, warmup=False):
     if not selection or repeats <= 0 or chunk <= 0:
         raise ValueError("empty selection or invalid repeats/chunk")
     data = index(bundle)
     out.mkdir(parents=True, exist_ok=True)
     config = out / "run.json"
-    run = versions(bundle, repeats)
-    if config.exists() and json.loads(config.read_text()) != run:
-        raise ValueError("inputs, versions or repeats changed, use a new output directory")
-    save(config, json.dumps(run, sort_keys=True).encode())
     completed = out / "completed"
+    if not config.exists() and any(completed.glob("*.sha256")):
+        raise ValueError("missing run.json for existing results")
+    run = dict(versions(bundle, repeats), vector_add_warmup=warmup)
+    if config.exists() and json.loads(config.read_text()) != run:
+        raise ValueError("inputs, versions, warmup or repeats changed, use a new output directory")
+    save(config, json.dumps(run, sort_keys=True).encode())
     completed.mkdir(exist_ok=True)
     done = completed_cases(completed)
     missing = [c for c in selection if c["id"] not in done]
@@ -103,7 +105,7 @@ def collect(bundle, out, selection, repeats, chunk):
         records = [read_record(bundle, data, case) for case in batch]
         dest = Path(tempfile.mkdtemp(dir=out, prefix=f"trace-{batch[0]['id']}-"))
         print(f"{batch[0]['op']} {batch[0]['id']}..{batch[-1]['id']} in {dest}", flush=True, file=sys.stderr)
-        events = measure(lib, bundle, dest, records, repeats)
+        events = measure(lib, bundle, dest, records, repeats, warmup)
         for case in batch:
             result = "".join(json.dumps(e) + "\n" for e in events if e["id"] == case["id"])
             path = completed / f"{case['id']}.jsonl"
@@ -125,10 +127,12 @@ if __name__ == "__main__":
     ap.add_argument("--op", choices=sorted({c["op"] for c in cases()}))
     ap.add_argument("--dsl", choices=("triton", "tlx", "flydsl"))
     ap.add_argument("--ids", type=int, nargs="+")
+    ap.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
     args = ap.parse_args()
     selected = [c for c in cases() if (not args.op or c["op"] == args.op)
                 and (not args.dsl or c["dsl"] == args.dsl)
                 and (not args.ids or c["id"] in args.ids)]
     if args.ids and len(selected) != len(args.ids):
         ap.error("invalid case IDs")
-    collect(args.bundle.resolve(), args.output.resolve(), selected, args.repeats, args.chunk)
+    collect(args.bundle.resolve(), args.output.resolve(), selected, args.repeats, args.chunk,
+            warmup=args.vector_add_warmup == "true")

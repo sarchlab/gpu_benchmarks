@@ -78,7 +78,7 @@
     {"name":"causal","type":"enum","description":"Causal attention","default":"-","values":["-","off","on"]},
     {"name":"page","type":"int","description":"Tokens per page","default":0,"values":[0,16,64]},
     {"name":"kv_heads","type":"int","description":"KV head count","default":0,"values":[0,8,32]},
-    {"name":"vector_add_warmup","type":"enum","description":"Required clock warmer","default":"true","values":["true"]}
+    {"name":"vector_add_warmup","type":"enum","description":"Run the vector-add clock warmer","default":"true","values":["true","false"]}
   ],
   "sweep_groups": [
     {"op":["vector_add"],"dsl":["triton","flydsl"],"size":[1024,2048,4096,8192,16384,32768,65536,131072,262144,524288,1048576,2097152,4194304,8388608,16777216,33554432],"dtype":["fp16","fp32"],"block":[256,1024],"warps":[2,4],"reduce":["-"],"hidden":[0],"rows":[0],"drop_pct":[0],"shape":["-"],"tile":[0],"stages":[0],"mn":[0],"splits":[0],"experts":[0],"top_k":[0],"routing":["-"],"persistent":["-"],"batch":[0],"head_dim":[0],"causal":["-"],"page":[0],"kv_heads":[0]},

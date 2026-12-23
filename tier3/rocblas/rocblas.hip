@@ -60,7 +60,7 @@ static void run(rocblas_handle handle, bench_timer_t& timer, const Buffer<uint8_
     const int count = c.batch_count*n*(c.gemv() ? 1 : n);
     Buffer<T> a(c.batch_count*n*n), b(count), d(count);
     const auto left = a.fill(1), right = b.fill(2);
-    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup();
+    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup(!sweep);
     const auto expected = verify ? reference(c, left, right) : std::vector<T>();
     std::vector<T> actual(count);
     if (sweep) {

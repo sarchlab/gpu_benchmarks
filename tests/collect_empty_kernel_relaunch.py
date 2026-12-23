@@ -20,14 +20,24 @@ class TraceTest(unittest.TestCase):
                     Queue_Id=queue, Start_Timestamp=start, End_Timestamp=end,
                     **dict(zip(DIMS, [512, 1, 1, 256, 1, 1])))
 
-    def parse(self, rows, case=None):
+    def parse(self, rows, case=None, warmup=True):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "kernel_trace.csv"
             with path.open("w", newline="") as stream:
                 writer = csv.DictWriter(stream, rows[0])
                 writer.writeheader()
                 writer.writerows(rows)
-            return dispatches([path], self.case if case is None else case, 1)
+            return dispatches([path], self.case if case is None else case, 1, warmup)
+
+    def test_warmer_must_match_mode(self):
+        rows = [self.row("empty_kernel()", i, i*10, i*10+4) for i in (2, 3)]
+        self.assertFalse(self.parse(rows, warmup=False)[0]["vector_add_warmup"])
+        with self.assertRaises(ValueError):
+            self.parse(rows, warmup=True)
+        with self.assertRaises(ValueError):
+            self.parse([self.row("bench_warmer_kernel()", 1, 5, 19), *rows], warmup=False)
+        self.assertEqual(case_env(0, self.case)["BENCH_PARAM_vector_add_warmup"], "false")
+        self.assertEqual(case_env(0, self.case, True)["BENCH_PARAM_vector_add_warmup"], "true")
 
     def test_dispatch_id_order_and_negative_gap(self):
         samples = self.parse([
@@ -107,7 +117,9 @@ class TraceTest(unittest.TestCase):
             (directory / "receipt.json").write_text(json.dumps(
                 dict(source="reused_five", measured_launch_count=5,
                      trace_file=trace.name, trace_sha256=checksum(trace))))
-            result, receipt = stored_sample(directory, directory, case, 1)
+            with self.assertRaisesRegex(ValueError, "unexpected vector-add warmer"):
+                stored_sample(directory, directory, case, 1)
+            result, receipt = stored_sample(directory, directory, case, 1, warmup=True)
             self.assertEqual([r["dispatch_id"] for r in result], [2, 3, 4])
             self.assertEqual([r["launch_count"] for r in result], [3, 3, 3])
             self.assertEqual(receipt["measured_launch_count"], 5)

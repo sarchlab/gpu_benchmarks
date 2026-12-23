@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Emit the three CU issue sweeps as JSON lines, one timed dispatch per row."""
+import argparse
 import itertools
 import json
 from pathlib import Path
@@ -7,12 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def cases():
+def cases(warmup="false"):
     for family in ("cu_loop", "cu_grid", "cu_vmem"):
         directory = Path("tier1", family, "hip")
         manifest = json.loads((ROOT / directory / "params.json").read_text())
         axes = [*manifest["non_scaling_params"], manifest["scaling_param"]]
-        dims = [a["values"] if a["name"] != "vector_add_warmup" else ["false"] for a in axes]
+        dims = [a["values"] if a["name"] != "vector_add_warmup" else [warmup] for a in axes]
         for values in itertools.product(*dims):
             params = dict(zip([a["name"] for a in axes], values))
             if family == "cu_vmem":
@@ -25,5 +26,8 @@ def cases():
 
 
 if __name__ == "__main__":
-    for row in cases():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
+    args = parser.parse_args()
+    for row in cases(args.vector_add_warmup):
         print(json.dumps(row, separators=(",", ":")))

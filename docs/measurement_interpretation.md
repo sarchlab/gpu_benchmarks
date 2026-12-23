@@ -37,11 +37,16 @@ counts describe the `__hfma2` workload, not a matrix/tensor operation. Work
 preservation and target instruction qualification remain R-02/R-19 in
 [the readiness tracker](https://github.com/sarchlab/gpu_benchmarks/issues/71).
 
-## Primed pointer-chase entry
+## Vector-add warmup and pointer-chase entry
+
+ROCm calibration skips the extra vector-add warmer by default. Use
+`--vector-add-warmup true` with `collect-dispatches` to enable it. Ordinary
+`gpubench run` measurements use the manifest default. Neither setting
+guarantees a particular clock or cache state. Keep the two modes separate.
 
 `pointer_chasing_scalar` deliberately primes its chain after the optional clock/cache
-warmer and before its one timed launch. This is the resident-cache exception to
-default cold entry. Keep `cache_entry`, `primer_launches`, `warmup_accesses` and
+warmer and before its one timed launch. This primer is part of the benchmark
+in both modes. Keep `cache_entry`, `primer_launches`, `warmup_accesses` and
 `num_accesses` with the result. A capped primer, separate launch placement and
 compiled load policy prevent inferring a guaranteed cache level or hit rate from
 array size alone. A timed launch can still incur an initial L1 fill. See the

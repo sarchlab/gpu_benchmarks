@@ -66,8 +66,8 @@ python3 scripts/gfx942_diagnostics.py placement return-placement
 ```
 
 The collector shuffles cases within each of seven independent processes
-per pass. Every case resets the input and output, runs the vector-add
-clock warmer, then runs the target. Code can remain resident within one
+per pass. Every case resets the input and output before the target.
+Use `--vector-add-warmup true` on either pass to insert the optional warmer. Code can remain resident within one
 process. The host checks all wave checksums, inactive output slots and
 the complete input array. Each checksum includes conditioning reads.
 The timing reference is the median of the seven kernel trace

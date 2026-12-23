@@ -66,7 +66,7 @@ Use kernel traces for calibration to exclude lazy library loading and host gaps.
 
 The dedicated sweep command amortizes process and library setup. It reuses
 the same inputs and selected algorithm across repetitions of a case. Each
-sample clears D, runs the suite vector warmer on separate data, then runs
+sample clears D, optionally runs the vector-add warmer, then runs
 one library call without a GEMM warmup. Keep the header when splitting the TSV
 into disjoint chunks. Run these commands for each chunk with fresh output paths.
 
@@ -83,12 +83,12 @@ Sweep mode prints device buffer addresses and lengths in each info record
 for kernel argument diagnostics. Keep the raw logs local. The collector
 exports only configuration keys, repetition and launch numbers (both start
 at one), symbol, grid and workgroup dimensions in threads, and timestamps
-in nanoseconds. Trace records must show a completed same-GPU warmer before
-each marker pair and a stable dispatch sequence across repetitions.
-It rejects failed, partial, unverified and unheated runs. Setting
-`BENCH_PARAM_vector_add_warmup=false` or `BENCH_PARAM_verify=false` is for
-diagnostics only. The optional gaps file records the interval between the
-last warmer completion and the first measured dispatch of each sample.
+in nanoseconds plus the warmup setting. The sweep skips vector-add warmup
+by default. Set `BENCH_PARAM_vector_add_warmup=true` before profiling to
+enable it. The collector checks that the trace matches the selected mode,
+requires verification and enforces stable dispatch sequences. With warmup
+enabled, the optional gaps file records the time from the last same-GPU
+warmer completion to the first measured dispatch of each sample.
 
 For a calibration reference, retain the software versions, GPU and clock
 settings with the raw files. Group by the six case parameters and launch

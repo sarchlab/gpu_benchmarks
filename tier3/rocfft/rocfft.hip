@@ -41,7 +41,7 @@ static void run(bench_timer_t& timer, const Case& c, int repeats, bool sweep) {
     if (work_size) FFT(rocfft_execution_info_set_work_buffer, info, workspace.ptr, work_size);
     std::vector<float2> data(count), actual(count);
     for (size_t i=0; i<count; ++i) data[i] = make_float2(value(i,1), value(i,2));
-    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup();
+    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup(!sweep);
     const auto expected = verify ? reference(c) : std::vector<Complex>();
     if (sweep) {
         std::cout << R"({"type":"info",)" << c.json();

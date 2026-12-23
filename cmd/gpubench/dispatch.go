@@ -22,6 +22,7 @@ func dispatchCommand() *cobra.Command {
 	var tier, benchmark, output, warmer, verify string
 	var reps, timeout int
 	var calibration bool
+	var selection dispatchSelection
 	cmd := &cobra.Command{Use: "collect-dispatches", Short: "Compile ROCm benchmarks and collect independent per-dispatch kernel traces", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if reps < 1 || timeout < 1 {
 			return fmt.Errorf("reps and timeout must be positive")
@@ -38,14 +39,23 @@ func dispatchCommand() *cobra.Command {
 		if calibration && tier != "" && tier != "1" && tier != "2" {
 			return errors.New("calibration covers tiers 1 and 2")
 		}
+		if !calibration && (selection.compact || selection.cacheLines) {
+			return errors.New("MI300X selection requires --calibration")
+		}
+		if selection.cacheLines && (tier == "2" || (benchmark != "" && benchmark != "strided_read" && benchmark != "strided_write")) {
+			return errors.New("--include-cache-lines requires strided_read or strided_write")
+		}
 		mode, err := dispatchVerificationMode(verify, calibration)
 		if err != nil {
 			return err
 		}
 		cmd.SilenceUsage = true
-		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, mode)
+		return collectDispatches(tier, benchmark, output, warmer, reps, timeout, calibration, mode, selection)
 	}}
 	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with calibration verification defaults")
+	cmd.Flags().BoolVar(&selection.compact, "mi300x-compact", false, "Use the compact MI300X calibration set")
+	cmd.Flags().BoolVar(&selection.cacheLines, "include-cache-lines", false, "Include the MI300X shared cache-line stride sweeps")
+	cmd.Flags().BoolVar(&selection.planOnly, "plan", false, "Print the JSON dispatch plan without running benchmarks")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
 	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "Collection directory for raw traces, plan and run log")
@@ -97,7 +107,7 @@ func writeDispatchJSON(path string, value interface{}) error {
 	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
-func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool, verify string) error {
+func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool, verify string, selection dispatchSelection) error {
 	root := findRepoRoot()
 	selected := discoverBenchmarks(root, parseTier(tier), "", benchmark, "rocm")
 	if !calibration {
@@ -133,6 +143,13 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 			}
 		}
 	}
+	cases, err := dispatchPlan(selected, warmer, selection)
+	if err != nil {
+		return err
+	}
+	if selection.planOnly {
+		return json.NewEncoder(os.Stdout).Encode(cases)
+	}
 	if _, err := exec.LookPath("rocprofv3"); err != nil {
 		return err
 	}
@@ -141,14 +158,9 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err != nil {
 		return err
 	}
-	overrides := map[string]string{"vector_add_warmup": warmer}
-	var cases []dispatchCase
 	benches := make(map[string]*BenchmarkParams)
 	for _, b := range selected {
 		benches[b.Benchmark] = b
-		for _, cfg := range generateConfigs(b, true, nil, overrides) {
-			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict})
-		}
 	}
 	revision, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
 	if err != nil {

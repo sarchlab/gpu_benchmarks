@@ -1,6 +1,8 @@
 # Instruction, counter and matrix diagnostics on MI300X
 
-The default manifest contains the four tests described below. The
+The default MI300X manifest contains 504 configurations across the four
+tests below. For all 527 configurations, pass `--full` to both `manifest`
+and `collect`. This restores four scalar polling and 19 MFMA points. The
 [memory return experiment](../tier1/memory_return_interference/hip/README.md)
 uses the same collector with `--benchmark memory_return_interference`
 and a separate placement pass.

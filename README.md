@@ -101,8 +101,12 @@ ROCm host with the [build prerequisites](#prerequisites), Go 1.24+, Python 3,
 python3 scripts/collect_rocm.py --output dispatch-collection
 ```
 
-The script builds the benchmarks, sweeps all declared scaling and non-scaling
-configurations and runs **seven independent processes per configuration** under
+On MI300X the [compact calibration set](docs/mi300x_selection.md) selects
+34,440 of 40,857 Tier 1 and 2 configurations. Pass `--full` for all declared
+configurations. Add `--include-cache-lines` for the separate cache-line stride
+sweeps. Other GPUs retain the full declared set.
+
+The script builds the benchmarks and runs **seven independent processes per configuration** under
 `rocprofv3 --kernel-trace`. Calibration skips the independent 768 MiB
 vector-add warmer so it does not disturb the state left by input setup. No
 target workload is replayed for clock warmup. The scalar/vector pointer chases retain

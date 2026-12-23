@@ -1,0 +1,94 @@
+"""Compare the actual offline dispatch plans with the reviewed MI300X selection."""
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "gpubench"
+
+
+def identity(name, params):
+    # The same measurement may appear on the byte and cache-line panels.
+    params = dict(params)
+    params.pop("vector_add_warmup", None)
+    if params.get("sweep") == "cache_lines":
+        del params["sweep"]
+    return json.dumps([name, params], sort_keys=True, separators=(",", ":"))
+
+
+def plan(*args):
+    raw = subprocess.check_output([BINARY, "collect-dispatches", "--calibration", "--plan", *args], cwd=ROOT)
+    return json.loads(raw)
+
+
+def dedicated(script, *args):
+    raw = subprocess.check_output([sys.executable, ROOT / "scripts" / script, *args], cwd=ROOT)
+    rows = json.loads(raw) if "manifest" in args else map(json.loads, raw.splitlines())
+    return [identity(row["benchmark"], row["params"]) for row in rows]
+
+
+class Selection(unittest.TestCase):
+    def configurations(self, *args):
+        rows = plan(*args)
+        keys = {}
+        for i, row in enumerate(rows, 1):
+            self.assertEqual(row["case"], i)
+            self.assertEqual(row["parameters"]["vector_add_warmup"], "false")
+            params = {**row["parameters"], row["axis"]: row["x"]}
+            key = identity(row["benchmark"], params)
+            self.assertNotIn(key, keys)
+            keys[key] = row["benchmark"]
+        return keys
+
+    def test_compact_plan(self):
+        normal = self.configurations()
+        compact = self.configurations("--mi300x-compact")
+        full = self.configurations("--include-cache-lines")
+        extended = self.configurations("--mi300x-compact", "--include-cache-lines")
+        self.assertLess(normal.keys(), full.keys())
+        self.assertLess(extended.keys(), full.keys())
+        self.assertEqual(compact.keys(), normal.keys() & extended.keys())
+        self.assertEqual(len(normal) - len(compact), 6417)
+        self.assertEqual(len(full) - len(normal), 20000)
+        self.assertEqual(len(extended) - len(compact), 8237)
+        removed = full.keys() - extended.keys()
+        self.assertEqual(len(removed), 18180)
+        # From the two v5.8.0 audit lists, independent of case numbers and ordering.
+        fingerprint = hashlib.sha256("\n".join(sorted(removed)).encode()).hexdigest()
+        self.assertEqual(fingerprint, "0e57dea0d739b10e7b7efb12a0f2a65f85d4e2f19b6cdddb6fdb6ebb8f27d3df")
+        counts = Counter(extended.values())
+        self.assertEqual(counts["strided_read"], 13045)
+        self.assertEqual(counts["strided_write"], 9710)
+        self.assertEqual(counts["memory_level_bandwidth"], 2636)
+        self.assertEqual(counts["shared_mem_bandwidth"], 64)
+        self.assertEqual(counts["parboil_cutcp"], 111)
+
+    def test_single_benchmark_and_controls(self):
+        default = plan("--benchmark", "atomic_operations")
+        self.assertEqual(len(default), 441)
+        for warmup in ("true", "false"):
+            rows = plan("--mi300x-compact", "--benchmark", "atomic_operations", "--vector-add-warmup", warmup)
+            self.assertEqual(len(rows), 434)
+            for row in rows:
+                self.assertEqual(row["parameters"]["vector_add_warmup"], warmup)
+                self.assertNotEqual((row["x"], row["parameters"]["num_blocks"],
+                                     row["parameters"]["address_pattern"]), (512, 4096, "shared"))
+
+    def test_dedicated_collectors_agree(self):
+        for full in (True, False):
+            flags = ["--full"] if full else []
+            generic = self.configurations(*([] if full else ["--mi300x-compact"]))
+            for cmd, size in [(("cu_issue_plan.py",), 930 if full else 891),
+                              (("gfx942_diagnostics.py", "manifest"), 527 if full else 504)]:
+                rows = dedicated(*cmd, *flags)
+                self.assertEqual(len(rows), size)
+                self.assertEqual(len(set(rows)), size)
+                self.assertTrue(set(rows) <= generic.keys())
+
+
+if __name__ == "__main__":
+    unittest.main()

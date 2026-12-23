@@ -1,3 +1,4 @@
+#include "../common_hip/strided_lines.h"
 #include "../tier1/strided_read/hip/buffer_layout.h"
 
 #include <cassert>
@@ -6,6 +7,14 @@
 int main() {
     std::vector<unsigned> strides{1024, 2048, 4096, 16384, 524288};
     for (unsigned stride = 0; stride <= 256; stride += 4) strides.push_back(stride);
+    for (unsigned invalid : {0u, 4u, 127u, 129u, 32772u, 32896u})
+        assert(!strided_lines::valid_stride(invalid));
+    for (unsigned stride = 128; stride <= 32768; stride += 128) {
+        assert(strided_lines::valid_stride(stride));
+        const auto layout = BufferLayout::from_stride(stride, false);
+        for (unsigned lane = 0; lane < 64; ++lane)
+            assert(layout.byte_offset(lane) == lane * stride);
+    }
     constexpr uintptr_t base = 0x123456789000ull;
     for (unsigned stride : strides) {
         for (bool address : {false, true}) {

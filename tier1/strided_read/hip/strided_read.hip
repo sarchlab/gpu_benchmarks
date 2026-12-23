@@ -1,4 +1,5 @@
 #include "../../../common_hip/bench_timing.h"
+#include "../../../common_hip/strided_lines.h"
 #include "../../../common_hip/strided_page.h"
 
 #include "buffer_layout.h"
@@ -42,17 +43,18 @@ static uint32_t parameter(const char *name, uint32_t fallback,
     fail(message.c_str());
 }
 
-static uint32_t stride_parameter(bool page)
+static uint32_t stride_parameter(bool page, bool lines)
 {
     const char *value = getenv("BENCH_PARAM_lane_stride_bytes");
-    if (!value) return page ? 524288 : 4;
+    if (!value) return page ? 524288 : lines ? 128 : 4;
     char *end = nullptr;
     const unsigned long parsed = std::strtoul(value, &end, 10);
     const bool small = parsed <= 256 && parsed % load_bytes == 0;
     const bool large = parsed == 1024 || parsed == 2048 || parsed == 4096 ||
                        parsed == 16384 || parsed == 524288;
-    if (end == value || *end != '\0' || (page ? !strided_page::valid_stride(parsed) : (!small && !large)) ||
-        std::to_string(parsed) != value) {
+    const bool valid = lines ? strided_lines::valid_stride(parsed) :
+                       page ? strided_page::valid_stride(parsed) : (small || large);
+    if (end == value || *end != '\0' || !valid || std::to_string(parsed) != value) {
         fail("Unsupported value for BENCH_PARAM_lane_stride_bytes");
     }
     return static_cast<uint32_t>(parsed);
@@ -113,12 +115,14 @@ int main()
     if (!buffer && (cache_swizzle || address_swizzle))
         fail("Swizzle controls require buffer load mode");
     const bool tile = tile_sweep();
-    const bool page = !tile && setting("BENCH_PARAM_sweep", "bytes", "page");
-    uint32_t stride = stride_parameter(page);
+    const bool lines = strided_lines::enabled();
+    const bool page = !tile && !lines && setting("BENCH_PARAM_sweep", "bytes", "page");
+    uint32_t stride = stride_parameter(page, lines);
     uint32_t count = parameter("BENCH_PARAM_reads_per_lane", 512, {1, 8, 64, 512});
     const bool private_waves = setting("BENCH_PARAM_wave_layout", "shared", "private");
     const uint32_t blocks = parameter("BENCH_PARAM_num_blocks", 1, {1, 8, 16, 32, 64, 128, 304});
     const auto t = parse_tile(tile, waves, stride, !private_waves, !nt && !buffer && blocks == 1);
+    if (lines && buffer) fail("Cache-line sweep requires global loads");
     if (!tile && (page != private_waves || (page && (buffer || (count != 64 && count != 512))) ||
         (!page && blocks != 1)))
         fail("Page sweep requires private global loads and 64 or 512 reads; only page supports multiple blocks");
@@ -205,6 +209,7 @@ int main()
     BENCH_TIMING_CHECK(hipModuleUnload(module));
     const std::string extra = tile ? t.metadata() + ",\"wave_layout\":\"" +
         (private_waves ? "private" : "shared") + "\"" :
+        lines ? ",\"sweep\":\"cache_lines\"" :
         page ? ",\"sweep\":\"page\",\"wave_layout\":\"private\"" : "";
     char params[640];
     snprintf(params, sizeof(params),

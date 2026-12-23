@@ -10,6 +10,11 @@ from pathlib import Path
 import random
 import subprocess
 
+if __package__:
+    from .mi300x_selection import select_cases
+else:
+    from mi300x_selection import select_cases
+
 ROOT = Path(__file__).resolve().parents[1]
 FETCH = "instruction_fetch_interference"
 RETURNS = "memory_return_interference"
@@ -185,16 +190,17 @@ def main():
     plan = sub.add_parser("manifest")
     run = sub.add_parser("collect")
     for mode in (plan, run):
+        mode.add_argument("--full", action="store_true", help="use all diagnostic configurations")
         mode.add_argument("--benchmark", choices=(*BENCHMARKS, RETURNS))
     placement = sub.add_parser("placement", help="separate memory-return workgroup placement pass")
-    placement.set_defaults(benchmark=RETURNS)
+    placement.set_defaults(benchmark=RETURNS, full=True)
     for mode in (run, placement):
         mode.add_argument("output", type=Path)
         mode.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
         mode.add_argument("--repetitions", type=int, default=7)
     args = parser.parse_args()
     specs = (args.benchmark,) if args.benchmark else BENCHMARKS
-    rows = [c for name in specs for c in cases(name)]
+    rows = list(select_cases((c for name in specs for c in cases(name)), full=args.full))
     if args.action == "manifest":
         print(json.dumps(rows, indent=2))
     else:

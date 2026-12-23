@@ -94,13 +94,18 @@ class ClockTest(unittest.TestCase):
             self.assertEqual((root / "clocks.jsonl").read_text(), header * 2)
 
     def test_verification_mode_forwarded_to_dispatch_collector(self):
-        for options, expected, warmup in (([], "off", "false"),
-                                          (["--cpu-verify", "on"], "on", "false"),
-                                          (["--vector-add-warmup", "true"], "off", "true")):
-            with self.subTest(options=options), tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
+        for gpu, options, expected, warmup, compact in (
+                ("AMD Instinct MI300X", [], "off", "false", True),
+                ("MI300X", ["--cpu-verify", "on"], "on", "false", True),
+                ("MI300X", ["--vector-add-warmup", "true"], "off", "true", True),
+                ("MI300X", ["--include-cache-lines"], "off", "false", True),
+                ("MI300X", ["--full"], "off", "false", False),
+                ("AMD Instinct MI355X", [], "off", "false", False),
+                ("MI300A", [], "off", "false", False)):
+            with self.subTest(gpu=gpu, options=options), tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
                 mocks.enter_context(patch.object(sys, "argv", ["collect_rocm.py", "--output", directory, *options]))
                 mocks.enter_context(patch.object(collector.shutil, "which", return_value="tool"))
-                mocks.enter_context(patch.object(collector, "select_gpu", return_value=(0, "pci", "MI300X")))
+                mocks.enter_context(patch.object(collector, "select_gpu", return_value=(0, "pci", gpu)))
                 mocks.enter_context(patch.object(collector.subprocess, "run"))
                 mocks.enter_context(patch.object(collector.signal, "signal"))
                 mocks.enter_context(patch.object(collector, "run_clamped",
@@ -108,6 +113,8 @@ class ClockTest(unittest.TestCase):
                 process = mocks.enter_context(patch.object(collector, "collect_process", return_value=0))
                 self.assertEqual(collector.main(), 0)
                 command = process.call_args.args[0]
+                self.assertEqual("--mi300x-compact" in command, compact)
+                self.assertEqual("--include-cache-lines" in command, "--include-cache-lines" in options)
                 self.assertEqual(command[command.index("--cpu-verify") + 1], expected)
                 self.assertEqual(command[command.index("--vector-add-warmup") + 1], warmup)
 

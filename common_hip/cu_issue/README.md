@@ -57,8 +57,9 @@ python3 scripts/cu_issue_plan.py >cu-issue-plan.jsonl
 ```
 
 Each line gives the executable relative to the repository, exact environment
-and the one timed kernel symbol. Seven fresh processes per point yield 6,510
-dispatches. The usual suite runner also recognizes all three families. For
+and the one timed kernel symbol. The MI300X plan selects 891 configurations
+(6,237 dispatches with seven repetitions). Pass `--full` for all 930
+configurations and the four-count fits below. The usual suite runner also recognizes all three families. For
 per-round comparisons, take the median over repetitions for each round count,
 then fit time against the four counts for one fixed configuration. The grid
 family directly reports the time of a single dispatch at each grid size.

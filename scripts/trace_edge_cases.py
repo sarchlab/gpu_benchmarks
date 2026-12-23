@@ -15,7 +15,7 @@ scripts/logs_simulation/trace_edge_cases.csv (one row per configuration).
 Columns, counted per LDG/STG warp instruction or per 128-byte line it touches:
   mem             LDG and STG instructions with an address
   mask0           ... with no active lane (the simulator still sends a request)
-  far_delta       ... whose address list has a step beyond int32 (addresses lost)
+  far_delta       ... with a step beyond int32 between two lanes (addresses lost)
   st_lines        cache lines written
   st_hole         ... with unused 32-byte sectors between used ones
   st_hole_full    ... that the simulator therefore writes as a full line
@@ -94,7 +94,7 @@ static bool access(vector<char *> &f, size_t op) {
             wide |= d != (long long)(int32_t)d;
             ad.push_back(v);
         }
-        far_ += mode == 0 && wide;
+        far_ += wide;
     } else return false;
     vector<pair<u64, int> > lines;
     for (u64 x : ad)

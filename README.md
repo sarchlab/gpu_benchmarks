@@ -235,6 +235,7 @@ gpu_benchmarks/
 │   ├── atomic_operations/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
+│   ├── empty_wave_sequence/        # gfx942 single-wave launch sequences
 │   ├── instruction_sequence/       # ROCm only: matched gfx942 producer/consumer pairs
 │   ├── instruction_cost/           # one repeated instruction (gfx942 assembly, CUDA)
 │   ├── strided_read/               # dword reads at controlled lane strides

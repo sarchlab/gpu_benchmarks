@@ -24,6 +24,10 @@ check-isa: $(TARGET)
 else
 all:
 	@echo "empty_wave_sequence requires ROCm and gfx942"
+
+check-isa:
+	@echo "check-isa requires PLATFORM=rocm and the gfx942 toolchain" >&2
+	@false
 endif
 
 clean:

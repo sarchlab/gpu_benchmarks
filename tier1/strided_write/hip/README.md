@@ -88,13 +88,11 @@ field is `full_cpu_v1`.
 ## Entry state
 
 The kernel does not prime its own memory. Before the timed dispatch the host
-fills the allocation, writing every byte of it at every stride. Then, with
-`vector_add_warmup` on, the suite's vector-add warmer runs, as for the other
-Tier 1 benchmarks. The `strided_read` host differs in two ways: it runs no
-warmer, and where the loaded dwords span more than they do at a 256-byte
-stride (in global mode, at every larger stride) it initializes only those
-dwords. `--vector-add-warmup false` removes the first difference; the second
-remains.
+fills the allocation, writing every byte of it at every stride. The
+`strided_read` host initializes only the loaded dwords when they span more
+than at a 256-byte stride (in global mode, at every larger stride).
+Both hosts skip vector-add warmup by default. Pass `--vector-add-warmup true`
+to run the optional warmer after initialization and before timing.
 
 Every process emits one measured dispatch with its full configuration and the
 `wave_pitch_bytes` it passed. Fit time against `writes_per_lane` to estimate the

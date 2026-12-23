@@ -167,6 +167,11 @@ the choice per configuration. To resume a fully warmed plan, pass
 checks still apply. Older generic collections with mixed per-manifest
 warmup settings require a fresh output directory.
 
+Profiler `--resume` and database-guided NVBit trace selection match the
+full timing configuration, including the warmup setting. To match older
+warmed runs, pass `--vector-add-warmup true`. NVBit capture still forces
+the warmer off after selection.
+
 Gap CSVs have only a header without warmers, and
 DSL and generation report a null warmer gap. CPU verification, required
 primers, algorithm stages and synchronization are independent of this flag.

@@ -89,10 +89,10 @@ run IDs (the earliest matching successful run) with each selected configuration.
 Choose the input database for the dataset you intend to trace; this match alone
 does not establish binary, device, or input provenance equivalence.
 
-The requested `vector_add_warmup` setting participates in eligibility, as recorded
-in the timing run. After selection, trace execution still forces the warmer off
-to exclude it from capture. For example, default `true` selection can use matching
-`true` timing runs even though the trace process receives `false`.
+The requested `vector_add_warmup` setting must match the timing run. The
+default is now `false`. To select older warmed runs, pass
+`--vector-add-warmup true` along with the matching workload parameters.
+After selection, NVBit capture always forces the warmer off.
 
 An existing but unreadable database, invalid schema, or malformed successful row
 is an error; the CLI does not fall back to unfiltered tracing. An empty valid

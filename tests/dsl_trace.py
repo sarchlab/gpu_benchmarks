@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tier4/dsl"))
 from bundle import digest, index
 from cases import cases
-from collect import collect, completed_cases, pair
+from collect import collect, completed_cases, measure, pair
 from compile_case import bind
 from plan import make_plan
 
@@ -61,6 +61,15 @@ class DSLTest(unittest.TestCase):
             (folder / "index.json").write_text(json.dumps(dict(revision="a"*40,catalog={})))
             with self.assertRaises(ValueError):
                 index(folder)
+
+    def test_profiler_warmup(self):
+        with TemporaryDirectory() as d, patch("collect.subprocess.run") as run, patch("collect.pair") as paired:
+            folder = Path(d)
+            (folder / "kernel_trace.csv").touch()
+            for mode in (False, True):
+                measure(folder / "launch.so", folder, folder, [dict(id=0)], 1, mode)
+                self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
+                self.assertIs(paired.call_args.kwargs["warmup"], mode)
 
     def test_warmup_resume(self):
         with TemporaryDirectory() as d, patch("collect.index"), patch("collect.versions", return_value={}):

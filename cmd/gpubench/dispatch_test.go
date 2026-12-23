@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,7 @@ func TestDispatchWarmupDefaults(t *testing.T) {
 	}{
 		{nil, "false"},
 		{[]string{"--calibration"}, "false"},
+		{[]string{"--vector-add-warmup", "false"}, "false"},
 		{[]string{"--calibration", "--vector-add-warmup", "true"}, "true"},
 	} {
 		cmd := dispatchCommand()
@@ -33,8 +35,13 @@ func TestDispatchWarmupDefaults(t *testing.T) {
 			t.Fatal("empty L2 index placement plan")
 		}
 		for _, cfg := range configs {
-			if cfg.NSDict["vector_add_warmup"] != tc.want {
-				t.Fatalf("warmup for %v: unexpected plan %v", tc.args, cfg.NSDict)
+			env := buildEnv(placement[0].ScalingParam.Name, cfg.ScalingValue, cfg.NSDict)
+			if !slices.Contains(env, "BENCH_PARAM_vector_add_warmup="+tc.want) {
+				t.Fatalf("warmup for %v missing from benchmark environment", tc.args)
+			}
+			stored := toJSONString(cfg.NSDict)
+			if !strings.Contains(stored, `"vector_add_warmup":"`+tc.want+`"`) {
+				t.Fatalf("warmup for %v: unexpected stored parameters %s", tc.args, stored)
 			}
 		}
 	}
@@ -51,8 +58,19 @@ func TestDispatchWarmupResume(t *testing.T) {
 	if err := writeDispatchJSON(filepath.Join(dir, "plan.json"), cases); err != nil {
 		t.Fatal(err)
 	}
+	metadata := map[string]interface{}{
+		"schema_version": 1, "benchmark_revision": "same", "repetitions": 7,
+		"platform":        &PlatformInfo{Hostname: "host", GPUModel: "gpu"},
+		"rocprof_version": "same", "cpu_verification": "off",
+	}
+	if err := writeDispatchJSON(filepath.Join(dir, "collection.json"), metadata); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDispatchResume(".", dir, cases, metadata); err != nil {
+		t.Fatalf("same warmup mode failed to resume: %v", err)
+	}
 	cases[0].Params["vector_add_warmup"] = "false"
-	if err := validateDispatchResume(".", dir, cases, nil); err == nil || !strings.Contains(err.Error(), "warmup") {
+	if err := validateDispatchResume(".", dir, cases, metadata); err == nil || !strings.Contains(err.Error(), "warmup") {
 		t.Fatalf("expected warmup mismatch, got %v", err)
 	}
 }

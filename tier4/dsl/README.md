@@ -98,9 +98,10 @@ complete sweep use `collect.py`. Unfiltered ROCm runs and dispatches skip
 this suite when `DSL_BUNDLE` is unset.
 
 Each sample resets output and workspace, then dispatches the target
-sequence exactly once. Use `--vector-add-warmup true` to enable the
-optional warmer between reset and dispatch. Inputs
-are reused across repetitions. There are no target warmups. The runner
+sequence exactly once. The `--vector-add-warmup` flag and the direct
+`BENCH_PARAM_vector_add_warmup` setting accept only literal `true` or
+`false` (default). When enabled, the warmer runs between reset and
+dispatch. Inputs are reused across repetitions. There are no target warmups. The runner
 checks all output elements for finiteness and up to 64 distributed
 positions per output against independent CPU calculations on every
 repetition. Sampling can miss local errors. Matrices use the Tier 3

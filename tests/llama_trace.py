@@ -7,16 +7,34 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tier5"/"llama_common"))
 from cases import MODELS, cases, selection
-from collect import pair
+from collect import collect, pair
 from graph import buffers, calls
 from lt import parse
 from plan import bind, bind_lt
 
 
 class TestLlama(unittest.TestCase):
+    def test_profiler_warmup(self):
+        def simulate(cmd, **kwargs):
+            if cmd[0] == "rocprofv3":
+                (Path(cmd[cmd.index("-d") + 1]) / "kernel_trace.csv").touch()
+
+        for mode in (False, True):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp, \
+                    patch("collect.subprocess.run", side_effect=simulate) as run, patch("collect.pair") as paired:
+                folder = Path(tmp)
+                (folder / "plans").mkdir()
+                (folder / "plans" / "0.json").write_text("{}")
+                out = folder / "output"
+                collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
+                self.assertIs(json.loads((out / "run.json").read_text())["vector_add_warmup"], mode)
+                self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
+                self.assertIs(paired.call_args.kwargs["warmup"], mode)
+
     def test_steps(self):
         tasks = list(cases())
         self.assertEqual(len(tasks), 264)

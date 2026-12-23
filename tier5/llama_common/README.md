@@ -138,8 +138,10 @@ python3 reference.py --bundle "$BUNDLE" --ids 0 12 24
 ```
 
 Use `--ids 0 3 12 15 24` for a short pilot with FP16/BF16 batches 1 and 4
-and FP8 batch 1. Each sample runs one complete generation. Use
-`--vector-add-warmup true` to run the optional warmer before generation. There is no target warmup. The host
+and FP8 batch 1. Each sample runs one complete generation. The
+`--vector-add-warmup` flag and the direct `BENCH_PARAM_vector_add_warmup`
+setting accept only literal `true` or `false` (default). When enabled,
+the warmer runs before generation. There is no target warmup. The host
 checks every logit for finiteness and each row for variation, recomputes
 all argmax decisions and requires repeated token IDs and maxima to agree.
 It cannot detect a consistent error earlier in the model by itself. Use

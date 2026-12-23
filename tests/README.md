@@ -5,6 +5,11 @@ signed inter-dispatch gaps, and rejection of split queues and misplaced
 warmers, validates resumed and reused traces, and checks all 272 relaunch
 configurations in the CI dispatch calibration step. It does not require a GPU.
 
+`python3 tests/empty_wave_sequence.py` checks the launch manifest, single-wave
+entry instruction and trace extraction with synthetic inputs. On a ROCm build
+host, `make -C tier1/empty_wave_sequence/hip PLATFORM=rocm all check-isa`
+checks the kernel entry embedded in the executable without running a GPU.
+
 `python3 tests/collect_empty_kernel_fence.py` checks the raw packet header
 proof, including scope encoding, invariant packet bits, and readback order.
 

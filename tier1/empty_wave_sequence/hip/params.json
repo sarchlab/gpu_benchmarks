@@ -1,0 +1,30 @@
+{
+  "benchmark": "empty_wave_sequence",
+  "tier": 1,
+  "suite": "microbench",
+  "platforms": ["rocm"],
+  "description": "Launch one wave of s_endpgm repeatedly in a single gfx942 process. Compare per-launch synchronization with one wait at the end.",
+  "scaling_param": {
+    "name": "launch_count",
+    "description": "Consecutive launches in one sequence. Each dispatch uses one 64-thread workgroup.",
+    "type": "int",
+    "values": [16384]
+  },
+  "non_scaling_params": [
+    {
+      "name": "sync_mode",
+      "description": "Record and wait for a stop event after each launch or only after the sequence.",
+      "type": "enum",
+      "default": "each",
+      "values": ["each", "end"]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the vector-add warmer once before the sequence.",
+      "type": "enum",
+      "default": "true",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["empty_wave"]
+}

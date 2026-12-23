@@ -67,15 +67,21 @@ def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def dispatches(paths, case, repetition):
+def dispatches(paths, case, repetition, *, sole_kernel=None):
     """Validate a process's trace, retaining signed gaps and raw timestamps."""
+    symbols = SYMBOLS if sole_kernel is None else {sole_kernel: "A"}
     targets, warmers = [], []
+    last_setup_id = -1
     for path in paths:
         with path.open(newline="") as stream:
             for row in csv.DictReader(stream):
                 name = row["Kernel_Name"].partition("(")[0]
-                if name in SYMBOLS:
+                if name in symbols:
                     targets.append((path, row))
+                elif sole_kernel is not None:
+                    # The single-wave trace allows setup before the sequence,
+                    # but no other dispatch from the first launch onward.
+                    last_setup_id = max(last_setup_id, int(row["Dispatch_Id"]))
                 if name == "bench_warmer_kernel":
                     warmers.append((path, row))
     count = launch_count(case)
@@ -87,10 +93,12 @@ def dispatches(paths, case, repetition):
     trace, agent, queue = identities.pop()
     targets.sort(key=lambda pair: int(pair[1]["Dispatch_Id"]))
     sequence = case.get("launch_sequence", "A" * count)
-    observed = "".join(SYMBOLS[r["Kernel_Name"].partition("(")[0]] for _, r in targets)
+    observed = "".join(symbols[r["Kernel_Name"].partition("(")[0]] for _, r in targets)
     if observed != sequence:
         raise ValueError(f"expected sequence {sequence}, got {observed}")
     ids = [int(r["Dispatch_Id"]) for _, r in targets]
+    if sole_kernel is not None and last_setup_id >= ids[0]:
+        raise ValueError(f"unexpected dispatch in {sole_kernel} sequence")
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate empty dispatch IDs")
     first_start = min(int(r["Start_Timestamp"]) for _, r in targets)

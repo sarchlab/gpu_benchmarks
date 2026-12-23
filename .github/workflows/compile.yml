@@ -83,6 +83,7 @@ jobs:
           python3 tests/collect_rocm.py
           python3 tests/collect_block_handoff.py
           python3 tests/collect_empty_kernel_relaunch.py
+          python3 tests/empty_wave_sequence.py
           python3 tests/hipblaslt_trace.py
           python3 tests/rocblas_trace.py
           make -C tier3/rocblas cases.inc

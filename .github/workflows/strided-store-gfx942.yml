@@ -36,6 +36,8 @@ on:
       - 'tests/instruction_sequence_isa.py'
       - 'tier1/loop_wait/hip/**'
       - 'tier1/empty_kernel/hip/**'
+      - 'tier1/empty_wave_sequence/hip/**'
+      - 'tests/empty_wave_sequence_isa.py'
       - 'scripts/loop_wait_layout_plan.py'
       - 'tests/loop_wait_layout_*.py'
       - 'scripts/cu_issue_plan.py'
@@ -60,6 +62,15 @@ jobs:
           /opt/rocm/lib/llvm/bin/llvm-objdump --version
       - name: Verify lane-wise native atomic operations
         run: make -C tier1/atomic_operations/hip PLATFORM=rocm all check-isa
+      - name: Verify the single-wave entry and reject invalid sequences before GPU setup
+        run: |
+          make -C tier1/empty_wave_sequence/hip PLATFORM=rocm all check-isa
+          for setting in launch_count=0 launch_count=1048577 launch_count=12a sync_mode=invalid; do
+            if env "BENCH_PARAM_${setting}" tier1/empty_wave_sequence/hip/empty_wave_sequence >/tmp/wave.log 2>&1; then
+              exit 1
+            fi
+            grep -F "${setting%=*} must be" /tmp/wave.log
+          done
       - name: Build the empty-dispatch host and AQL code object
         run: make -C tier1/empty_kernel/hip PLATFORM=rocm CFLAGS="-O3 -std=c++14 --offload-arch=gfx942"
       - name: Build the gfx942 executable; inspect both code objects and the host's device target

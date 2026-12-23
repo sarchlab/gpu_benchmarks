@@ -168,9 +168,18 @@ gpubench run --benchmark cuda_nbody --scaling-values 256 --param timesteps=10 \
   The `.trace.xz` files are intermediates and can be deleted afterwards.
 - `--trace-sample` (live block sampling) is `v1`-only.
 
-`scripts/trace_collect.py` uses this mode to trace every successful
-configuration of a timing DB and records the size of each stage (raw text,
-`.trace.xz`, `.tracez`); see its `--help`.
+`scripts/trace_collect.py` uses this mode to trace successful configurations
+from a timing DB and records the size of each stage (raw text, `.trace.xz`,
+`.tracez`). The trace ID is independent of the timing warmup setting.
+
+Standalone `trace_collect.py`, `report.py` and `simulation_run.py` (selection
+and demo checks) use one timing mode across benchmarks and profilers.
+They select warmed timings automatically when every tagged run is warmed.
+In a mixed database they use unwarmed timings by default and print how to
+select the other mode. Pass `--vector-add-warmup true` or
+`--vector-add-warmup false` to choose explicitly. Untagged timings are
+retained only for workloads with no tagged run. `scripts/run_all.py` always
+passes an explicit setting, defaulting to `false`.
 
 ## Step 3: Output Structure
 

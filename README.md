@@ -172,6 +172,11 @@ full timing configuration, including the warmup setting. To match older
 warmed runs, pass `--vector-add-warmup true`. NVBit capture still forces
 the warmer off after selection.
 
+The H100 pipeline (`scripts/run_all.py`) defaults to off for checks, profiling,
+trace selection and reporting. Pass `--vector-add-warmup true` to use warmed
+timings throughout. The [standalone timing readers](docs/trace_collection.md)
+also recognize older warmed-only databases automatically.
+
 Gap CSVs have only a header without warmers, and
 DSL and generation report a null warmer gap. CPU verification, required
 primers, algorithm stages and synchronization are independent of this flag.
@@ -199,8 +204,9 @@ Each exported case records whether the raw trace showed a vector-add warmer
 completing before the first target on its GPU. Explicitly contradictory
 warmup settings, inconsistent launches and ambiguous submission order reject
 that case; templates lacking historical warmup metadata provide no evidence
-of the old warmup state. A template explicitly marked as warmed cannot be
-used for an unwarmed case. The export reports rejected and incomplete cases
+of the old warmup state. For a template explicitly marked as warmed, collect
+with `--vector-add-warmup true`. For the default collection, use a compatible
+template without a warmed requirement. The export reports rejected and incomplete cases
 while preserving valid cases. All raw measurements remain available.
 Coverage follows the hardware manifests: dedicated MGPUSim campaigns such
 as the extended cache-line stride and loop-head layout sweeps have additional

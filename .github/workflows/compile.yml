@@ -80,6 +80,7 @@ jobs:
       - name: Test dispatch calibration export
         run: |
           python3 tests/vector_add_warmup.py
+          python3 tests/timing_warmup.py
           python3 tests/export_dispatch_reference.py
           python3 tests/collect_rocm.py
           python3 tests/collect_block_handoff.py

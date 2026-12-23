@@ -64,6 +64,12 @@ class TraceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.parse()
 
+    def test_reject_invalid_initial_warmup(self):
+        for value in (None, "false", 0, 1):
+            self.events[1]["params"]["vector_add_warmup"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "repetition 1"):
+                self.parse()
+
     def test_reject_unverified(self):
         self.events[2]["params"]["verification"] = "skipped"
         with self.assertRaises(ValueError):

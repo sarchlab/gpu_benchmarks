@@ -105,15 +105,17 @@ def selected():
     return out
 
 
-def measured():
+def measured(warmup='false'):
     """{(benchmark, scaling value)} with a successful profiler run in the ground-truth database."""
     if not os.path.isfile(GT_DB):
         return set()
     con = sqlite3.connect('file:%s?mode=ro' % GT_DB, uri=True)
-    rows = con.execute("SELECT DISTINCT benchmark, scaling_param_value FROM runs"
-                       " WHERE status IN ('ok', 'no_data')").fetchall()
+    rows = con.execute("SELECT DISTINCT tier, benchmark, scaling_param_name, scaling_param_value,"
+                       " non_scaling_params_json FROM runs WHERE status IN ('ok', 'no_data')").fetchall()
     con.close()
-    return set((b, tc.fmt_value(tc.canon(v))) for b, v in rows)
+    timing = tc.TimingFilter(GT_DB, warmup)
+    return {(b, tc.fmt_value(v)) for t, b, sp, v, ns in rows
+            if timing.accepts(tc.Config(t, b, sp, v, json.loads(ns or '{}')))}
 
 
 def compile_all(log):
@@ -132,15 +134,16 @@ def compile_all(log):
     return failed
 
 
-def check(log):
+def check(log, warmup='false'):
     """Compile, then run one small configuration of every benchmark that has new ones."""
     failed = compile_all(log)
-    done = measured()
+    done = measured(warmup)
     db = os.path.join(HERE, 'tmp', 'run_all_check.db')
     os.makedirs(os.path.dirname(db), exist_ok=True)
     if os.path.exists(db):
         os.remove(db)
     base = [GPUBENCH, 'run', '--platform', tc.PLATFORM, '--reps', '1', '--timeout', '300', '--db', db]
+    base += ['--vector-add-warmup', warmup]
     runs = []
     for tier, bench, _, values in selected():
         new = [v for v in values if (bench, v) not in done]
@@ -167,22 +170,23 @@ def check(log):
     return 1 if failed else 0
 
 
-def commands(step):
+def commands(step, warmup='false'):
+    timing = ['--vector-add-warmup', warmup]
     py = sys.executable or 'python3'
     return {
         'profile': [GPUBENCH, 'run', '--platform', tc.PLATFORM, '--params-file', tc.SELECTION_FILE, '--reps', '3',
                     '--profilers', 'event,nsys,ncu', '--timeout', '300', '--db', GT_DB, '--resume',
-                    '--continue-on-error'],
+                    '--continue-on-error'] + timing,
         'tensor': [GPUBENCH, 'run', '--platform', tc.PLATFORM, '--tier', '1', '--benchmark', 'tensor_throughput',
-                   '--reps', '3', '--profilers', 'nsys', '--db', TENSOR_DB, '--resume', '--continue-on-error'],
+                   '--reps', '3', '--profilers', 'nsys', '--db', TENSOR_DB, '--resume', '--continue-on-error'] + timing,
         'trace': [py, os.path.join('scripts', 'trace_collect.py'), 'run', '--tiers', TIERS, '--timeout', '1800',
-                  '--retry-timeouts'],
+                  '--retry-timeouts'] + timing,
         'simulate': [py, os.path.join('scripts', 'simulation_run.py'), 'run', '--tiers', TIERS],
-        'report': [py, os.path.join('scripts', 'report.py')],
+        'report': [py, os.path.join('scripts', 'report.py')] + timing,
     }[step]
 
 
-def run(log, first):
+def run(log, first, warmup='false'):
     t0 = time.time()
     results = []
     try:
@@ -194,7 +198,7 @@ def run(log, first):
             else:
                 if step == 'profile' and os.path.isfile(GT_DB):
                     shutil.copy2(GT_DB, GT_DB + '.before_' + dt.datetime.now().strftime('%Y%m%d_%H%M%S'))
-                rc, _ = log.run(commands(step))
+                rc, _ = log.run(commands(step, warmup))
             results.append((step, rc, time.time() - t))
             log.say('===== %s finished, exit code %d, %s' % (step, rc, tc.hms(time.time() - t)))
     except KeyboardInterrupt:
@@ -211,10 +215,11 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
     ap.add_argument('mode', choices=['check', 'run'])
+    tc.add_warmup_argument(ap, default='false')
     ap.add_argument('--from', dest='first', choices=STEPS, default=STEPS[0], help='run: first step')
     a = ap.parse_args()
     log = Log()
-    return check(log) if a.mode == 'check' else run(log, a.first)
+    return check(log, a.vector_add_warmup) if a.mode == 'check' else run(log, a.first, a.vector_add_warmup)
 
 
 if __name__ == '__main__':

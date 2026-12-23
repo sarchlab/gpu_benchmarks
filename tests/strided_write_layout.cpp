@@ -24,6 +24,13 @@ int main()
     assert(strides.size() == 70);
     for (uint32_t stride : {2u, 6u, 260u, 512u, 8192u, 1048576u}) assert(!supported_stride(stride));
 
+    for (unsigned stride = 128; stride <= 32768; stride += 128) {
+        const StoreLayout layout{stride, 16, false};
+        assert(layout.bytes() == 63 * stride + store_bytes);
+        for (unsigned lane = 0; lane < wave_size; ++lane)
+            assert(layout.offset(15, lane) == lane * stride);
+    }
+
     size_t largest_image = 0;
     bool lane_gap_at_1024 = false, wave_gap_at_1024 = false;
     for (uint32_t stride : strides) {

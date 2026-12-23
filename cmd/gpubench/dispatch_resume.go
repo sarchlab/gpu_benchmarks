@@ -23,7 +23,7 @@ func validateDispatchResume(root, dest string, cases []dispatchCase, metadata ma
 		return err
 	}
 	if !bytes.Equal(bytes.TrimSpace(oldPlan), plan) {
-		return fmt.Errorf("resume plan differs: use the original tier, benchmark and warmup options")
+		return fmt.Errorf("resume plan differs: use the original tier, benchmark, selection and warmup options")
 	}
 	var saved struct {
 		Verification string       `json:"cpu_verification"`

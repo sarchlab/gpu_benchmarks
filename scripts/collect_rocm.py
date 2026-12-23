@@ -188,6 +188,9 @@ def main():
     parser.add_argument("--clock-mhz", type=int, default=1680, help="verified minimum and maximum GFX clock")
     parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="collection directory (automatically resumes an existing campaign)")
     parser.add_argument("--cpu-verify", choices=("on", "off"), default="off", help="run CPU output verification (default: off)")
+    parser.add_argument("--full", action="store_true", help="restore all MI300X calibration configurations")
+    parser.add_argument("--include-cache-lines", action="store_true",
+                        help="add the separate MI300X global read and shared write stride sweeps")
     parser.add_argument("--tier", choices=("1", "2"))
     parser.add_argument("--benchmark")
     parser.add_argument("--reps", type=int, default=7)
@@ -200,12 +203,20 @@ def main():
         if not shutil.which(tool):
             parser.error(f"required executable missing: {tool}")
     index, bdf, name = select_gpu(args.gpu)
+    mi300x = "MI300X" in name.upper()
+    if args.include_cache_lines and (not mi300x or args.tier == "2" or
+                                     args.benchmark not in (None, "strided_read", "strided_write")):
+        parser.error("--include-cache-lines requires MI300X strided_read or strided_write")
     with tempfile.TemporaryDirectory() as build:
         binary = Path(build) / "gpubench"
         subprocess.run(["go", "build", "-o", str(binary), "./cmd/gpubench"], cwd=ROOT, check=True)
         command = [str(binary), "collect-dispatches", "--calibration", "--output", str(output / "collection"),
                    "--reps", str(args.reps), "--cpu-verify", args.cpu_verify,
                    "--vector-add-warmup", args.vector_add_warmup]
+        if mi300x and not args.full:
+            command.append("--mi300x-compact")
+        if args.include_cache_lines:
+            command.append("--include-cache-lines")
         for flag in ("tier", "benchmark", "timeout"):
             if getattr(args, flag) is not None:
                 command.extend(["--" + flag, str(getattr(args, flag))])

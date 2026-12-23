@@ -13,7 +13,8 @@ make -C tier1/instruction_sequence/hip PLATFORM=rocm all check-isa
 python3 scripts/collect_rocm.py --gpu 0 --tier 1 --benchmark instruction_sequence --cpu-verify on --reps 7 --output iseq-results
 ```
 
-The manifest collects 1,152 dependency_chain configurations. Each launches one
+The MI300X command selects 837 configurations. Add `--full` for all 1,152
+dependency_chain configurations in the manifest. Each launches one
 workgroup of 1, 4 or 16 wave64s with 1,024, 4,096 or 16,384 iterations. The
 producer and consumer are separated by 0, 1, 2, 3, 4, 8, 16 or 64 independent
 v_add_u32 instructions (v_lshlrev_b32 for valu_valu). These read constants

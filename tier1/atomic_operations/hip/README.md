@@ -51,6 +51,10 @@ make -C tier1/atomic_operations/hip PLATFORM=rocm all check-isa
 python3 scripts/collect_rocm.py --gpu 0 --benchmark atomic_operations --cpu-verify on --output atomic-results
 ```
 
+The MI300X command selects 434 configurations. Add `--full` for all 441
+when building a complete reference, including the seven shared-address
+stress cases at 4,096 blocks and 512 operations per thread.
+
 Use the median target dispatch duration from the rocprofv3 kernel traces.
 Exclude warming, copies and setup. The executable embeds the same
 `atomic_operations.hsaco` used by the simulator. Example for one case:

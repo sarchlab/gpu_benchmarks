@@ -5,6 +5,11 @@ import itertools
 import json
 from pathlib import Path
 
+if __package__:
+    from .mi300x_selection import select_cases
+else:
+    from mi300x_selection import select_cases
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -28,6 +33,7 @@ def cases(warmup="false"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
+    parser.add_argument("--full", action="store_true", help="emit every CU issue configuration")
     args = parser.parse_args()
-    for row in cases(args.vector_add_warmup):
+    for row in select_cases(cases(args.vector_add_warmup), full=args.full):
         print(json.dumps(row, separators=(",", ":")))

@@ -1,4 +1,5 @@
 #include "../../../common_hip/bench_timing.h"
+#include "../../../common_hip/strided_lines.h"
 #include "../../../common_hip/strided_page.h"
 
 #include "store_layout.h"
@@ -33,14 +34,15 @@ static uint32_t parameter(const char *name, uint32_t fallback,
     fail((std::string("Unsupported value for ") + name).c_str());
 }
 
-static uint32_t stride_parameter(bool page)
+static uint32_t stride_parameter(bool page, bool lines)
 {
     const char *value = getenv("BENCH_PARAM_lane_stride_bytes");
-    if (!value) return page ? 524288 : 4;
+    if (!value) return page ? 524288 : lines ? 128 : 4;
     char *end = nullptr;
     const unsigned long parsed = std::strtoul(value, &end, 10);
-    if (end == value || *end != '\0' || (page ? !strided_page::valid_stride(parsed) : !supported_stride(parsed)) ||
-        std::to_string(parsed) != value) {
+    const bool valid = lines ? strided_lines::valid_stride(parsed) :
+                       page ? strided_page::valid_stride(parsed) : supported_stride(parsed);
+    if (end == value || *end != '\0' || !valid || std::to_string(parsed) != value) {
         fail("Unsupported value for BENCH_PARAM_lane_stride_bytes");
     }
     return static_cast<uint32_t>(parsed);
@@ -65,9 +67,11 @@ int main()
     const bool nt = setting("BENCH_PARAM_cache_policy", "T", "NT");
     const bool private_waves = setting("BENCH_PARAM_wave_layout", "shared", "private");
     const bool tile = tile_sweep();
-    const bool page = !tile && setting("BENCH_PARAM_sweep", "bytes", "page");
-    uint32_t stride = stride_parameter(page);
+    const bool lines = strided_lines::enabled();
+    const bool page = !tile && !lines && setting("BENCH_PARAM_sweep", "bytes", "page");
+    uint32_t stride = stride_parameter(page, lines);
     uint32_t count = parameter("BENCH_PARAM_writes_per_lane", 512, {1, 8, 64, 512});
+    if (lines && private_waves) fail("Cache-line sweep requires shared waves");
     if (page && (!private_waves || (count != 64 && count != 512)))
         fail("Page sweep requires private waves and 64 or 512 writes");
     parameter("BENCH_PARAM_num_blocks", 1, {1});
@@ -145,7 +149,8 @@ int main()
              "\"verification\":\"%s\"%s",
              waves, stride, count, private_waves ? "private" : "shared", nt ? "NT" : "T", pitch,
              threads, bench_verification_label("full_cpu_v1"),
-             tile ? t.metadata().c_str() : page ? ",\"sweep\":\"page\"" : "");
+             tile ? t.metadata().c_str() : lines ? ",\"sweep\":\"cache_lines\"" :
+             page ? ",\"sweep\":\"page\"" : "");
     bench_emit_iter(kernel_name, 0, &lap, params);
     bench_emit_summary(lap.gpu_ms);
 }

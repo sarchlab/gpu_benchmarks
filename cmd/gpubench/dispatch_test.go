@@ -178,3 +178,22 @@ func TestDispatchVerificationMode(t *testing.T) {
 		}
 	}
 }
+
+func TestMI300XPlanResume(t *testing.T) {
+	atomic := discoverBenchmarks("../..", nil, "", "atomic_operations", "rocm")
+	full, err := dispatchPlan(atomic, "false", dispatchSelection{})
+	if err != nil || len(full) != 441 {
+		t.Fatalf("full plan: %d cases, %v", len(full), err)
+	}
+	compact, err := dispatchPlan(atomic, "false", dispatchSelection{compact: true})
+	if err != nil || len(compact) != 434 {
+		t.Fatalf("compact plan: %d cases, %v", len(compact), err)
+	}
+	dir := t.TempDir()
+	if err := writeDispatchJSON(filepath.Join(dir, "plan.json"), full); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDispatchResume(".", dir, compact, nil); err == nil || !strings.Contains(err.Error(), "plan differs") {
+		t.Fatalf("expected plan mismatch before checking metadata, got %v", err)
+	}
+}

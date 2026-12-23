@@ -35,7 +35,7 @@ here.
 | `lane_stride_bytes` | 0, 4 (default), multiples of 4 through 256, 1024, 2048, 4096, 16384, 524288 |
 | `cache_policy` | T (default), NT |
 | `wave_layout` | shared (default), private |
-| `vector_add_warmup` | true (default), false |
+| `vector_add_warmup` | false (default), true |
 
 The full sweep has 5,600 timing points: 2,800 per wave layout. With one wave the
 two layouts store to the same addresses, so those 560 pairs are a

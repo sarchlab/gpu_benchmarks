@@ -83,9 +83,10 @@ An exported source tree needs `--source-revision <40-character git SHA>`.
 Run the same command to resume. Records include the campaign metadata, clock
 readbacks, raw rocprofv3 kernel traces and `samples.csv`. The collector sets
 both GFX limits to 1680 MHz, verifies each configuration and collects seven
-fresh processes per case with the vector-add warmer. Timing uses only the
-target dispatch after a completed warmer. Failed runs retain a diagnostic
-directory and do not count toward the seven.
+fresh processes per case. The collector skips vector-add warmup by default.
+Pass `--vector-add-warmup true` to require a completed warmer before the
+target. Timing uses only the target dispatch in both modes. Failed runs
+retain a diagnostic directory and do not count toward the seven.
 
 Set `BENCH_PARAM_sweep=page` and `BENCH_PARAM_wave_layout=private`. For a
 2 MiB-aligned base, a lane accesses `wave * pitch + lane * stride`, with
@@ -117,7 +118,8 @@ python3 scripts/collect_strided_page.py --sweep tile --plan
 python3 scripts/collect_strided_page.py --sweep tile --gpu 0 --output tile-results
 ```
 
-The same resume, verification, vector-add warmup and clock rules apply.
+Tile collection also skips vector-add warmup by default and accepts
+`--vector-add-warmup true`. The same resume, verification and clock rules apply.
 The separate plan has 496 configurations per operation. It leaves the
 byte grid in `params.json` and the default page plan unchanged.
 

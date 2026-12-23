@@ -10,7 +10,7 @@
  *
  * Each selected direction is copied EXACTLY ONCE and timed with HIP events
  * (device time) and host wall-clock; there is no in-program warmup or
- * iteration loop. When BENCH_PARAM_vector_add_warmup is on (default), a
+ * iteration loop. When BENCH_PARAM_vector_add_warmup is on, a
  * vector-add warmer runs immediately before each timed copy, intended to
  * raise clocks and disturb cache state. Qualify the resulting state on the
  * target. Repetition is the harness's job (gpubench --reps).

@@ -38,7 +38,7 @@ static hipError_t execute(const Case& c, void* work, size_t& bytes, uint32_t* in
 }
 
 static void run(bench_timer_t& timer, const Case& c, int repeats, bool sweep) {
-    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup(!sweep);
+    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup();
     const auto data = generate(c);
     const auto expected = verify ? reference(c,data) : std::vector<uint32_t>();
     std::vector<uint32_t> actual(c.output_size());

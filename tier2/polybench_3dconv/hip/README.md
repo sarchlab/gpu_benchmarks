@@ -56,7 +56,7 @@ identifies the restored operator without declaring an inert execution control.
 |---|---:|---|
 | `BENCH_PARAM_size` / `--size` | 128 | 25 volume dimensions from 16 to 512; N≥3 and N³ must fit signed integer indexing |
 | `BENCH_PARAM_block_size` / `--block_size` | 8 | Cubic block side; manifest fixes 8 (512 threads), custom positive values must satisfy the selected device's launch limits |
-| `BENCH_PARAM_vector_add_warmup` | true | Fixed per harness run; optional untimed warmer before the measured stencil |
+| `BENCH_PARAM_vector_add_warmup` | false | Fixed per harness run; optional untimed warmer before the measured stencil |
 
 The declared sweep now has 25 configurations, rather than 75 combinations
 with the old filter-size parameter. Environment variables override command-line

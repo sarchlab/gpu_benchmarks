@@ -64,7 +64,7 @@ stays `≤ BIN_DEPTH`.
 
 The kernel sequence runs **exactly once** per process execution (see the root
 README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed run, so it is measured
 cold-cache at a boosted clock. Repetition = `gpubench run --reps N`.
 
@@ -76,7 +76,7 @@ cold-cache at a boosted clock. Repetition = `gpubench run --reps N`.
 | `BENCH_PARAM_lattice_dim` | Lattice side nx=ny=nz (multiple of 8) | 144 |
 | `BENCH_PARAM_grid_spacing` | Lattice spacing h (Å); 0.5 keeps BIN_LENGTH/(8h)=1 | 0.5 |
 | `BENCH_PARAM_cutoff_radius` | Interaction cutoff (Å) | 12.0 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 The declared sweep fixes `grid_spacing` at 0.5, selecting the integral
 `BIN_LENGTH/(8h)` neighbor-list branch. Other manually supplied spacings follow
@@ -164,7 +164,7 @@ cutoff boundaries, invalid references and simulated thread-creation failures.
 GPU checks corrupt the actual measured device output before download, including
 the last logical point, NaN, multiple errors and partial-region boundaries.
 Both warmer settings and unavailable-reference failure are checked. The sweep
-runs all 120 declared atom/grid/cutoff combinations with the default warmer;
+runs all 120 declared atom/grid/cutoff combinations with the warmer enabled;
 every process, including complete verification, must finish within 60 seconds.
 Other hosts and AMD still require separate qualification.
 

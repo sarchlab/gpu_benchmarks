@@ -25,7 +25,7 @@ the end of each bundle to validate every value; writes drain before completion.
   supplies the expected value in a register so the identical checks still run.
   Removing or replacing payload instructions also changes the instruction
   footprint; the time difference includes that effect.
-- `vector_add_warmup` enables the suite's standard untimed warmer (default true).
+- `vector_add_warmup` enables the suite's standard untimed warmer (default false).
   Use false when comparing with a simulator that reproduces the input copies
   and omits the warmer.
 

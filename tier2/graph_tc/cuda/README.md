@@ -51,7 +51,7 @@ make CUDA_ARCH=sm_90     # H100
 | `BENCH_PARAM_vertices` | 16384 | Number of vertices |
 | `BENCH_PARAM_avg_degree` | 32 | Average degree per vertex |
 | `BENCH_PARAM_block_size` | 256 | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | true | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is |
+| `BENCH_PARAM_vector_add_warmup` | false | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is |
 
 `BENCH_PARAM_verify=false` (also `0`/`skip`) skips CPU verification — an
 undeclared debug knob, not a sweep parameter in `params.json`. The CPU check

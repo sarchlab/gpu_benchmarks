@@ -47,7 +47,7 @@ It uses the shared headers from `../../../common_cuda`.
 | `BENCH_PARAM_num_blocks` | 1 | Grid blocks |
 | `BENCH_PARAM_threads_per_block` | 256 | Threads per block; complete native waves only |
 | `BENCH_PARAM_shuffle_variant` | `shfl_xor` | One table variant, or manual `all` |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Optional clock/cache warmer before each timed variant |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Optional clock/cache warmer before each timed variant |
 
 The Cartesian manifest includes only the four individual variants: 29 operation
 counts × four block sizes × four variants = 464 configurations. `all` remains

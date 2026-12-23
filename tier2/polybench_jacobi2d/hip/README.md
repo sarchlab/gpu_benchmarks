@@ -37,7 +37,7 @@ make PLATFORM=rocm
 
 `BENCH_PARAM_n` and `BENCH_PARAM_tsteps` override the corresponding CLI flags. Repeated CLI flags keep their first value. Malformed values, unknown flags, `n < 3`, `n > 46340`, and nonpositive or out-of-int-range timesteps fail before device initialization. The cell-index bound is `n*n <= INT_MAX`; device geometry and allocation checks may impose tighter limits. Manually admitted sizes outside the manifest are not covered by the declared H100 collection domain.
 
-One entry vector-add warmer runs after input uploads and before the complete algorithm. Set `BENCH_PARAM_vector_add_warmup=false` to disable it. It is intended cache/clock preparation, without a cache-residency or clock guarantee. Each process executes the requested algorithm once; use the harness's `--reps` for separate executions.
+Set `BENCH_PARAM_vector_add_warmup=true` to run the optional entry warmer after input uploads and before the complete algorithm. It is intended cache/clock preparation, without a cache-residency or clock guarantee. Each process executes the requested algorithm once; use the harness's `--reps` for separate executions.
 
 ## Timing and interpretation
 

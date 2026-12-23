@@ -69,7 +69,7 @@ are checked. Device block, grid and shared-memory limits are checked before
 allocation. An integer-admissible manual configuration is not a hardware or
 runtime qualification. Host/device/reference allocation failure returns nonzero.
 
-`BENCH_PARAM_vector_add_warmup=true` is the default; `false` disables the entry
+`BENCH_PARAM_vector_add_warmup=false` is the default. Set it to `true` to enable the entry
 warmer. It is a harness measurement control, not a workload sweep dimension.
 The declared profile remains 20 sizes × three pyramid heights at 360 steps.
 

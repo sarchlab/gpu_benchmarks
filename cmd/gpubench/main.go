@@ -216,7 +216,7 @@ func main() {
 	runCmd.Flags().String("timeout", "", "Timeout secs (default: 60)")
 	runCmd.Flags().String("scaling-values", "", "Override values (csv)")
 	runCmd.Flags().StringArray("param", nil, "Pin a non-scaling param to one of its declared values: name=value (repeatable; requires --benchmark)")
-	runCmd.Flags().String("vector-add-warmup", "", "Override cold-cache warmer for all benchmarks: true/false (default: per-benchmark, true)")
+	runCmd.Flags().String("vector-add-warmup", "", "Override the manifest vector-add warmer (true/false, default false)")
 	runCmd.Flags().Bool("dry-run", false, "Dry run")
 	runCmd.Flags().Bool("continue-on-error", false, "Continue on error")
 	runCmd.Flags().Bool("verbose", false, "Verbose output")

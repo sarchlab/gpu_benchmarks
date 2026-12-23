@@ -117,7 +117,7 @@ static void run(const Case& c, int repeats, bool sweep, bench_timer_t* timer) {
     input.fill(1);
     weight.fill(2, 1);
     if (add) residual.fill(3);
-    const bool warm = bench_vector_add_warmup(!sweep);
+    const bool warm = bench_vector_add_warmup();
     for (int i = 0; i < repeats; ++i) {
         out.clear();
         added.clear();

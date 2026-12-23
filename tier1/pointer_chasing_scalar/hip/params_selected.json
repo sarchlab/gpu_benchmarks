@@ -48,9 +48,9 @@
       "name": "vector_add_warmup",
       "description": "When true, run the clock/cache warmer BEFORE the untimed pointer-chase primer. False skips only the warmer. The timed chase always follows the primer: an explicit resident-cache entry exception.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
-        "true"
+        "false"
       ]
     }
   ],

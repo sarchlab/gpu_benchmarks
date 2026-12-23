@@ -1130,7 +1130,7 @@ func cmdRun(args runArgs) int {
 		}
 	}
 
-	// Measurement-param override (applies globally to every tier1/tier2 benchmark
+	// Measurement-param override (applies globally to every benchmark
 	// that declares it; benchmarks without the param are unaffected).
 	measurementOverrides := map[string]string{}
 	if args.vectorAddWarmup != "" {

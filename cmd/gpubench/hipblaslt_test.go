@@ -35,8 +35,8 @@ func TestHipblasLtSweep(t *testing.T) {
 	dtypes := map[string]int{}
 	for _, cfg := range configs {
 		ns := cfg.NSDict
-		if ns["vector_add_warmup"] != "true" {
-			t.Fatal("missing default warmer")
+		if ns["vector_add_warmup"] != "false" {
+			t.Fatal("expected the warmer to default to false")
 		}
 		k := fmt.Sprintf("%s\t%s\t%s\t%s\t%v", ns["shape"], ns["dtype"], ns["transpose"], ns["epilogue"], ns["batch_count"])
 		row := fmt.Sprintf("%v\t%s", cfg.ScalingValue, k)
@@ -57,12 +57,12 @@ func TestHipblasLtSweep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrow := generateConfigs(pinned, true, []interface{}{float64(1)}, map[string]string{"vector_add_warmup": "false"})
+	narrow := generateConfigs(pinned, true, []interface{}{float64(1)}, map[string]string{"vector_add_warmup": "true"})
 	if len(narrow) != 4 {
 		t.Fatalf("got %d FP8 LLM sizes at S=1", len(narrow))
 	}
 	for _, cfg := range narrow {
-		if cfg.NSDict["transpose"] != "NT" || cfg.NSDict["vector_add_warmup"] != "false" {
+		if cfg.NSDict["transpose"] != "NT" || cfg.NSDict["vector_add_warmup"] != "true" {
 			t.Fatal(cfg)
 		}
 	}

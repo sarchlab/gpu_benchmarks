@@ -69,7 +69,7 @@ actual device geometry limits are checked. Ambient must be finite and nonzero
 values must remain finite and nonzero after FP32 conversion. Allocation or
 reference failure returns nonzero.
 
-`BENCH_PARAM_vector_add_warmup=true` (default) runs the shared warmer once before
+`BENCH_PARAM_vector_add_warmup=true` runs the shared warmer once before
 the trajectory. Steps then depend on one another without additional warmers.
 Set it to `false` to disable that entry warmer. GPU allocations use 12*N³ bytes;
 peak host vectors use approximately 28*N³ bytes, excluding runtime overhead.

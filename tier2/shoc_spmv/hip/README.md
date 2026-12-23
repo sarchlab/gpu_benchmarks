@@ -43,7 +43,7 @@ if row < NUM_ROWS:
 
 The SpMV kernel is launched and timed **exactly once** per execution — there is
 no in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is
-`true` (default), the vector-add warmer runs immediately before the timed
+`true`, the vector-add warmer runs immediately before the timed
 launch: ~100 ms of sustained load ramps the GPU clock while its final pass
 evicts the last-level cache, so the kernel is measured cold-cache at a boosted
 clock. Repetition is the harness's job: `gpubench run --reps N` re-executes the
@@ -83,7 +83,7 @@ Parameters (env vars override `--flags`):
 |---------|---------|-------------|
 | `BENCH_PARAM_num_rows` | 16384 | Matrix rows (and columns) |
 | `BENCH_PARAM_nnz_per_row` | 32 | Non-zeros per row |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 ## Output Format
 

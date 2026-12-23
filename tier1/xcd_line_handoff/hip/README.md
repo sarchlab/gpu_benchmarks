@@ -36,7 +36,7 @@ For both buffer modes the host initializes the producer to
 `i ^ 0x9e3779b9 ^ 1` and the second allocation to `i ^ 0x9e3779b9`, where
 `i` is the global dword index. A store changes every producer dword, and
 both candidate consumer buffers then have identical contents. The host fills
-the checksum allocation with 0xff before the standard vector-add warmer.
+the checksum allocation with 0xff before the optional vector-add warmer.
 The two dispatches use the suite's synchronized per-kernel timing convention.
 After the consumer, the host verifies every producer dword and every lane sum.
 In read-write mode it also copies back and checks the full control allocation,

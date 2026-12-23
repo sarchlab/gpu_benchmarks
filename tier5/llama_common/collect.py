@@ -155,7 +155,7 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
 def single(benchmark):
     from os import getenv
     folder = getenv("LLAMA_BUNDLE")
-    warmup = getenv("BENCH_PARAM_vector_add_warmup", "true")
+    warmup = getenv("BENCH_PARAM_vector_add_warmup", "false")
     if not folder or warmup not in ("true", "false"):
         raise ValueError("set LLAMA_BUNDLE and use true or false for vector_add_warmup")
     spec = json.loads((HERE.parent/benchmark/"params.json").read_text())

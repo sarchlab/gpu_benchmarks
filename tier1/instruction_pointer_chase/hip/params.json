@@ -51,9 +51,9 @@
     },
     {
       "name": "vector_add_warmup",
-      "description": "Run the default vector-add clock warmer before the chase.",
+      "description": "Run the optional vector-add clock warmer before the chase.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

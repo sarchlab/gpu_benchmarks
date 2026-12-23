@@ -69,7 +69,7 @@ all neighbor indices continue to refer only to real cells.
 |---|---:|---|
 | `BENCH_PARAM_size` / `--size` | 97000 | Real tetrahedral cells |
 | `BENCH_PARAM_block_size` / `--block_size` | 256 | Threads per 1D block |
-| `BENCH_PARAM_vector_add_warmup` | true | Shared entry warmer |
+| `BENCH_PARAM_vector_add_warmup` | false | Shared entry warmer |
 
 Environment values override command-line values. Positive decimal integers are
 required. Block size must be in 1..1024 and fit the selected device; padded

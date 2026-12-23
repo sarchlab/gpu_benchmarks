@@ -29,7 +29,7 @@
       "name": "vector_add_warmup",
       "description": "Run one untimed vector-add warmer before the complete CG algorithm, intended to establish entry clock/cache conditions. Set false to skip it; no cache-state guarantee is implied.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

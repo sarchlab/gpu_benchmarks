@@ -30,9 +30,9 @@
       "name": "vector_add_warmup",
       "description": "Run one entry vector-add warmer after setup and before the complete algorithm; intended cache/clock preparation, not a residency or clock guarantee.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
-        "true"
+        "false"
       ]
     }
   ],

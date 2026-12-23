@@ -124,12 +124,11 @@ static inline void bench_warmer_run(void)
     } while (elapsed_ms < BENCH_WARMER_TARGET_MS);
 }
 
-/* Single runs retain their usual warmer. Sweeps can supply a different
- * default, and an explicit BENCH_PARAM_vector_add_warmup wins in either mode. */
-static inline int bench_vector_add_warmup(bool default_enabled = true)
+/* Skip the extra scratch kernel unless BENCH_PARAM_vector_add_warmup is enabled. */
+static inline int bench_vector_add_warmup(void)
 {
     const char *v = getenv("BENCH_PARAM_vector_add_warmup");
-    if (!v || !*v) return default_enabled;
+    if (!v || !*v) return 0;
     return !(v[0] == '0' || v[0] == 'f' || v[0] == 'F' ||
              v[0] == 'n' || v[0] == 'N');
 }

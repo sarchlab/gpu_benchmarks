@@ -57,7 +57,7 @@
       "name": "vector_add_warmup",
       "description": "Run the clock/cache warmer after input uploads and before the complete two-stage pass. No warmer runs between products; achieved clock/cache state requires target qualification.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

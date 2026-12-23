@@ -36,7 +36,7 @@ tracker](https://github.com/sarchlab/gpu_benchmarks/issues/71).
 
 The pricing kernel is launched and timed **exactly once** per execution — there
 is no in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup`
-is `true` (default), the vector-add warmer runs immediately before the timed
+is `true`, the vector-add warmer runs immediately before the timed
 launch: ~100 ms of sustained load ramps the GPU clock while its final pass
 evicts the last-level cache, so the kernel is measured cold-cache at a boosted
 clock. Repetition is the harness's job: `gpubench run --reps N` re-executes the
@@ -48,7 +48,7 @@ binary in fresh processes.
 |---------|---------|-------------|
 | `BENCH_PARAM_size` | 4194304 | Number of options to price |
 | `BENCH_PARAM_block_size` | 256 | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 ## Files
 

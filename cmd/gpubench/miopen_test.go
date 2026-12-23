@@ -35,7 +35,7 @@ func TestMIOpenSweep(t *testing.T) {
 		ns := cfg.NSDict
 		key := fmt.Sprintf("%s\t%v\t%s", ns["operation"], ns["kernel_size"], ns["solver"])
 		row := fmt.Sprintf("%v\t%s", cfg.ScalingValue, key)
-		if !want[row] || ns["vector_add_warmup"] != "true" {
+		if !want[row] || ns["vector_add_warmup"] != "false" {
 			t.Fatal(row)
 		}
 		delete(want, row)

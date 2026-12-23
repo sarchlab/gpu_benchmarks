@@ -37,7 +37,7 @@ upstream type-punning. No CPU work is included in GPU timing.
 |---|---|---|
 | `BENCH_PARAM_grid_dim` | Cubic dimension | 64 |
 | `BENCH_PARAM_num_timesteps` | Timesteps in the single measured trajectory | 100 |
-| `BENCH_PARAM_vector_add_warmup` | Standard cold-cache clock warmer | true |
+| `BENCH_PARAM_vector_add_warmup` | Standard cold-cache clock warmer | false |
 
 The old `BENCH_PARAM_tau` and `BENCH_PARAM_block_size` overrides are rejected;
 these quantities are fixed or derived by the upstream operator. The manifest

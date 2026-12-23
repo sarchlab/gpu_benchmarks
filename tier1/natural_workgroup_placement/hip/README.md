@@ -3,8 +3,8 @@
 Run `./gpubench run --benchmark natural_workgroup_placement --reps 7` from the
 repository root on gfx942. The manifest covers 18 cases, with 64 through
 1,728 workgroups, each containing 8 × 8 × 8 threads. Every process launches
-the target once on the default stream with the suite's clock warmer enabled
-by default. Leave both CU mask environment variables unset.
+the target once on the default stream. Pass `--vector-add-warmup true` to
+enable the optional clock warmer. Leave both CU mask environment variables unset.
 
 Local thread (0,0,0) reads its wave's full HW_REG_HW_ID and HW_REG_XCC_ID.
 Each kernel result contains a `params.records` array of

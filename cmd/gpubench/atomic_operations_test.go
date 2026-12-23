@@ -44,7 +44,7 @@ func TestAtomicOperationsCalibration(t *testing.T) {
 		key := fmt.Sprintf("%v:%v:%v:%v:%v:%v:%v:%v", c.ScalingValue, p["num_blocks"],
 			p["address_pattern"], p["lane_stride_bytes"], p["sharing_degree"],
 			p["atomic_op"], p["datatype"], p["return_value"])
-		if p["vector_add_warmup"] != "true" || p["threads_per_block"] != float64(256) || !want[key] {
+		if p["vector_add_warmup"] != "false" || p["threads_per_block"] != float64(256) || !want[key] {
 			t.Fatalf("invalid or duplicate configuration: %v", c)
 		}
 		delete(want, key)

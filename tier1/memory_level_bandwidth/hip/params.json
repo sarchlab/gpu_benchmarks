@@ -16,7 +16,7 @@
     {"name": "workgroups", "description": "Workgroups launched, one per CU at most because of the 64 KiB LDS allocation; the number of CUs offered work.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
     {"name": "working_set_mib", "description": "Total bytes swept by all waves, in 1 KiB slabs; each wave owns q or q+1 contiguous slabs.", "type": "int", "default": 24, "values": [2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512]},
     {"name": "burst", "description": "dwordx4 instructions issued between vmcnt(0) waits.", "type": "int", "default": 8, "values": [8, 32]},
-    {"name": "vector_add_warmup", "description": "Use the suite vector-add clock and cache warmer before the timed dispatch.", "type": "enum", "default": "true", "values": ["true", "false"]}
+    {"name": "vector_add_warmup", "description": "Use the suite vector-add clock and cache warmer before the timed dispatch.", "type": "enum", "default": "false", "values": ["true", "false"]}
   ],
   "kernels": [
     "memory_level_bandwidth_read_k8_default",

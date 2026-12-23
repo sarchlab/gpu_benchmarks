@@ -35,7 +35,7 @@ within N rounds, including the terminating no-change round.
 `sssp_snapshot_kernel` and `bellman_ford_kernel` each have an accumulated GPU-event
 and host-lap record. Their summed GPU time is the summary. Allocation, graph
 upload, initial distances, convergence-flag transfers and full CPU verification
-are outside GPU kernel timing. The entry warmer runs once, after initialization
+are outside GPU kernel timing. The optional entry warmer runs once, after initialization
 and before the first snapshot. Data reuse between subsequent kernels is part of
 the algorithm. No extra GPU computation is run for verification.
 
@@ -48,8 +48,8 @@ the algorithm. No extra GPU computation is run for verification.
 | `--block_size` | 256 | Threads per block |
 
 `BENCH_PARAM_vertices`, `BENCH_PARAM_degree` and `BENCH_PARAM_block_size` override
-flags. `BENCH_PARAM_vector_add_warmup` defaults to `true`; `false` disables the
-entry warmer without promising a particular cache/clock state.
+flags. `BENCH_PARAM_vector_add_warmup` defaults to `false`. Set it to `true` to enable
+the optional entry warmer.
 
 Resolved vertices and block size must be positive; degree must be nonnegative.
 An environment degree of zero retains the generator's one-edge-per-vertex case.

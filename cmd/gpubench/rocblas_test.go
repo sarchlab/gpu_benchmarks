@@ -35,7 +35,7 @@ func TestRocBlasSweep(t *testing.T) {
 		ns := cfg.NSDict
 		key := fmt.Sprintf("%s\t%s\t%v", ns["operation"], ns["transpose"], ns["batch_count"])
 		row := fmt.Sprintf("%v\t%s", cfg.ScalingValue, key)
-		if !want[row] || ns["vector_add_warmup"] != "true" {
+		if !want[row] || ns["vector_add_warmup"] != "false" {
 			t.Fatal(row)
 		}
 		delete(want, row)

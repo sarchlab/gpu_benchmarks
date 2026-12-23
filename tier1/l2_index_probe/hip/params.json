@@ -28,7 +28,7 @@
       "name": "vector_add_warmup",
       "type": "enum",
       "description": "Run the clock warmer before copying the ring to the device.",
-      "default": "true",
+      "default": "false",
       "values": ["true", "false"]
     }
   ],

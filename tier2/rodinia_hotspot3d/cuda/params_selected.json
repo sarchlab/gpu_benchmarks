@@ -53,9 +53,9 @@
       "name": "vector_add_warmup",
       "description": "Run the vector-add warmer once before the timed trajectory. Subsequent dependent steps retain their natural cache state. False disables this entry warmer.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
-        "true"
+        "false"
       ]
     }
   ],

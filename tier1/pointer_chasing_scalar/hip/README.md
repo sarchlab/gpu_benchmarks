@@ -90,7 +90,7 @@ Environment values take priority over the positional size:
 | `BENCH_PARAM_measure_laps` | 4 | Requested timed laps, subject to access-count bounds |
 | `BENCH_PARAM_num_accesses` | computed | Explicit timed-access override |
 | `BENCH_PARAM_rng_seed` | 42 | Chain permutation seed |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock/cache warmer before the retained primer |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock/cache warmer before the retained primer |
 
 Array size and node spacing must be multiples of a `uint32_t` word (4 bytes),
 with at least two nodes. The node count and last node's word index must fit

@@ -61,7 +61,7 @@ with a binary search or a different resampling algorithm. Only the untimed CPU
 oracle uses a binary search for the same first qualifying CDF entry.
 
 Initialization, uploads, allocation, CPU verification and downloads are untimed.
-The vector-add warmer runs once after setup and before frame 1; all ten frames
+The optional vector-add warmer runs once after setup and before frame 1; all ten frames
 then keep their natural inter-kernel data reuse. There is no host scan or
 verification download in the measured trajectory. stdout contains six accumulated
 kernel records (ten launches each), followed by their GPU-time sum. Records carry

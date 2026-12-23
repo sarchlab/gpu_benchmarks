@@ -79,7 +79,7 @@ make PLATFORM=rocm
 | `BENCH_PARAM_image_size` | 512 | Image dimension (N×N, rounded up to a multiple of 16) |
 | `BENCH_PARAM_num_iterations` | 100 | SRAD iterations (each runs both kernels) |
 | `BENCH_PARAM_lambda` | 0.5 | Diffusion step size in (0,1) |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Cold-cache calibration before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Cold-cache calibration before the timed run |
 
 After applying environment overrides, nonpositive image sizes or iteration
 counts are rejected with an explicit diagnostic before rounding, allocation or

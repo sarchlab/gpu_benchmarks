@@ -79,7 +79,7 @@ make CUDA_ARCH=sm_90     # H100
 | Environment variable | Default | Description |
 |----------------------|---------|-------------|
 | `BENCH_PARAM_size` | 2048 | Matrix dimension N×N (overrides `--size`) |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer (clock boost + LLC eviction) before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the vector-add warmer (clock boost + LLC eviction) before the timed launch |
 
 The kernel runs exactly once per execution; repetition is the harness's job
 (`gpubench run --reps N`).

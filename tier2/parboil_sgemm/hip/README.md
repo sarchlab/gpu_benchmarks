@@ -21,7 +21,7 @@ Read this as "an SGEMM benchmark in the spirit of Parboil," not Parboil's `sgemm
 
 The kernel launches **exactly once** per process execution (see the root
 README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed launch. Repetition =
 `gpubench run --reps N`.
 
@@ -30,7 +30,7 @@ last-level cache immediately before the timed launch. Repetition =
 | Env var (or `--flag`) | Description | Default |
 |---------|-------------|---------|
 | `BENCH_PARAM_size` / `--size` | Square matrix dimension N | 1024 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 

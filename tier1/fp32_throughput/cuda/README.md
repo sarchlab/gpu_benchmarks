@@ -66,8 +66,8 @@ make clean
 ```
 
 Each execution launches and times the kernel **exactly once** — there is no
-in-program warmup or iteration loop. Unless `BENCH_PARAM_vector_add_warmup`
-is set to `false` (default `true`), a vector-add warmer runs ~100 ms of
+in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup`
+is set to `true`, a vector-add warmer runs ~100 ms of
 sustained load immediately before the timed launch, intended to raise clocks
 and disturb cache state. Qualify the resulting state on the target GPU. Repeat
 measurements come from fresh process re-executions: `gpubench run --reps N`.
@@ -95,7 +95,7 @@ for the single timed launch plus a final summary. Illustrative timings:
 | `BENCH_PARAM_fmas_per_thread` (or argv[1]) | 4096 | FMA iterations per thread (rounded down to a multiple of 4, minimum 4) |
 | `BENCH_PARAM_threads_per_block` | 256 | Threads per block / threadgroup |
 | `BENCH_PARAM_num_blocks` | 1 | Number of blocks in the dispatch grid (default and declared sweep: one block) |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer before the timed launch; qualify clock/cache effects on the target |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the vector-add warmer before the timed launch; qualify clock/cache effects on the target |
 
 > **Single-block measurement.** The manifest fixes `num_blocks=1`. Report the
 > selected block size and work count; one block does not establish SM/CU or
@@ -108,7 +108,7 @@ for the single timed launch plus a final summary. Illustrative timings:
 
 - GFLOPS (10⁹ floating-point operations per second) is derived downstream
   from the recorded times; the binary itself only emits raw times.
-- The vector-add warmer (on by default) runs before the single timed launch
+- The optional vector-add warmer runs before the single timed launch
   to raise clocks and disturb cache state. Qualify the resulting state on the
   target; there are no untimed launches of the benchmark kernel itself.
 - **CUDA**: CUDA events are used for high-resolution GPU-side timing.

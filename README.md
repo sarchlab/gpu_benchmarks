@@ -24,7 +24,7 @@ This suite contains **130 benchmarks across five tiers** of increasing complexit
 
 ## Measurement Methodology
 
-ROCm calibration skips the extra vector-add warmer by default. Ordinary `gpubench run` measurements use the manifest default, usually enabled. When enabled, the untimed warmer aims to raise clocks from idle and evict benchmark data from the last-level cache. Qualify the achieved clock and cache state on each target. A fixed scratch size and duration do not by themselves prove a reproducible hardware state. See [measurement interpretation](docs/measurement_interpretation.md) for the distinction between the protocol's intent and qualified measurement claims.
+Direct runs, `gpubench run` and calibration skip the extra vector-add warmer by default. When enabled, the untimed warmer aims to raise clocks from idle and evict benchmark data from the last-level cache. Qualify the achieved clock and cache state on each target. A fixed scratch size and duration do not by themselves prove a reproducible hardware state. See [measurement interpretation](docs/measurement_interpretation.md) for the distinction between the protocol's intent and qualified measurement claims.
 
 The rules split cleanly by implementation language: everything that matters when writing the **C/C++/HIP/CUDA benchmark code** is a *benchmark rule*; everything that matters when writing the **Go runner (`gpubench`)** is a *harness rule*. A benchmark binary is a complete, correct measurement on its own; the harness only decides which binaries to run, with which parameters, how many times, and where the output goes.
 
@@ -51,7 +51,7 @@ The rules split cleanly by implementation language: everything that matters when
 
    | Parameter | Env var | Default | Meaning |
    |-----------|---------|---------|---------|
-   | `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | Manifest default for ordinary runs, `false` for ROCm calibration | Run the untimed vector-add warmer before measurement. Disabling it does not promise a particular cache or clock state. |
+   | `vector_add_warmup` | `BENCH_PARAM_vector_add_warmup` | `false` | Run the untimed vector-add warmer before measurement. Disabling it does not promise a particular cache or clock state. |
 
 6. **The timed bracket contains only the operation under test.** Host-side setup, `hipMalloc`, initial Host→Device uploads, and result verification all happen outside the timed region. For most benchmarks that means **we only care about kernel time** — the bracket contains kernel launches and nothing else. The only exception is a few Tier 1 benchmarks whose subject *is* the transfer (`memory_bandwidth`, `pcie_bandwidth`): there the bracket times the memory-copy operations, because copy time/bandwidth is what they measure.
 
@@ -146,23 +146,34 @@ For separate collection across any of the five ROCm tiers, use
 That generic command leaves clocks alone. Tier 3–5 workloads need their own
 libraries, models or services.
 
-**Vector-add warmup in ROCm calibration.** The following entry points skip
+**Vector-add warmup.** The following entry points skip
 the extra scratch kernel by default. To restore the warmed protocol, use
 the option for the entry point that starts the measurement.
 
 | Entry point | Enable the warmer |
 | --- | --- |
-| `gpubench collect-dispatches` (with or without `--calibration`), `scripts/collect_rocm.py` | `--vector-add-warmup true` |
+| `gpubench run`, `gpubench collect-dispatches` (with or without `--calibration`), `scripts/collect_rocm.py` | `--vector-add-warmup true` |
 | Empty-kernel, strided-page and block-handoff collectors, gfx942 collect/placement, CU issue and loop layout plans | `--vector-add-warmup true` |
 | Tier 4 DSL and Tier 5 generation `collect.py` | `--vector-add-warmup true` |
-| Direct `--batch` and `--sweep` binaries, including Tier 3 library sweeps | `BENCH_PARAM_vector_add_warmup=true` in the process environment |
+| Direct executions, including `--batch` and `--sweep` | `BENCH_PARAM_vector_add_warmup=true` in the process environment |
+
+Direct executions honor an exported `BENCH_PARAM_vector_add_warmup=true`.
+Set it to `false` explicitly to disable an inherited warmer. Tier 3 offline
+collectors read the selected mode from host logs and check it against the raw trace.
 
 Use a separate output directory for each mode. The dispatch plan records
-the choice per configuration. Tier 3 offline collectors check host logs
-against the raw trace. Gap CSVs have only a header without warmers, and
+the choice per configuration. To resume a fully warmed plan, pass
+`--vector-add-warmup true`. The usual source revision and compatibility
+checks still apply. Older generic collections with mixed per-manifest
+warmup settings require a fresh output directory.
+
+Gap CSVs have only a header without warmers, and
 DSL and generation report a null warmer gap. CPU verification, required
 primers, algorithm stages and synchronization are independent of this flag.
-Ordinary `gpubench run` keeps its manifest defaults.
+Ordinary `gpubench run` uses the manifest default unless overridden. The
+H100 qualification tests for CUDA N-body and ALTIS Particle Filter explicitly
+enable the warmer in both verification and the generated qualification
+workspaces to preserve their recorded protocol.
 
 **Use returned data in MGPUSim.** From this repository, supply the current
 MGPUSim hardware reference as a template for simulator arguments and expected
@@ -730,8 +741,8 @@ go build -o gpubench ./cmd/gpubench
 # Use only default non-scaling parameter values
 ./gpubench run --sweep-non-scaling=false
 
-# Override the cold-cache warmer globally (all tier1/tier2 benchmarks)
-./gpubench run --vector-add-warmup false           # skip the extra warmer
+# Enable the optional warmer for benchmarks that support it
+./gpubench run --vector-add-warmup true
 
 # Repeat each benchmark process N times (fresh process each rep)
 ./gpubench run --reps 5

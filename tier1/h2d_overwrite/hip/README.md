@@ -11,7 +11,7 @@ target reads reuse the exact `global_memory_read` kernel and layout from
 | `initial_state` | `gpu_written`, `swept` | The swept case fills a disjoint 768 MiB allocation after writing A |
 | `copy_target` | `same`, `other` | A single equal-sized pinned H2D copy goes to A or to the disjoint buffer B |
 | `grid` | `cfd5`, `fixed8` | Natural five-plane geometry or eight workgroups for the measured reads |
-| `vector_add_warmup` | `true` (default), `false` | Standard clock warmer before establishing the requested state |
+| `vector_add_warmup` | `false` (default), `true` | Standard clock warmer before establishing the requested state |
 
 All cases allocate A, B, scratch and status in the same order. Setup uses 256
 threads per workgroup and the natural five-plane geometry. In the same-target

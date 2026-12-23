@@ -19,7 +19,7 @@ assert len({(p["benchmark"], tuple(sorted(p["params"].items()))) for p in points
 for family in ("cu_loop", "cu_grid", "cu_vmem"):
     manifest = json.loads((ROOT / "tier1" / family / "hip/params.json").read_text())
     warmer = next(p for p in manifest["non_scaling_params"] if p["name"] == "vector_add_warmup")
-    assert warmer["default"] == "true"
+    assert warmer["default"] == "false"
     assert {p["symbol"] for p in points if p["benchmark"] == family} == set(manifest["kernels"])
 for p in points:
     assert p["env"]["BENCH_PARAM_vector_add_warmup"] == "false"

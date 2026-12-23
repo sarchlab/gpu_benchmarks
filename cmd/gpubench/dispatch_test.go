@@ -8,6 +8,10 @@ import (
 )
 
 func TestDispatchWarmupDefaults(t *testing.T) {
+	placement := discoverBenchmarks("../..", nil, "", "l2_index_placement", "rocm")
+	if len(placement) != 1 {
+		t.Fatal("expected the ROCm L2 index placement benchmark")
+	}
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -24,23 +28,19 @@ func TestDispatchWarmupDefaults(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Fatalf("warmup for %v: %q, %v", tc.args, got, err)
 		}
+		configs := generateConfigs(placement[0], true, nil, map[string]string{"vector_add_warmup": got})
+		if len(configs) == 0 {
+			t.Fatal("empty L2 index placement plan")
+		}
+		for _, cfg := range configs {
+			if cfg.NSDict["vector_add_warmup"] != tc.want {
+				t.Fatalf("warmup for %v: unexpected plan %v", tc.args, cfg.NSDict)
+			}
+		}
 	}
-	benches := discoverBenchmarks("../..", nil, "", "", "rocm")
-	if len(benches) == 0 {
-		t.Fatal("no ROCm benchmarks")
-	}
-	for _, b := range benches {
-		for _, p := range b.NonScalingParams {
-			if p.Name != "vector_add_warmup" {
-				continue
-			}
-			values := make(map[interface{}]bool)
-			for _, v := range p.Values {
-				values[v] = true
-			}
-			if !values["true"] || !values["false"] {
-				t.Errorf("%s must allow both warmer modes", b.Benchmark)
-			}
+	for _, cfg := range generateConfigs(placement[0], true, nil, nil) {
+		if cfg.NSDict["vector_add_warmup"] != "false" {
+			t.Fatalf("ordinary run enabled the warmer: %v", cfg.NSDict)
 		}
 	}
 }

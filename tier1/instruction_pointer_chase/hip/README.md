@@ -13,7 +13,7 @@ number of visited nodes after the final traversal.
 | target_blocks | Number of distinct nodes. The 16 declared values span 1–256 KiB, with extra points around the nominal 64 KiB L1I capacity. |
 | target_order | Sequential or a reproducible shuffled traversal. Both start at node zero and visit every node. At a fixed size the nodes have the same relative positions and instruction encodings apart from successor immediates. Separate kernel symbols have different absolute PCs, aligned to the same 8 KiB boundary. |
 | passes | 1, 2, 4, or 8 full passes through the same nodes in one dispatch. |
-| vector_add_warmup | Standard clock warmer, enabled by default. |
+| vector_add_warmup | Standard clock warmer, disabled by default. |
 
 The recorded code_span_bytes is the node address span (64 times target_blocks),
 excluding the common entry and exit code. To estimate steady traversal cost,

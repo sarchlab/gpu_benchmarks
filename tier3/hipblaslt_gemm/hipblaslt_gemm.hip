@@ -145,7 +145,7 @@ static void run(hipblasLtHandle_t handle, bench_timer_t& timer, const Case& c, i
        ld.desc, ld.desc, op.pref, 1, &h, &found);
     if (!found) throw std::runtime_error("hipBLASLt returned no algorithm");
 
-    const bool warm = bench_vector_add_warmup(!sweep);
+    const bool warm = bench_vector_add_warmup();
     if (sweep) {
         std::cout << R"({"type":"info",)" << c.json() << ",\"required_workspace\":" << h.workspaceSize;
         a.describe("a"); b.describe("b"); d.describe("d"); bias_v.describe("bias");

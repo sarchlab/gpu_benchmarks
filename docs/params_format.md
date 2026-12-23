@@ -204,7 +204,7 @@ This example uses the current FP32 workload controls and sweep. Work inside the 
       "name": "vector_add_warmup",
       "description": "Harness measurement control: run the clock/cache warmer once before the complete measured algorithm",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": ["true", "false"]
     }
   ],
@@ -247,7 +247,7 @@ This example uses the current FP32 workload controls and sweep. Work inside the 
       "name": "vector_add_warmup",
       "description": "Harness measurement control: run the clock/cache warmer once before the complete measured algorithm",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": ["true", "false"]
     }
   ],

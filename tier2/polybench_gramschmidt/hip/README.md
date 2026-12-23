@@ -80,7 +80,7 @@ make clean
 |----------------------|---------|-------------|
 | `BENCH_PARAM_m` | 512 | Number of rows (overrides `--m`) |
 | `BENCH_PARAM_n` | 64 | Number of columns (overrides `--n`) |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the factorization |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the factorization |
 
 The run executes once per process: it performs a single full QR
 factorization and emits one record per kernel accumulating all k-columns.

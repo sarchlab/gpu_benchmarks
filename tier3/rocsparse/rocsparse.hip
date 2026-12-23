@@ -142,7 +142,7 @@ struct Product {
 
 static void run(rocsparse_handle handle, bench_timer_t& timer, const Case& spec, int repeats, bool sweep) {
     const Matrix left = generate(spec,false), right = generate(spec,true);
-    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup(!sweep);
+    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup();
     const Matrix expected = verify ? reference(spec,left,right) : Matrix{};
     Product product(handle,spec,left,right);
     if (verify) product.c.verify_structure(expected);

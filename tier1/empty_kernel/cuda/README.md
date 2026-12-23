@@ -31,7 +31,7 @@ This benchmark follows the suite-wide protocol (see the root README
 - Each execution launches the empty kernel **exactly once** and times it with
   GPU events (`hipEvent`) plus a host chrono bracket. There is no in-program
   timed-iteration or warm-up loop.
-- Unless `BENCH_PARAM_vector_add_warmup=false` (default `true`), a vector-add
+- When `BENCH_PARAM_vector_add_warmup=true`, a vector-add
   warmer runs ~100 ms of sustained load immediately before the timed launch,
   intended to raise clocks and disturb cache state. Qualify the resulting
   clock state on the target GPU.
@@ -70,7 +70,7 @@ argv):
 |-----------|---------|-------------|
 | `BENCH_PARAM_num_blocks` (or argv[1]) | 1024 | Thread blocks in the empty grid; primary overhead axis. Swept 1 → 2097152 in `params.json`. |
 | `BENCH_PARAM_block_size` (or argv[2]) | 256 | Threads per block. Swept at 32 and every multiple of 64 through 1024 in `params.json`. |
-| `BENCH_PARAM_vector_add_warmup` | true | Cold-cache clock warmer on/off (suite-wide). |
+| `BENCH_PARAM_vector_add_warmup` | false | Cold-cache clock warmer on/off (suite-wide). |
 
 ## Example Output
 

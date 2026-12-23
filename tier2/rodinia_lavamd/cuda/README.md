@@ -67,7 +67,7 @@ BENCH_PARAM_boxes1d=8 ./rodinia_lavamd
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BENCH_PARAM_boxes1d` | 10 | Boxes per dimension (total boxes = `boxes1d³`) |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Cold-cache calibration before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Cold-cache calibration before the timed launch |
 
 `particles_per_box` (100) and `number_threads` (128) are fixed compile-time
 constants (`NUMBER_PAR_PER_BOX`, `NUMBER_THREADS`) in the original kernel and are

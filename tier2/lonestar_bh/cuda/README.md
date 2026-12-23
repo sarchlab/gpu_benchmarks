@@ -50,7 +50,7 @@ Environment variables (`BENCH_PARAM_bodies`, `BENCH_PARAM_timesteps`,
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_PARAM_vector_add_warmup` | true | Optional clock/cache warmer after initial tree construction/uploads and before the first force kernel; `false` runs as-is |
+| `BENCH_PARAM_vector_add_warmup` | false | Optional clock/cache warmer after initial tree construction/uploads and before the first force kernel; `false` runs as-is |
 
 Resolved timesteps must be positive. Nonpositive environment overrides fail
 before body initialization, allocation or GPU access, with no timing records.

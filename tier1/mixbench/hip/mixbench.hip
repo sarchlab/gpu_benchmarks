@@ -30,7 +30,7 @@
  *   BENCH_PARAM_buffer_size_mb
  *   BENCH_PARAM_flops_per_byte
  *   BENCH_PARAM_threads_per_block
- *   BENCH_PARAM_vector_add_warmup  (default true; clock-boost + LLC-evict
+ *   BENCH_PARAM_vector_add_warmup  (default false; clock-boost + LLC-evict
  *                                   warmer before the timed run)
  *
  * Measurement: the kernel is launched and timed EXACTLY ONCE per process

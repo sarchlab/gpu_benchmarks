@@ -77,8 +77,8 @@ make clean
 ```
 
 Each execution launches and times the kernel **exactly once** — there is no
-in-program warmup or iteration loop. Unless `BENCH_PARAM_vector_add_warmup`
-is set to `false` (default `true`), a vector-add warmer runs ~100 ms of
+in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup`
+is set to `true`, a vector-add warmer runs ~100 ms of
 sustained load immediately before the timed launch, intended to raise clocks
 and disturb cache state. Qualify the resulting state on the target GPU. Repeat measurements
 come from fresh process re-executions: `gpubench run --reps N`.
@@ -109,7 +109,7 @@ timed launch plus a final summary. Illustrative timings:
 | `BENCH_PARAM_buffer_size_mb` (or argv[1]) | 256 | Array size in MiB |
 | `BENCH_PARAM_flops_per_byte` | 4.0 | Requested nominal FLOP/logical-byte ratio; see truncation below |
 | `BENCH_PARAM_threads_per_block` | 256 | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer before the timed launch; qualify clock/cache effects on the target |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the vector-add warmer before the timed launch; qualify clock/cache effects on the target |
 
 ## Operational Intensity Calculation
 

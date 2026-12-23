@@ -7,7 +7,7 @@
  *   - Each process runs the operation under test EXACTLY ONCE and times it.
  *     Repetition across fresh processes is the harness's job (gpubench --reps);
  *     there is no in-program warmup or iteration loop.
- *   - When BENCH_PARAM_vector_add_warmup is on (default), the vector-add warmer
+ *   - When BENCH_PARAM_vector_add_warmup is on, the vector-add warmer
  *     runs immediately before the timed run — repeated to a ~100 ms
  *     sustained-load target so the GPU clock ramps up from idle, with the
  *     final pass evicting the last-level cache — so the operation is measured
@@ -26,7 +26,7 @@
  *   {"type":"summary","total_time_ms":<sum of all gpu event ms>}
  *
  * One measurement-control parameter (uniform across all benchmarks):
- *   BENCH_PARAM_vector_add_warmup  (cold-cache clock warmer on/off, default on)
+ *   BENCH_PARAM_vector_add_warmup  (cold-cache clock warmer on/off, default off)
  *
  * See the Methodology section of README.md for what this measures and why.
  */
@@ -144,7 +144,7 @@ static inline void bench_emit_summary(double total_gpu_ms)
 /**
  * bench_run_once — measure a single-kernel benchmark: one timed run.
  *
- * With BENCH_PARAM_vector_add_warmup on (default), the vector-add warmer runs
+ * With BENCH_PARAM_vector_add_warmup on, the vector-add warmer runs
  * first (repeated to a ~100 ms sustained-load target) to boost the GPU clock,
  * its final pass evicting the last-level cache, so the timed launch runs
  * cold-cache at a boosted clock (matching a cold-cache kernel simulator).

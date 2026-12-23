@@ -92,7 +92,7 @@ BENCH_PARAM_size=1048576 ./npb_is     # env vars override argv
 
 Environment variables: `BENCH_PARAM_size` (default 8388608),
 `BENCH_PARAM_block_size` (default 256; must be a power of two ≥ 32), and
-`BENCH_PARAM_vector_add_warmup` (default true — cold-cache calibration:
+`BENCH_PARAM_vector_add_warmup` (default false, enabling it
 boosts the clock and evicts the LLC once after setup and before the timed
 loop). When disabled, there is no GPU warmup or primer.
 

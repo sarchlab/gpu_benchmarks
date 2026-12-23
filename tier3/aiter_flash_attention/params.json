@@ -46,7 +46,7 @@
       "name": "vector_add_warmup",
       "type": "enum",
       "description": "Vector-add warmer before each timed call",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

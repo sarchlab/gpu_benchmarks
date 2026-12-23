@@ -39,10 +39,10 @@ preservation and target instruction qualification remain R-02/R-19 in
 
 ## Vector-add warmup and pointer-chase entry
 
-ROCm calibration skips the extra vector-add warmer by default. Use
-`--vector-add-warmup true` with `collect-dispatches` to enable it. Ordinary
-`gpubench run` measurements use the manifest default. Neither setting
-guarantees a particular clock or cache state. Keep the two modes separate.
+Direct runs and calibration skip the extra vector-add warmer by default.
+Use `--vector-add-warmup true` with `gpubench run` or `collect-dispatches` to
+enable it. For direct execution, set `BENCH_PARAM_vector_add_warmup=true`.
+Neither setting guarantees a particular clock or cache state. Keep the two modes separate.
 
 `pointer_chasing_scalar` deliberately primes its chain after the optional clock/cache
 warmer and before its one timed launch. This primer is part of the benchmark

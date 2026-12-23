@@ -17,7 +17,7 @@
  *   BENCH_PARAM_ops_per_iter       copies of the instruction per iteration
  *   BENCH_PARAM_num_blocks
  *   BENCH_PARAM_threads_per_block
- *   BENCH_PARAM_vector_add_warmup  (default true; see bench_timing.h)
+ *   BENCH_PARAM_vector_add_warmup  (default false; see bench_timing.h)
  *
  * Measurement: the selected kernel is launched and timed EXACTLY ONCE per
  * process. After the timed bracket every thread's stored result is compared

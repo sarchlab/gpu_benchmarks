@@ -28,7 +28,7 @@
  *   BENCH_PARAM_num_blocks
  *   BENCH_PARAM_threads_per_block
  *   BENCH_PARAM_shuffle_variant   ("all", "shfl_xor", "shfl_up", "shfl_down", "shfl")
- *   BENCH_PARAM_vector_add_warmup  (default true; clock-boost + LLC-evict
+ *   BENCH_PARAM_vector_add_warmup  (default false; clock-boost + LLC-evict
  *                                   warmer before each timed run)
  *
  * Measurement: each selected variant's kernel is launched and timed EXACTLY
@@ -112,7 +112,7 @@ typedef void (*KernelFunc)(int *, int);
 
 /**
  * Run a single shuffle variant: one timed launch (preceded by the vector-add
- * warmer unless disabled), emitted as its own kernel record. Returns that
+ * warmer if enabled), emitted as its own kernel record. Returns that
  * launch's GPU event time in ms.
  */
 static double run_benchmark(const char *kernel_name,

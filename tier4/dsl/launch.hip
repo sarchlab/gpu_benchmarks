@@ -13,7 +13,7 @@ void check_device() {
         std::fputs("Requires gfx942 wave64\n", stderr);
         std::exit(EXIT_FAILURE);
     }
-    if (bench_vector_add_warmup(false)) bench_warmer_init();
+    if (bench_vector_add_warmup()) bench_warmer_init();
 }
 
 void* allocate(size_t bytes) {
@@ -51,7 +51,7 @@ void unload_object(hipModule_t module) {
 
 void start_sample() {
     BENCH_WARMUP_CHECK(hipDeviceSynchronize());
-    if (bench_vector_add_warmup(false)) bench_warmer_run();
+    if (bench_vector_add_warmup()) bench_warmer_run();
     lt_begin<<<1, 1>>>();
     BENCH_WARMUP_CHECK(hipDeviceSynchronize());
 }

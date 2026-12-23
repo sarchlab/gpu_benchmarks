@@ -59,7 +59,7 @@ BENCH_PARAM_mode=private BENCH_PARAM_threads_per_block=256 ./cache_bandwidth
 | `mode` | shared | Exact `private` selects distinct windows; other direct-binary strings retain the shared fallback. The manifest accepts only shared/private. |
 | `threads_per_block` | 256 shared / 1024 private | Direct-binary, unswept environment override. Integers 64 through 1024 are honored; other parsed values retain the mode default. Device launch limits still apply. |
 | `blocks_per_cu` | 8 shared / 1 private | Direct-binary, unswept environment override. Positive parsed integers replace the mode default; others retain it. |
-| `vector_add_warmup` | true | Suite-wide clock/cache warmer; set false to disable. |
+| `vector_add_warmup` | false | Suite-wide clock/cache warmer; set false to disable. |
 
 Use the `BENCH_PARAM_` prefix for each environment control. The two geometry
 overrides are intentionally not Cartesian sweep axes. The harness can inherit
@@ -91,7 +91,7 @@ The existing shared half-free-memory limit and private no-window refusal remain.
 
 Each process launches and times `bw_read_kernel` exactly once with GPU events,
 then emits its raw kernel record and the matching summary. Unless disabled,
-the suite warmer runs immediately before timing. The first read pass is included
+the optional suite warmer runs immediately before timing. The first read pass is included
 in the measurement; this benchmark has no untimed resident-cache primer.
 Use fresh processes (`gpubench run --reps N`) for statistical repetitions.
 

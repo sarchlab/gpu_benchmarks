@@ -225,7 +225,7 @@ int main(int argc, char **argv) {
     if (layout != "tile" && layout != "tile_shifted") fail("unsupported layout");
     if (mode != "fast" && mode != "slow") fail("unsupported placement");
     if (param("BENCH_PARAM_pattern", "xor") != "xor") fail("unsupported pattern");
-    auto warm = param("BENCH_PARAM_vector_add_warmup", sweep ? "false" : "true");
+    auto warm = param("BENCH_PARAM_vector_add_warmup", "false");
     if (warm != "true" && warm != "false") fail("invalid vector_add_warmup");
 
     int device;

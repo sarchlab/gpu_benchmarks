@@ -31,7 +31,7 @@
  *   BENCH_PARAM_fmas_per_thread
  *   BENCH_PARAM_num_blocks
  *   BENCH_PARAM_threads_per_block
- *   BENCH_PARAM_vector_add_warmup  (default true; clock-boost + LLC-evict
+ *   BENCH_PARAM_vector_add_warmup  (default false; clock-boost + LLC-evict
  *                                   warmer before the timed run)
  *
  * Measurement: the kernel is launched and timed EXACTLY ONCE per process

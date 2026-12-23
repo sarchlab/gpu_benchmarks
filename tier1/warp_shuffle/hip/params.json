@@ -77,7 +77,7 @@
       "name": "vector_add_warmup",
       "description": "Run the clock/cache warmer before each timed launch. Its achieved clock and cache effects require target qualification; false times the kernel as-is.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

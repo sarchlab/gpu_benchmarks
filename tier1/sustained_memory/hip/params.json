@@ -69,7 +69,7 @@
       "name": "vector_add_warmup",
       "description": "Use the suite vector-add clock warmer before each target dispatch.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

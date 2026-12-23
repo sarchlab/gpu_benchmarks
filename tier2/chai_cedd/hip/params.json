@@ -49,7 +49,7 @@
       "name": "vector_add_warmup",
       "description": "Optional shared clock/cache warmer after input upload and scratch initialization, before the first timed stage only. Dependent stages retain naturally evolving state; false leaves the incoming state as-is.",
       "type": "enum",
-      "default": "true",
+      "default": "false",
       "values": [
         "true",
         "false"

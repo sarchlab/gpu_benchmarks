@@ -173,7 +173,7 @@ func TestCoerceParamValue(t *testing.T) {
 
 func TestGenerateConfigs(t *testing.T) {
 	warmup := NonScalingParam{
-		Name: "vector_add_warmup", Type: "enum", Default: "true",
+		Name: "vector_add_warmup", Type: "enum", Default: "false",
 		Values: []interface{}{"true", "false"},
 	}
 	block := NonScalingParam{
@@ -238,13 +238,13 @@ func TestGenerateConfigs(t *testing.T) {
 			t.Fatalf("measurement param leaked into sweep: got %d, want 2", len(cfgs))
 		}
 		// Default: stored as declared type (string for enum).
-		if cfgs[0].NSDict["vector_add_warmup"] != "true" {
-			t.Fatalf("default warmup = %v, want string true", cfgs[0].NSDict["vector_add_warmup"])
-		}
-		// Override goes through the same enum path -> still the string "false".
-		cfgs = generateConfigs(p, true, nil, map[string]string{"vector_add_warmup": "false"})
 		if cfgs[0].NSDict["vector_add_warmup"] != "false" {
-			t.Fatalf("override warmup = %v (%T), want string false",
+			t.Fatalf("default warmup = %v, want string false", cfgs[0].NSDict["vector_add_warmup"])
+		}
+		// Override goes through the same enum path -> still the string "true".
+		cfgs = generateConfigs(p, true, nil, map[string]string{"vector_add_warmup": "true"})
+		if cfgs[0].NSDict["vector_add_warmup"] != "true" {
+			t.Fatalf("override warmup = %v (%T), want string true",
 				cfgs[0].NSDict["vector_add_warmup"], cfgs[0].NSDict["vector_add_warmup"])
 		}
 	})

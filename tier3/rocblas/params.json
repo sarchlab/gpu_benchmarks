@@ -12,7 +12,7 @@
     {"name":"operation","type":"enum","description":"BLAS operation and precision","default":"sgemv","values":["sgemv","dgemm"]},
     {"name":"transpose","type":"enum","description":"Matrix transpose flags in call order","default":"N","values":["N","T","NN","NT"]},
     {"name":"batch_count","type":"int","description":"Contiguous independent products","default":1,"values":[1,8]},
-    {"name":"vector_add_warmup","type":"enum","description":"Run the vector warmer before each call","default":"true","values":["true","false"]}
+    {"name":"vector_add_warmup","type":"enum","description":"Run the vector warmer before each call","default":"false","values":["true","false"]}
   ],
   "sweep_groups": [
     {"size":[32,64,96,128,192,256,384,512,768,1024,1536,2048],"operation":["sgemv"],"transpose":["N","T"],"batch_count":[1,8]},

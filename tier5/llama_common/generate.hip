@@ -44,7 +44,7 @@ Sequence *create_sequence() {
         std::fputs("requires gfx942 wave64\n", stderr);
         std::exit(EXIT_FAILURE);
     }
-    if (bench_vector_add_warmup(false)) bench_warmer_init();
+    if (bench_vector_add_warmup()) bench_warmer_init();
     return new Sequence;
 }
 
@@ -77,7 +77,7 @@ void generate(Sequence *seq) {
     for (auto &b : seq->buffers)
         if (b.clear) HIP(hipMemset(b.ptr, 0, b.bytes));
     HIP(hipDeviceSynchronize());
-    if (bench_vector_add_warmup(false)) bench_warmer_run();
+    if (bench_vector_add_warmup()) bench_warmer_run();
     lt_begin<<<1, 1>>>();
     HIP(hipDeviceSynchronize());
     for (auto &launch : seq->launches) launch.run();

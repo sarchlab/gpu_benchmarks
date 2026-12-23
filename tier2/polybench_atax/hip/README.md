@@ -75,7 +75,7 @@ The pass runs exactly once per execution; repetition is the harness's job
 | `--nx NX` / `BENCH_PARAM_nx` | 4096 | Number of matrix rows |
 | `--ny NY` / `BENCH_PARAM_ny` | 4096 | Number of matrix columns |
 | `BENCH_PARAM_block_size` | 256 | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
 
 ## Platform Notes
 

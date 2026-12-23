@@ -28,8 +28,7 @@ time is accumulated across all of its launches within the run and emitted once.
 ## Measurement protocol
 
 The full sort runs **exactly once** per execution — there is no in-program
-warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is `true`
-(default), the vector-add warmer runs after the (untimed) key/value upload and
+warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is `true`, the vector-add warmer runs after the (untimed) key/value upload and
 immediately before the first timed launch: ~100 ms of sustained load ramps the
 GPU clock while its final pass evicts the last-level cache, so the sort is
 measured cold-cache at a boosted clock. Repetition is the harness's job:
@@ -45,7 +44,7 @@ The `BENCH_PARAM_size` environment variable overrides the CLI flag, plus:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 The resolved size must be positive; rejection happens before device access.
 Buffer byte counts use `size_t`, avoiding the former 32-bit wrap on supported

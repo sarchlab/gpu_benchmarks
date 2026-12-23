@@ -31,7 +31,7 @@ These existing synthetic inputs remain unchanged by the verification repair.
 
 The FIR kernel launches **exactly once** per process execution (see the root
 README "Measurement Methodology"). With `BENCH_PARAM_vector_add_warmup`
-(default `true`), a vector-add warmer boosts the GPU clock and evicts the
+set to `true`, a vector-add warmer boosts the GPU clock and evicts the
 last-level cache immediately before the timed launch. Repetition =
 `gpubench run --reps N`.
 
@@ -44,7 +44,7 @@ Environment variables override argv:
 | `BENCH_PARAM_size` / `--size` | Number of input samples | 1048576 |
 | `BENCH_PARAM_num_taps` / `--num_taps` | Number of filter taps | 64 |
 | `BENCH_PARAM_block_size` / `--block_size` | Threads per block | 256 |
-| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | true |
+| `BENCH_PARAM_vector_add_warmup` | Cold-cache clock warmer on/off | false |
 
 ## Files
 

@@ -164,8 +164,8 @@ the kernel entry and exit and the host-side launch and verification are in
 BENCH_PARAM_instruction=v_fma_f32 BENCH_PARAM_ops_per_iter=8 ./instruction_cost
 ```
 
-Each execution launches and times one kernel **exactly once**. Unless
-`BENCH_PARAM_vector_add_warmup` is `false`, the vector-add warmer runs before
+Each execution launches and times one kernel **exactly once**. When
+`BENCH_PARAM_vector_add_warmup` is set to `true`, the vector-add warmer runs before
 the timed launch. Repeat measurements come from fresh processes:
 `gpubench run --reps N`.
 
@@ -179,7 +179,7 @@ the timed launch. Repeat measurements come from fresh processes:
 | `BENCH_PARAM_ops_per_iter` | 4 | Instructions in the body per iteration: 0, 1, 2, 4, 8 or 16 |
 | `BENCH_PARAM_threads_per_block` | 64 | Threads per block; 64 is one wavefront (declared sweep: 64, 256, 512, 1024) |
 | `BENCH_PARAM_num_blocks` | 1 | Blocks in the grid (declared sweep: one block) |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the vector-add warmer before the timed launch |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the vector-add warmer before the timed launch |
 
 ## Example Output
 

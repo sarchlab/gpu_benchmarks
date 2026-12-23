@@ -117,7 +117,7 @@ static void run(miopenHandle_t handle, bench_timer_t& timer, const Case& c, cons
     if (c.bn()) {
         scale.fill(3,1); bias.fill(4); mean.fill(5); variance.fill(6,1);
     }
-    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup(!sweep);
+    const bool verify = bench_cpu_verify(), warm = bench_vector_add_warmup();
     const auto expected = verify ? reference(c,input,weights) : std::vector<double>();
     std::vector<float> actual(c.outputs()*volume);
     if (sweep) {

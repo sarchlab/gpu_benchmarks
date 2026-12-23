@@ -15,7 +15,7 @@ BENCH_PARAM_layout=tile_shifted BENCH_PARAM_placement=slow BENCH_PARAM_base_coun
 ```
 
 A standard invocation emits one timed kernel record. Defaults are `tile`,
-`fast`, 56 bases, `pattern=xor`, and `vector_add_warmup=true`. For a paired
+`fast`, 56 bases, `pattern=xor`, and `vector_add_warmup=false`. For a paired
 sweep, run a fresh process for each layout and repetition, choosing a seed
 for each process. Leave base count and placement unset for this mode.
 

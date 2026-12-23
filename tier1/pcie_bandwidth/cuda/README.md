@@ -79,8 +79,8 @@ make clean
 ## Measurement Protocol
 
 Each selected test is run **exactly once** per process execution and timed with
-GPU events; there is no in-program warmup or iteration loop. Unless
-`BENCH_PARAM_vector_add_warmup=false`, a vector-add warmer runs immediately
+GPU events; there is no in-program warmup or iteration loop. When
+`BENCH_PARAM_vector_add_warmup=true`, a vector-add warmer runs immediately
 before each timed transfer, intended to raise clocks and disturb cache state.
 Qualify the resulting clock/cache state on the target GPU. Repetition is
 done by re-running the process (`gpubench run --reps N`).
@@ -112,7 +112,7 @@ per selected test, plus a final summary (illustrative timings for `transfer_type
 | `BENCH_PARAM_buffer_size_mb` (or argv[1]) | 256 | Transfer buffer size in MiB per direction |
 | `BENCH_PARAM_transfer_type` | all | Test(s) to run (`h2d`, `d2h`, `bidir`, `all`) |
 | `BENCH_PARAM_use_pinned_memory` | true | Use pinned (page-locked) host memory |
-| `BENCH_PARAM_vector_add_warmup` | true | Run the untimed warmer before each selected transfer; qualify the resulting clock/cache state on the target |
+| `BENCH_PARAM_vector_add_warmup` | false | Run the untimed warmer before each selected transfer; qualify the resulting clock/cache state on the target |
 
 ## Notes
 

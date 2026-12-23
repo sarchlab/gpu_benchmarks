@@ -58,7 +58,7 @@ The Makefile can auto-detect ROCm from `/opt/rocm`, otherwise CUDA. Both paths u
 | `BENCH_PARAM_size` | `--size` | 1024 | Square dimension N |
 | `BENCH_PARAM_alpha` | `--alpha` | 1.5 | Scale first product |
 | `BENCH_PARAM_beta` | `--beta` | 1.2 | Scale initial final-output matrix |
-| `BENCH_PARAM_vector_add_warmup` | — | `true` | Warmer before the complete pass |
+| `BENCH_PARAM_vector_add_warmup` | — | `false` | Warmer before the complete pass |
 
 Environment variables take precedence. The existing 24 size points from 64 to
 4096 and coefficient sweep values are unchanged. Invalid final extents,

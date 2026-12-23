@@ -40,7 +40,7 @@ the last advances `min(20, rows-t-1)` rows. Repetition is the harness's job
 | `--cols` / `BENCH_PARAM_cols` | 100000 | matches the original standard run |
 | `--rows` / `BENCH_PARAM_rows` | 100 | wide/short grid, as in the original run |
 | `--pyramid_height` / `BENCH_PARAM_pyramid_height` | 20 | as in the original run |
-| `BENCH_PARAM_vector_add_warmup` | `true` | cold-cache calibration before the timed traversal |
+| `BENCH_PARAM_vector_add_warmup` | `false` | cold-cache calibration before the timed traversal |
 
 `BLOCK_SIZE` is a fixed compile-time `256` in the original kernel; the emitted
 `block_size` descriptor reflects that fixed value. Resolved `cols` and `rows`

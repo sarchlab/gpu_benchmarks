@@ -20,7 +20,7 @@ Read this as "a dense-GEMM benchmark in the spirit of SHOC," not as SHOC's `GEMM
 
 The GEMM kernel is launched and timed **exactly once** per execution — there is
 no in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is
-`true` (default), the vector-add warmer runs immediately before the timed
+`true`, the vector-add warmer runs immediately before the timed
 launch: ~100 ms of sustained load ramps the GPU clock while its final pass
 evicts the last-level cache, so the kernel is measured cold-cache at a boosted
 clock. Repetition is the harness's job: `gpubench run --reps N` re-executes the
@@ -31,7 +31,7 @@ binary in fresh processes.
 | Env var | Default | Description |
 |---------|---------|-------------|
 | `BENCH_PARAM_size` | 512 | Square matrix dimension N |
-| `BENCH_PARAM_vector_add_warmup` | true | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | false | Clock-boost + LLC-evict warmer before the timed run |
 
 ## Files
 

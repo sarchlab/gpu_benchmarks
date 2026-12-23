@@ -49,7 +49,7 @@ For arrays larger than a single block:
 
 The full multi-level scan runs **exactly once** per execution — there is no
 in-program warmup or iteration loop. When `BENCH_PARAM_vector_add_warmup` is
-`true` (default), the vector-add warmer runs immediately before the timed run:
+`true`, the vector-add warmer runs immediately before the timed run:
 ~100 ms of sustained load ramps the GPU clock while its final pass evicts the
 last-level cache, so the scan is measured cold-cache at a boosted clock.
 Repetition is the harness's job: `gpubench run --reps N` re-executes the binary
@@ -87,7 +87,7 @@ Environment variables override the flags:
 |----------|---------|-------------|
 | `BENCH_PARAM_array_size` | `1048576` | Number of elements |
 | `BENCH_PARAM_block_size` | `256` | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | `true` | Clock-boost + LLC-evict warmer before the timed run |
+| `BENCH_PARAM_vector_add_warmup` | `false` | Clock-boost + LLC-evict warmer before the timed run |
 
 Resolved `array_size` and `block_size` must be positive. The existing clamp of
 positive block sizes above 512 to 512 is preserved; after that clamp, the block

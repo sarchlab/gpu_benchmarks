@@ -32,7 +32,7 @@ its measurements must be recollected for comparison with this version.
 | `block_size` | 256 | Threads per block, checked against device limits |
 | `num_threads` | 65536 | Requested threads; rounded up to complete blocks |
 | `atomic_mode` | `xor` | `cas` or `xor`, as defined above |
-| `vector_add_warmup` | `true` | Run the untimed entry warmer; `false` disables it |
+| `vector_add_warmup` | `false` | Run the untimed entry warmer; `false` disables it |
 
 Parameters use `BENCH_PARAM_*` environment variables. The obsolete `num_updates`
 variable is explicitly rejected: changing updates per thread would violate the
@@ -87,7 +87,7 @@ pending; this restoration does not establish it.
 
 **[TODO for cuda]** The evidence in this paragraph was collected for [`../hip/`](../hip/); it has not yet been rerun for this CUDA build. The H100 qualification for this restoration covers all 54 declared configurations
 and 12 additional healthy controls. The longest complete process, including the
-default warmer and full serial verification, took 1.066 seconds against the
+warmer enabled and full serial verification, took 1.066 seconds against the
 60-second collection budget. Fourteen complete tables matched the pinned CUDA
 kernels byte for byte, including both atomic modes, rounded launch geometry and
 the largest table. Measured-table fault injection, GPU sanitizers and native

@@ -47,7 +47,7 @@ Additional environment variables:
 
 | Env var | Default | Description |
 |---------|---------|-------------|
-| `BENCH_PARAM_vector_add_warmup` | true | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
+| `BENCH_PARAM_vector_add_warmup` | false | Vector-add warmer (clock boost + LLC eviction) before the timed pass |
 
 The four-kernel pass runs exactly once per execution; repetition is the
 harness's job (`gpubench run --reps N`). Because `normalize_kernel` mutates

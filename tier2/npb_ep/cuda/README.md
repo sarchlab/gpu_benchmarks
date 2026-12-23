@@ -65,7 +65,7 @@ make CUDA_ARCH=sm_90     # H100
 |----------|---------|-------------|
 | `BENCH_PARAM_m` | 28 | Class exponent M (24 S, 25 W, 28 A, 30 B, 32 C) |
 | `BENCH_PARAM_block_size` | 256 | Threads per block |
-| `BENCH_PARAM_vector_add_warmup` | true | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is |
+| `BENCH_PARAM_vector_add_warmup` | false | Cold-cache calibration: boost the clock and evict the LLC before the timed launch; set `false` to time as-is |
 
 Resolved `M` must be greater than 16, and `2^(M-16)` must fit the positive
 `int` thread-count argument (M=17 through 46 with 32-bit `int`). The block size

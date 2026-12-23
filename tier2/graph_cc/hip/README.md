@@ -36,7 +36,7 @@ performance after this synchronization repair.
 | `avg_degree`      | 16       | Edge-draw parameter (see note below)     |
 | `max_iterations`  | 100      | Max label propagation iterations per run |
 | `block_size`      | 256      | Threads per block                        |
-| `vector_add_warmup` | true   | Cold-cache calibration: boost the clock and evict the LLC before the timed run; set `false` to time as-is |
+| `vector_add_warmup` | false   | Cold-cache calibration: boost the clock and evict the LLC before the timed run; set `false` to time as-is |
 
 Parameters are read from `BENCH_PARAM_*` environment variables.
 

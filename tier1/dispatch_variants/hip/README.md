@@ -47,7 +47,8 @@ go build -o gpubench ./cmd/gpubench
 
 Each repetition is a fresh process. The default run skips vector-add warmup.
 Explicitly enabling `--vector-add-warmup true` runs the suite warmer once
-before the first launch. Keep these results separate. Both buffers are
+before the first launch. For direct invocations, leave `BENCH_PARAM_vector_add_warmup`
+unset or use exactly `true` or `false`. Keep the two modes separate. Both buffers are
 uploaded before timing. No cache flush or clock state is implied.
 
 For a matched profiler check, use the same binary, arguments and clock settings

@@ -102,7 +102,7 @@ python3 scripts/collect_rocm.py --output dispatch-collection
 ```
 
 On MI300X the [compact calibration set](docs/mi300x_selection.md) selects
-34,440 of 40,857 Tier 1 and 2 configurations. Pass `--full` for all declared
+34,468 of 40,885 Tier 1 and 2 configurations. Pass `--full` for all declared
 configurations. Add `--include-cache-lines` for the separate cache-line stride
 sweeps. Other GPUs retain the full declared set.
 
@@ -254,7 +254,7 @@ Benchmark names used in earlier collections map to the current names below. Kern
 gpu_benchmarks/
 ├── Makefile                        # Root build file
 ├── README.md                       # This file
-├── tier1/                          # Microbenchmarks (25)
+├── tier1/                          # Microbenchmarks
 │   ├── Makefile
 │   ├── memory_bandwidth/
 │   ├── fp32_throughput/
@@ -280,6 +280,7 @@ gpu_benchmarks/
 │   ├── atomic_operations/
 │   ├── warp_shuffle/
 │   ├── empty_kernel/
+│   ├── dispatch_variants/         # gfx942 launch-count sweep with seven entry points
 │   ├── instruction_sequence/       # ROCm only: matched gfx942 producer/consumer pairs
 │   ├── instruction_cost/           # one repeated instruction (gfx942 assembly, CUDA)
 │   ├── strided_read/               # dword reads at controlled lane strides
@@ -476,6 +477,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `warp_shuffle` | Gops/s | Warp/SIMD shuffle issue rate (single SM/CU, dependent chain) |
 | `cache_bandwidth` | GB/s | Cache-hierarchy bandwidth vs working-set size (shared/private modes) |
 | `empty_kernel` | µs | Empty-dispatch GPU event interval and host bracket time |
+| `dispatch_variants` | µs/sequence | [Sum of synchronized dispatch durations](tier1/dispatch_variants/hip/README.md) versus launch count for six gfx942 controls and a nine-point stencil |
 | `instruction_sequence` | ns/iteration | [Matched gfx942 producer/consumer pairs](tier1/instruction_sequence/hip/README.md) with a controlled instruction gap and register dependencies, AMD ROCm only |
 | `instruction_cost` | ns/instruction | [Hand-written gfx942 assembly loop](tier1/instruction_cost/hip/README.md) of one repeated instruction; [CUDA version](tier1/instruction_cost/cuda/README.md) |
 | `loop_wait` | ns/iteration | [The `instruction_cost` loop in other layouts](tier1/loop_wait/hip/README.md), one change each and one combination: loop-head alignment, loop-control position or a scalar-register operand; AMD ROCm only |

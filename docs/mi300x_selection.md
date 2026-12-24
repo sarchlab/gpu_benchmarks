@@ -8,8 +8,8 @@ when the plan changes. The collector checks the plan before resuming.
 
 | Tier 1 and 2 collection | Compact | Full |
 | --- | ---: | ---: |
-| Declared sweeps | 34,440 | 40,857 |
-| Including the cache-line panel | 42,677 | 60,857 |
+| Declared sweeps | 34,468 | 40,885 |
+| Including the cache-line panel | 42,705 | 60,885 |
 
 These counts cover the hardware collector at this revision. The MGPUSim
 release catalog also includes other collectors, page and tile panels,

@@ -1,0 +1,30 @@
+name: Check gfx942 dispatch variants
+on:
+  pull_request:
+    paths: &inputs
+      - 'tier1/dispatch_variants/hip/**'
+      - 'tier2/shoc_stencil2d/hip/cpu_reference.h'
+      - 'common_hip/**'
+      - 'tests/dispatch_variants_isa.py'
+      - '.github/workflows/dispatch-variants-gfx942.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+jobs:
+  verify-variants:
+    runs-on: ubuntu-latest
+    container: rocm/dev-ubuntu-24.04:10.2.0-full
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the runner and verify the linked gfx942 entry points
+        run: make -C tier1/dispatch_variants/hip PLATFORM=rocm all check-isa
+      - name: Reject invalid parameters before accessing the GPU
+        run: |
+          for setting in variant=unknown launch_count=0 launch_count=17 grid_side=-1 block_side=33 vector_add_warmup=t; do
+            if env "BENCH_PARAM_${setting}" tier1/dispatch_variants/hip/dispatch_variants >/tmp/rejected 2>&1; then
+              exit 1
+            fi
+            grep -Fx "dispatch_variants: BENCH_PARAM_${setting%=*}" /tmp/rejected
+          done

@@ -67,6 +67,18 @@ class Selection(unittest.TestCase):
         self.assertEqual(counts["shared_mem_bandwidth"], 64)
         self.assertEqual(counts["parboil_cutcp"], 111)
 
+    def test_dispatch_variants(self):
+        variants = ("bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel")
+        expected = {(name, n) for name in variants for n in (1, 16, 256, 4096)}
+        for args in ([], ["--mi300x-compact"]):
+            rows = plan("--benchmark", "dispatch_variants", *args)
+            self.assertEqual(len(rows), len(expected))
+            self.assertEqual({(row["parameters"]["variant"], row["x"]) for row in rows}, expected)
+            for row in rows:
+                self.assertEqual(row["axis"], "launch_count")
+                self.assertEqual(row["parameters"], dict(variant=row["parameters"]["variant"],
+                                 block_side=16, grid_side=4, vector_add_warmup="false"))
+
     def test_single_benchmark_and_controls(self):
         default = plan("--benchmark", "atomic_operations")
         self.assertEqual(len(default), 441)

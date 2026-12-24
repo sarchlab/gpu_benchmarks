@@ -99,6 +99,27 @@ class DispatchReference(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "signature mismatch"):
             read_dispatches(self.root, self.runs[0], [self.sig], "foo")
 
+    def test_dispatch_variants_preserve_order(self):
+        run = self.runs[0]
+        path = self.root / run["trace_dir"] / run["traces"][0]
+        target = ["one_read", 64, 64, 1, 16, 16, 1]
+        records = [[1, 1, i, *target, 100*i, 101*i] for i in range(1, 17)]
+
+        def read(rows):
+            with path.open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["Agent_Id", "Queue_Id", "Dispatch_Id", "Kernel_Name", *DIMS,
+                            "Start_Timestamp", "End_Timestamp"])
+                w.writerows(rows)
+            return read_dispatches(self.root, run, [target]*16, "dispatch_variants")
+
+        self.assertEqual(read(reversed(records)), (list(range(1, 17)), False))
+        for rows in (records[1:], records + [records[0]],
+                     records + [[1, 1, 17, "same_end", *target[1:], 1700, 1717]],
+                     [[1, 1, 1, "one_read", 32, *target[2:], 100, 101], *records[1:]]):
+            with self.assertRaises(ValueError):
+                read(rows)
+
     def test_placement_ignores_scout_dispatches(self):
         run = self.runs[0]
         path = self.root / run["trace_dir"] / run["traces"][0]

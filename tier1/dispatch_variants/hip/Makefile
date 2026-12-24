@@ -9,22 +9,24 @@ REFERENCE := ../../../tier2/shoc_stencil2d/hip/cpu_reference.h
 ROCM_PATH ?= /opt/rocm
 HIPCC ?= $(ROCM_PATH)/bin/hipcc
 ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
+HSACOS := $(TARGET).hsaco
+BLOBS := $(TARGET)_blob.o
 
 .PHONY: all clean check-isa
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
-$(TARGET).hsaco: $(TARGET).S
+$(HSACOS): $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
 
-$(TARGET)_blob.o: $(TARGET).hsaco
+$(BLOBS): $(HSACOS)
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip $(TARGET)_blob.o $(REFERENCE) $(wildcard $(COMMON)/*.h)
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,$(TARGET)_blob.o -o $@
+$(TARGET): $(TARGET).hip $(BLOBS) $(REFERENCE) $(wildcard $(COMMON)/*.h)
+	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,$(BLOBS) -o $@
 
-check-isa: $(TARGET).hsaco
+check-isa: $(HSACOS)
 	python3 ../../../tests/dispatch_variants_isa.py $<
 else
 all $(TARGET) check-isa:
@@ -32,4 +34,4 @@ all $(TARGET) check-isa:
 endif
 
 clean:
-	$(RM) $(TARGET) $(TARGET).o $(TARGET).hsaco $(TARGET)_blob.o
+	$(RM) $(TARGET) $(TARGET).o $(HSACOS) $(BLOBS)

@@ -66,6 +66,10 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
     symbols = {entry[0] for entry in expected}
     if benchmark == "sequential_memory_scan":
         symbols.add("sequential_scan_write")  # detect unexpected writes in read-only arms
+    if benchmark == "dispatch_variants":
+        # A second variant is never setup work. Reject it even when the
+        # expected symbol also appears the requested number of times.
+        symbols.update(("bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel"))
     events = []
     queues = set()
     warmers = []

@@ -1,0 +1,44 @@
+{
+  "benchmark": "dispatch_variants",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Scale consecutive event-synchronized launches of one gfx942 kernel, from a single end instruction through argument reads to a nine-point stencil.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "launch_count",
+    "description": "Number of measured launches in the same process and stream.",
+    "type": "int",
+    "values": [1, 16, 256, 4096]
+  },
+  "non_scaling_params": [
+    {
+      "name": "variant",
+      "description": "Kernel entry point, held fixed for the whole sequence.",
+      "type": "enum",
+      "default": "bare",
+      "values": ["bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel"]
+    },
+    {
+      "name": "grid_side",
+      "description": "Workgroups along each axis of the square grid.",
+      "type": "int",
+      "default": 4,
+      "values": [4]
+    },
+    {
+      "name": "block_side",
+      "description": "Threads along each axis of the square workgroup.",
+      "type": "int",
+      "default": 16,
+      "values": [16]
+    },
+    {
+      "name": "vector_add_warmup",
+      "description": "Run the untimed vector-add warmer once before the sequence.",
+      "type": "enum",
+      "default": "false",
+      "values": ["true", "false"]
+    }
+  ],
+  "kernels": ["bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel"]
+}

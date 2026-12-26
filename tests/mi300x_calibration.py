@@ -104,6 +104,24 @@ class Selection(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     plan(*args, "--vector-add-warmup", "true")
 
+    def test_warmed_suite_skips_only_fixed_stream_empty_kernel(self):
+        command = [BINARY, "collect-dispatches", "--calibration", "--plan", "--vector-add-warmup", "true"]
+        with patch.dict("os.environ", GPUBENCH_ARCH="gfx942", GPUBENCH_TIMER="wave-clock"):
+            for flags in (("--mi300x-compact",), ("--tier", "1"), ("--tier", "2")):
+                original = plan(*flags)
+                expected = [row for row in original if row["benchmark"] != "empty_kernel"]
+                for i, row in enumerate(expected, 1):
+                    row["case"] = i
+                    row["parameters"]["vector_add_warmup"] = "true"
+                result = subprocess.run([*command, *flags], capture_output=True, check=True, cwd=ROOT)
+                self.assertEqual(b"Skipping empty_kernel" in result.stderr, len(expected) < len(original))
+                self.assertEqual(json.loads(result.stdout), expected)
+        for arch, timer in (("gfx950", "wave-clock"), ("gfx942", "rocprofv3")):
+            with patch.dict("os.environ", GPUBENCH_ARCH=arch, GPUBENCH_TIMER=timer):
+                rows = plan("--benchmark", "empty_kernel", "--vector-add-warmup", "true")
+                self.assertEqual(len(rows), 187)
+                self.assertTrue(all(r["parameters"]["vector_add_warmup"] == "true" for r in rows))
+
     def test_dispatch_variants(self):
         variants = ("bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel")
         expected = {(name, n) for name in variants for n in (1, 16, 256, 4096)}

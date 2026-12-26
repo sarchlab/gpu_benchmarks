@@ -145,7 +145,11 @@ func dispatchPlan(selected []*BenchmarkParams, warmer string, selection dispatch
 		}
 		if selection.emptyStreams && b.Benchmark == "empty_kernel" {
 			if warmer != "false" {
-				return nil, fmt.Errorf("MI300X empty_kernel stream calibration requires --vector-add-warmup false")
+				if len(selected) == 1 {
+					return nil, fmt.Errorf("MI300X empty_kernel stream calibration requires --vector-add-warmup false")
+				}
+				eprint("Skipping empty_kernel: MI300X stream calibration requires --vector-add-warmup false")
+				continue
 			}
 			// Pair each geometry before assigning case IDs (including --case-ids).
 			var paired []configPair

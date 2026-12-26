@@ -194,8 +194,8 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 		}
 	}
 	if calibration && os.Getenv("GPUBENCH_ARCH") == "gfx950" {
-		// Apply the full-CU endpoint after the canonical compact exclusions
-		// and case subset so both architectures keep identical case IDs.
+		// Preserve the standalone memory_level_bandwidth case IDs. Suite
+		// IDs depend on the target's empty_kernel selection.
 		for _, c := range cases {
 			if c.Benchmark == "memory_level_bandwidth" && formatValue(c.Params["workgroups"]) == "304" {
 				c.Params["workgroups"] = 256

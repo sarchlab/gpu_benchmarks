@@ -29,6 +29,7 @@ def check(path, arch, directory):
         image, info = rewrite(path, descriptor, arch)
         new = ELFFile(io.BytesIO(image))
         assert info['kernel'] == name
+        assert info['wave_log_storage'] == 'gpu-coarse'
         assert info['source_sha256'] == hashlib.sha256(data).hexdigest()
         assert info['sha256'] == hashlib.sha256(image).hexdigest()
         assert info['copy_size'] == item['.kernarg_segment_size']

@@ -572,7 +572,7 @@ def rewrite(source, kd_va, arch):
                       descriptor=kd_va, source_sha256=hashlib.sha256(raw).hexdigest(),
                       sha256=hashlib.sha256(blob).hexdigest(), original_size=old_size,
                       trailer_offset=offset, kernarg_size=new_size, copy_size=copied,
-                      wave_log_storage='cpu-fine-grained-kernarg',
+                      wave_log_storage='gpu-coarse',
                       alignment=kernel['.kernarg_segment_align'], preload_bytes=preload,
                       constant_ranges=[] if standalone else constant_ranges(elf),
                       exits=len(exits), abi='wave-clock-v1')
@@ -593,9 +593,15 @@ def main():
     args = p.parse_args()
     blob, info = rewrite(args.source, args.descriptor, args.arch)
     info['generator'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    # A change in storage need not change any instruction bytes. Never
+    # relabel a shared CPU-log archive just because the HSACO hash matches.
+    sidecar = args.directory / (info['sha256']+'.json')
+    if sidecar.exists():
+        check(json.loads(sidecar.read_bytes()).get('wave_log_storage') == info['wave_log_storage'],
+              'conflicting wave log storage, use a separate object directory')
     publish(args.directory / (info['sha256']+'.hsaco'), blob)
     raw = json.dumps(info, sort_keys=True).encode()
-    publish(args.directory / (info['sha256']+'.json'), raw)
+    publish(sidecar, raw)
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')
     key = f"{info['source_sha256']}-{args.descriptor}-{info['generator']}.idx"

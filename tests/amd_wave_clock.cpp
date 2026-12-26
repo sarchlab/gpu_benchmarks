@@ -95,11 +95,36 @@ int main() {
     rejects([&]{ layout(Grid{64, 2, 2, 0, 1, 1}, &t); });
     rejects([&]{ layout(Grid{63, 2, 2, 8, 1, 1}, &t); });
     rejects([&]{ layout(Grid{1u << 31, 64, 1, 256, 1, 1}, &t); });
-    Pair logs[] = {{400, 412}, {411, 414}, {399, 405}};
-    auto span = measure(logs, 3);
-    assert((span.end - span.begin) * tick_ns == 150);
+    struct Launch { uint64_t id; size_t waves; };
+    LogBlock<Launch> block{5, 0, {}};
+    assert(!block.ready(0));
+    assert(block.append({1, 3}) == 0);
+    assert(block.fits(2) && !block.fits(3));
+    assert(block.append({7, 2}) == 3);
+    rejects([&]{ block.append({8, 1}); });
+    assert(!block.ready(2) && block.ready(7));
+    assert(block_waves(1) > 1 && block_waves(copy_waves + 1) == copy_waves + 1);
+    rejects([&]{ block_waves(budget / sizeof(Pair) + 1); });
+
+    Pair logs[] = {{400, 412}, {411, 414}, {399, 405}, {120, 120}, {120, 121}};
+    Pair staging[5];
+    auto read = [&](size_t window) {
+        size_t copies = 0, emissions = 0;
+        block.read(staging, window, [&](size_t first, size_t count) {
+            assert(first == copies++ * window && first + count <= 5);
+            std::copy_n(logs + first, count, staging);
+        }, [&](const Launch &launch, Pair span) {
+            ++emissions;
+            if (launch.id == 1) assert((span.end - span.begin) * tick_ns == 150);
+            else assert(span.begin == 120 && span.end == 121);
+        });
+        assert(emissions == 2 && copies == (5+window-1)/window);
+    };
+    read(5); // two launches, one copy
+    read(2); // split a launch and share a transfer across launch boundaries
+    rejects([&]{ read(0); });
     logs[1] = {};
-    rejects([&]{ measure(logs, 3); });
+    rejects([&]{ read(2); });
     logs[1] = {30, 29};
-    rejects([&]{ measure(logs, 3); });
+    rejects([&]{ read(5); });
 }

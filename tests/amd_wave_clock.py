@@ -38,7 +38,7 @@ class WaveClock(unittest.TestCase):
         info = dict(generator=self.generator, descriptor=64, arch='gfx942', kernel=name,
                     symbol=name+'.kd', abi='wave-clock-v1', sha256=sha, original_size=20,
                     trailer_offset=32, kernarg_size=64, copy_size=20, alignment=16,
-                    wave_log_storage='cpu-fine-grained-kernarg', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
+                    wave_log_storage='gpu-coarse', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
         (self.objects / (sha+'.hsaco')).write_bytes(body)
         (self.objects / (sha+'.json')).write_text(json.dumps(info))
         source = info['source_sha256']
@@ -84,6 +84,7 @@ class WaveClock(unittest.TestCase):
         self.assertEqual(result['replay'][0]['source_sha256'], hashlib.sha256(b'oneorig').hexdigest())
         self.assertEqual(result['replay'][1]['group_segment_size'], 512)
         self.assertEqual(result['replay'][1]['kernarg_storage'], 'gpu-coarse')
+        self.assertEqual(result['replay'][1]['wave_log_storage'], 'gpu-coarse')
         with path.open() as f:
             row = next(csv.DictReader(f))
         self.assertNotIn('Start_Timestamp', row)
@@ -104,10 +105,27 @@ class WaveClock(unittest.TestCase):
         with self.assertRaises(ValueError):
             reduce(self.root)
 
+    def test_refuse_legacy_or_mixed_log_placement(self):
+        sha = self.image('step', b'one')
+        f = self.campaign('foo', lambda rep: [(10, 40, sha)])
+        with f.open() as trace:
+            row = next(csv.DictReader(trace))
+        legacy = 'cpu-fine-grained-kernarg'
+        with self.assertRaisesRegex(ValueError, 'wave log storage'):
+            amd.timing(dict(row, Wave_Log_Storage=legacy))
+        del row['Wave_Log_Storage']
+        with self.assertRaisesRegex(ValueError, 'wave log storage'):
+            amd.timing(row)
+        meta = self.objects / (sha+'.json')
+        meta.write_text(meta.read_text().replace('gpu-coarse', legacy))
+        with self.assertRaisesRegex(ValueError, 'kernel ABI'):
+            reduce(self.root)
+        self.assertFalse((self.root/'medians.jsonl').exists())
+
     def test_mismatches_report_all_cases_without_publication(self):
         sha = self.image('step', b'one')
         path = self.campaign('foo', lambda rep: [(10, 40, sha)])
-        path.write_text(path.read_text().replace('gpu-coarse','cpu-fine'))
+        path.write_text(path.read_text().replace('gpu-coarse,gpu-coarse','cpu-fine,gpu-coarse'))
         plan = self.root/'plan.json'
         case, = json.loads(plan.read_text())
         plan.write_text(json.dumps([case, dict(case, case=2, benchmark='bar', source_case=7)]))

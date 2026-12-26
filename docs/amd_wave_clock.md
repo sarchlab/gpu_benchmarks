@@ -127,7 +127,9 @@ those steps.
   uses GNU `c++filt` for compatibility with existing specialization checks
   and reference names. Each row binds the source and
   clocked SHA-256, architecture, grid, workgroup, group and private segment
-  sizes, queue, agent and `Kernarg_Storage`. No individual wave traces are written to disk.
+  sizes, queue, agent, `Kernarg_Storage` and `Wave_Log_Storage`. The two
+  storage fields describe separate allocations. No individual wave traces
+  are written to disk.
 * The generic collector writes `medians.jsonl` after validating all requested
   cases. Tier 3 also keeps operator and optional runtime-copy results.
   Tier 4 and 5 use their existing `measurements.jsonl` output for positional
@@ -160,7 +162,7 @@ starts at `align_up(original_size,16)`. Supply the following fields.
 
 | Byte offset in trailer | Type | Value |
 | --- | --- | --- |
-| 0 | uint64 | Output address in CPU fine-grained kernarg memory |
+| 0 | uint64 | Output address in GPU-local coarse-grained memory |
 | 8 | uint32 | Workgroups in X |
 | 12 | uint32 | Workgroups in X times workgroups in Y |
 | 16 | uint32 | Ceiling of threads per workgroup divided by 64 |
@@ -168,8 +170,19 @@ starts at `align_up(original_size,16)`. Supply the following fields.
 | 24 | uint32 | Local size in X times local size in Y |
 | 28 | uint32 | Zero |
 
-Allocate the output separately in CPU fine-grained kernarg memory
-(`wave_log_storage` in the image metadata).
+Allocate the output separately on the dispatch GPU. The new image metadata
+and each replay record specify `wave_log_storage` as `gpu-coarse`. Older
+objects with `cpu-fine-grained-kernarg` describe a different experiment.
+An identical binary hash does not guarantee the same buffer placement.
+Use separate object and collection directories for new measurements.
+The collector rejects mixed or unmarked timing records instead of reusing
+CPU-log results. Keep the older collector for historical datasets.
+
+A direct store from each wave to CPU memory can make unrelated large grids
+run at the same rate, limited by log traffic. A wave writes after reading
+its own end tick but can still delay other waves. Moving the destination to
+GPU memory removes the per-wave host transfer. The probe itself still
+uses instructions, bandwidth and registers.
 Reserve one zeroed 16-byte slot per wave, with X varying fastest in both
 the workgroup and thread indices. Each slot holds a uint64 start and end in
 ticks. Read after completion and discard after validation and reduction.
@@ -230,17 +243,28 @@ absolute addresses and can change cache state. On first use in each process
 the host resolves and loads the selected image before submitting the batch.
 This can delay the first submission of each kernel and reduce overlap with
 earlier work. A shared object cache saves rewriting but still requires loading.
-For every launch the host prepares an argument buffer, performs the
-applicable GPU readback and zeroes the entire wave log before submission.
-This work can change gaps, overlap and cache state even on a cache hit.
+For every launch the host prepares an argument buffer and performs the
+applicable argument readback. Before a queue uses a new or recycled block
+of GPU log storage, the tool clears it with a bulk HSA transfer. Each launch
+gets a disjoint range. Blocks normally hold 4 to 32 MiB, with room for at
+most 4096 launches. A larger launch gets its own contiguous block.
+The tool checks the allocation owner and pool attributes, and fails if the
+requested storage is unavailable. It never falls back to CPU wave stores.
+These preparations can change gaps, overlap and cache state even on a
+cache hit.
 
 The tool retains the original application packets' completion signals and
 fence fields. A trailing system-release barrier per intercepted dispatch batch
 protects the measurement memory, including when a dispatch has no signal.
-The callback only retires completed batches. Queue teardown drains outstanding
-work. This extra barrier can change inter-batch overlap. The per-process
-scratch limit is 2 GiB. Reduce batch size if the outstanding records exceed
-that budget. No wait for deferred submission occurs within the callback.
+The callback only retires completed batches in submission order. Once
+all batches writing a sealed block have completed, the tool copies the used
+records to a reusable CPU staging buffer in transfers of up to 32 MiB.
+It validates each range before recycling the block. Queue teardown drains
+all outstanding work, including the final partial block. These barriers and
+transfers can change inter-batch overlap. The per-process scratch limit is
+2 GiB including staging and relocated arguments. Reduce batch size if the
+outstanding records exceed that budget. No wait for deferred submission
+occurs within the callback.
 Absolute dispatch boundaries are transient. Clock mode checks that all
 enclosed launches fit between the end of the begin marker and the start of
 the end marker. Within those bounds it validates submission order and allows

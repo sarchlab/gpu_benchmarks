@@ -1,4 +1,7 @@
 #include "constants.hpp"
+#include "images.hpp"
+#include <cstdio>
+#include <cstring>
 #include <cassert>
 
 using namespace wave_clock;
@@ -15,7 +18,46 @@ void rejects(F f) {
     assert(false);
 }
 
+void test_images() {
+    Images images;
+    char jit[] = "\177ELF\0jit";
+    const std::string original(jit, sizeof(jit));
+    images.memory(5, 10, jit, sizeof(jit));
+    std::memset(jit, 0, sizeof(jit));
+    assert(*images.get(5, 10) == original);
+    rejects([&]{ images.memory(5, 11, jit, sizeof(jit)); });
+    rejects([&]{ images.memory(5, 11, jit, Images::limit); });
+    rejects([&]{ images.memory(5, 10, original.data(), original.size()); });
+    rejects([&]{ images.get(6, 10); });
+    rejects([&]{ images.get(5, 11); });
+
+    auto file = std::tmpfile();
+    const std::string other("\177ELFfile");
+    assert(file && std::fwrite(other.data(), 1, other.size(), file) == other.size());
+    assert(!std::fflush(file));
+    images.file(5, 11, fileno(file));
+    assert(std::ftell(file) == static_cast<long>(other.size()));
+    assert(!std::fclose(file));
+    images.memory(6, 12, original.data(), original.size());
+    assert(images.unload(5, []{ return 1; }) == 1);
+    assert(*images.get(5, 11) == other);
+    auto pending = images.get(5, 10);
+    assert(!images.unload(5, []{ return 0; }));
+    rejects([&]{ images.get(5, 10); });
+    rejects([&]{ images.get(5, 11); });
+    assert(*images.get(6, 12) == original);
+    images.memory(5, 10, other.data(), other.size());
+    assert(*images.get(5, 10) == other && *pending == original);
+    assert(images.resident() == original.size()*2 + other.size());
+    pending.reset();
+    assert(images.resident() == original.size() + other.size());
+    assert(!images.unload(5, []{ return 0; }));
+    assert(!images.unload(6, []{ return 0; }));
+    assert(images.resident() == 0);
+}
+
 int main() {
+    test_images();
     Constants constants;
     uint64_t first = 0, other = 0;
     size_t copies = 0;

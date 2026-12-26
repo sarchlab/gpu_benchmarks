@@ -51,9 +51,9 @@ Use a clean Linux ROCm build for each target. Rebuild from scratch when
 switching architectures. Make does not track the target variable when
 deciding if an embedded code object needs recompilation. The reference workflow uses
 ROCm 10.2 with ROCr tool headers, HIP, the ROCm LLVM tools
-(`llvm-mc`, `llvm-objdump`, `llvm-cxxfilt`, `ld.lld`), Python 3.10+, C++17,
+(`llvm-mc`, `llvm-objdump`, `ld.lld`), GNU binutils `c++filt`, Python 3.10+, C++17,
 OpenSSL development headers and the dependencies of the chosen benchmark.
-For example, on Ubuntu install `libssl-dev` and the Python packages below.
+On Ubuntu install `libssl-dev`, `binutils` and the Python packages below.
 Build the selected benchmarks and any dedicated bundles for the same target.
 
 ```sh
@@ -124,7 +124,8 @@ those steps.
 * `clock_kernel_trace.csv` has one duration per physical launch. Use
   `Dispatch_Id` for ordering. `Kernel_Symbol` is the exact byte
   spelling of the symbol, including C++ mangling when present. `Kernel_Name`
-  is for display and matcher compatibility. Each row binds the source and
+  uses GNU `c++filt` for compatibility with existing specialization checks
+  and reference names. Each row binds the source and
   clocked SHA-256, architecture, grid, workgroup, group and private segment
   sizes, queue, agent and `Kernarg_Storage`. No individual wave traces are written to disk.
 * The generic collector writes `medians.jsonl` after validating all requested
@@ -179,7 +180,16 @@ layout, workgroup/grid, incomplete coverage or nonpositive span.
 
 A ROCr tool is loaded only into the benchmark subprocess. It observes the
 actual AQL dispatches from HIP and direct queues and resolves the selected
-descriptor in the loaded image. The clocked object keeps preloaded arguments
+descriptor in the loaded image. When an application call to
+`hsa_executable_load_agent_code_object` succeeds, the tool copies the
+loader-reported source ELF before returning. A JIT may otherwise reuse or
+free the underlying memory before dispatch. The tool looks up this snapshot
+by executable and loaded object. Successful executable destruction removes
+the snapshot once all in-flight lookups have released it.
+The per-process cap on live source images is 4 GiB, separate from wave
+scratch space. Dispatches without an exact source snapshot are rejected.
+
+The clocked object keeps preloaded arguments
 and the compatible entry. The normal instrumenter retains the target body
 address. A self-contained assembly library can instead supply a standalone
 selected kernel with its original relative call offsets. Unsupported resource
@@ -203,6 +213,14 @@ eligible. Kernel descriptors, relocation slots and other sections are
 excluded. No dynamic addresses or constant values are stored for replay.
 Device-mutated globals shared across kernels, asynchronous symbol writes
 and concurrent modification during a dispatch are unsupported.
+
+Before HIP starts, the wave-clock collector sets `DEBUG_CLR_AQL_DEV_QUEUE=0`
+only in the benchmark subprocess. ROCclr then requests a host AQL packet
+ring compatible with the ROCr intercept queue. This lets ROCclr use the
+correct memory ordering when publishing GPU-resident kernel arguments.
+The collector leaves the kernarg placement policy unchanged. It rejects
+unsupported queue flags. Ordinary runs and legacy profiler campaigns retain
+their own queue settings. Ring placement can affect submission gaps.
 
 The tool relocates kernargs to append the trailer. It checks host access,
 matches the original owner and memory class, and performs device argument

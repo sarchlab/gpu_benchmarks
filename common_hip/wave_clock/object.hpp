@@ -1,6 +1,7 @@
 #pragma once
 
 #include "constants.hpp"
+#include "images.hpp"
 // ROCm 10.2 installs the trace dependencies alongside hsa_api_trace.h.
 // Select that header's flat include layout only while reading the table.
 #ifndef AMD_INTERNAL_BUILD
@@ -60,48 +61,55 @@ inline string sha(const string &bytes) {
     return out;
 }
 
-// Query the selected object at first submission. ROCr keeps the original
-// reader and its backing storage live until executable destruction.
+using Load = decltype(hsa_executable_load_agent_code_object);
+
+inline void pin(Images &images, hsa_executable_t exe, hsa_loaded_code_object_t co) {
+    Loader loader{};
+    HSA(hsa_system_get_major_extension_table, HSA_EXTENSION_AMD_LOADER, 1,
+        sizeof(loader), &loader);
+    auto info = loader.hsa_ven_amd_loader_loaded_code_object_get_info;
+    uint32_t storage = 0;
+    HSA(info, co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_TYPE, &storage);
+    if (storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_MEMORY) {
+        uint64_t base = 0, length = 0;
+        HSA(info, co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_BASE, &base);
+        HSA(info, co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_SIZE, &length);
+        images.memory(exe.handle, co.handle, reinterpret_cast<const void *>(base), length);
+    } else {
+        require(storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_FILE,
+                "unknown code object storage");
+        int fd = -1;
+        HSA(info, co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_FILE, &fd);
+        images.file(exe.handle, co.handle, fd);
+    }
+}
+
+// Load addresses and relocation deltas become valid after freeze. Resolve
+// only the selected descriptor here, without touching the reader's memory.
 struct Source {
     Loader *loader;
     uint64_t object;
-    string bytes;
+    Images &images;
+    Images::Image bytes{};
     uint64_t descriptor = 0;
     hsa_executable_t exe{};
+    hsa_loaded_code_object_t selected{};
 
     static hsa_status_t locate(hsa_executable_t, hsa_loaded_code_object_t co, void *data) {
         auto &src = *static_cast<Source *>(data);
         auto info = src.loader->hsa_ven_amd_loader_loaded_code_object_get_info;
         uint64_t base = 0, length = 0;
         int64_t delta = 0;
-        uint32_t storage = 0;
         if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_BASE, &base) ||
             info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_SIZE, &length))
             return HSA_STATUS_ERROR;
         if (src.object < base || src.object-base >= length) return HSA_STATUS_SUCCESS;
-        if (!src.bytes.empty() ||
-            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_DELTA, &delta) ||
-            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_TYPE, &storage))
+        if (src.selected.handle ||
+            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_DELTA, &delta))
             return HSA_STATUS_ERROR;
         src.descriptor = src.object - delta;
-        if (storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_MEMORY) {
-            if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_BASE, &base) ||
-                info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_SIZE, &length) ||
-                !base || !length) return HSA_STATUS_ERROR;
-            src.bytes.assign(reinterpret_cast<const char *>(base), length);
-        } else if (storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_FILE) {
-            int fd = -1;
-            if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_FILE, &fd))
-                return HSA_STATUS_ERROR;
-            char chunk[65536];
-            while (true) {
-                auto n = pread(fd, chunk, sizeof(chunk), src.bytes.size());
-                if (n < 0) return HSA_STATUS_ERROR;
-                if (!n) break;
-                src.bytes.append(chunk, n);
-            }
-        }
-        return src.bytes.empty() ? HSA_STATUS_ERROR : HSA_STATUS_SUCCESS;
+        src.selected = co;
+        return HSA_STATUS_SUCCESS;
     }
 
     void read() {
@@ -109,7 +117,8 @@ struct Source {
             reinterpret_cast<void *>(object), &exe);
         HSA(loader->hsa_ven_amd_loader_executable_iterate_loaded_code_objects,
             exe, locate, this);
-        require(!bytes.empty(), "kernel descriptor outside loaded objects");
+        require(selected.handle, "kernel descriptor outside loaded objects");
+        bytes = images.get(exe.handle, selected.handle);
     }
 
     fs::path prepare(const string &source, const string &arch, const fs::path &dir) {
@@ -121,7 +130,7 @@ struct Source {
         if (fs::exists(index)) return index;
         string path = env("GPUBENCH_CLOCK_TMP") + "/" + source + ".co";
         std::ofstream out(path, std::ios::binary);
-        out.write(bytes.data(), bytes.size());
+        out.write(bytes->data(), bytes->size());
         out.close();
         require(out.good(), "cannot stage input code object");
         string py = env("GPUBENCH_CLOCK_PYTHON"), script = env("GPUBENCH_CLOCK_SCRIPT");
@@ -149,10 +158,10 @@ struct Kernel {
     uint64_t original_executable = 0, src_base = 0, dst_base = 0, seen = 0;
     std::map<uint64_t, uint64_t> constants;
 
-    void load(Source src, const string &arch, hsa_agent_t agent) {
+    void load(Source src, const string &arch, hsa_agent_t agent, Load *load_agent) {
         src.read();
         fs::path dir(env("GPUBENCH_CLOCK_OBJECTS"));
-        auto source = sha(src.bytes);
+        auto source = sha(*src.bytes);
         std::ifstream index(src.prepare(source, arch, dir));
         string saved_source, saved_arch, generator;
         uint64_t descriptor;
@@ -175,7 +184,8 @@ struct Kernel {
         HSA(hsa_code_object_reader_create_from_memory, binary.data(), binary.size(), &reader);
         HSA(hsa_executable_create_alt, HSA_PROFILE_BASE,
             HSA_DEFAULT_FLOAT_ROUNDING_MODE_DEFAULT, nullptr, &exe);
-        HSA(hsa_executable_load_agent_code_object, exe, agent, reader, nullptr, nullptr);
+        // Use the saved loader directly. The clone already owns its bytes.
+        HSA(load_agent, exe, agent, reader, nullptr, nullptr);
         HSA(hsa_executable_freeze, exe, nullptr);
         hsa_executable_symbol_t sym{};
         HSA(hsa_executable_get_symbol_by_name, exe, symbol.c_str(), &agent, &sym);

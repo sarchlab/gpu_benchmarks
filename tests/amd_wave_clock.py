@@ -51,7 +51,7 @@ class WaveClock(unittest.TestCase):
                  for i, (start, end, sha) in enumerate(events, 1)]
         (directory/'kernel.trace').write_text('\n'.join([*reversed(lines), f'complete {len(lines)}']))
         path = directory/'clock_kernel_trace.csv'
-        collect.convert(directory, self.objects, path, self.root, self.generator)
+        collect.convert(directory, self.objects, path, self.generator)
         return path
 
     def campaign(self, name, series):
@@ -129,6 +129,45 @@ class WaveClock(unittest.TestCase):
                 amd.timer()
             with self.assertRaisesRegex(ValueError, 'absolute'):
                 collect.collect(self.root, ['unused'])
+
+    def test_demangler_required_for_cpp_names(self):
+        with patch.dict(os.environ, PATH=''):
+            self.assertEqual(collect.demangle({'plain_c'}), {})
+            with self.assertRaises(FileNotFoundError):
+                collect.demangle({'_Z4stepv'})
+        with patch.object(collect.subprocess, 'run') as run:
+            run.return_value.stdout = 'LLVM version 20.1'
+            with self.assertRaisesRegex(ValueError, 'GNU binutils'):
+                collect.demangle({'_Z4stepv'})
+
+    @unittest.skipUnless(sys.platform == 'linux', 'requires GNU binutils')
+    def test_aiter_and_rocprim_names(self):
+        gating = '_ZN5aiter18topk_gating_kernelI12hip_bfloat16fDv4_fLb1ELi2EEEvPKT_PKT0_PfPimiiifiiPKi'
+        reduce_kernel = (
+            '_ZN7rocprim17ROCPRIM_400800_NS6detail17trampoline_kernelINS0_14default_configENS1_22'
+            'reduce_config_selectorIjEEZNS1_11reduce_implILb1ES3_PjS7_jNS0_4plusIjEEEE10hipError_t'
+            'PvRmT1_T2_T3_mT4_P12ihipStream_tbEUlT_E1_NS1_11comp_targetILNS1_3genE5ELNS1_11target_'
+            'archE942ELNS1_3gpuE9ELNS1_3repE0EEENS1_30default_config_static_selectorELNS0_4arch9'
+            'wavefront6targetE1EEEvSD_')
+        a = self.image(gating, b'topk')
+        b = self.image(reduce_kernel, b'reduce')
+        with self.convert(self.root, [(10, 14, a), (20, 27, b)]).open() as source:
+            topk, prim = csv.DictReader(source)
+        self.assertEqual(topk['Kernel_Symbol'], gating)
+        self.assertIn('float __vector(4)', topk['Kernel_Name'])
+        self.assertEqual(prim['Kernel_Symbol'], reduce_kernel)
+        self.assertIn('::{lambda(auto:1)#3}', prim['Kernel_Name'])
+
+    def test_host_ring_is_scoped_to_clocked_child(self):
+        probe = ("import os; assert os.environ['DEBUG_CLR_AQL_DEV_QUEUE'] == '0'; "
+                 "assert os.environ['HIP_FORCE_DEV_KERNARG'] == '1'")
+        with patch.dict(os.environ, DEBUG_CLR_AQL_DEV_QUEUE='1', HIP_FORCE_DEV_KERNARG='1',
+                        HSA_ENABLE_SDMA='1', HSA_TOOLS_LIB=''):
+            with patch.object(collect, 'build', return_value='stub.so'), patch.object(collect, 'convert'):
+                collect.collect(self.root, [sys.executable, '-c', probe])
+            self.assertEqual(os.environ['DEBUG_CLR_AQL_DEV_QUEUE'], '1')
+            with patch.dict(os.environ, GPUBENCH_TIMER='rocprofv3'):
+                self.assertEqual(amd.profiler(), 'rocprofv3')
 
     def test_sdma_required(self):
         with patch.dict(os.environ, HSA_ENABLE_SDMA='0'), patch.object(collect, 'build') as build:

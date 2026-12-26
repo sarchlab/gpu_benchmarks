@@ -26,6 +26,7 @@ struct State {
     decltype(hsa_queue_destroy) *destroy;
     decltype(hsa_amd_queue_intercept_create) *create;
     decltype(hsa_amd_queue_intercept_register) *install;
+    Load *load_agent;
     decltype(hsa_executable_destroy) *unload;
     decltype(hsa_shut_down) *shutdown;
 #ifdef HSA_AMD_QUEUE_CREATE_DESC_VERSION
@@ -33,6 +34,7 @@ struct State {
 #endif
     std::mutex lock;
     std::map<hsa_queue_t *, std::unique_ptr<Queue>> queues;
+    Images images;
     Constants constants;
     std::atomic<uint64_t> generation{0};
     std::atomic<uint64_t> claimed{0};
@@ -239,7 +241,7 @@ struct Queue {
         auto &kernel = cache[packet.kernel_object];
         if (!kernel) {
             kernel = std::make_unique<Kernel>();
-            kernel->load({&loader, packet.kernel_object, {}}, arch, agent);
+            kernel->load({&loader, packet.kernel_object, state->images}, arch, agent, state->load_agent);
         }
         state->constants.apply(kernel->original_executable, kernel->src_base,
             kernel->dst_base, kernel->constants, kernel->seen,
@@ -410,13 +412,26 @@ hsa_status_t destroy_queue(hsa_queue_t *queue) try {
     return state->destroy(queue);
 } catch (const std::exception &e) { fatal(e.what()); }
 
+hsa_status_t load_agent(hsa_executable_t exe, hsa_agent_t agent,
+                        hsa_code_object_reader_t reader, const char *options,
+                        hsa_loaded_code_object_t *loaded) try {
+    hsa_loaded_code_object_t co{};
+    auto status = state->load_agent(exe, agent, reader, options, &co);
+    if (status) return status;
+    pin(state->images, exe, co);
+    if (loaded) *loaded = co;
+    return HSA_STATUS_SUCCESS;
+} catch (const std::exception &e) { fatal(e.what()); }
+
 hsa_status_t destroy_executable(hsa_executable_t exe) {
-    auto status = state->unload(exe);
-    if (!status) {
-        state->constants.forget(exe.handle);
-        ++state->generation;
-    }
-    return status;
+    return state->images.unload(exe.handle, [&] {
+        auto status = state->unload(exe);
+        if (!status) {
+            state->constants.forget(exe.handle);
+            ++state->generation;
+        }
+        return status;
+    });
 }
 
 // ROCr decrements its open count before invoking OnUnload. Drain while
@@ -469,8 +484,10 @@ extern "C" bool OnLoad(HsaApiTable *api, uint64_t, uint64_t, const char *const *
     state->create = api->amd_ext_->hsa_amd_queue_intercept_create_fn;
     state->install = api->amd_ext_->hsa_amd_queue_intercept_register_fn;
     state->destroy = api->core_->hsa_queue_destroy_fn;
+    state->load_agent = api->core_->hsa_executable_load_agent_code_object_fn;
     state->unload = api->core_->hsa_executable_destroy_fn;
     state->shutdown = api->core_->hsa_shut_down_fn;
+    api->core_->hsa_executable_load_agent_code_object_fn = load_agent;
     api->core_->hsa_executable_destroy_fn = destroy_executable;
     api->core_->hsa_shut_down_fn = wave_clock::shutdown;
     api->core_->hsa_queue_create_fn = create_queue;

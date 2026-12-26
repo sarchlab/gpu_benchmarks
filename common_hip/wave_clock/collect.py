@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-SOURCES = ('../bench_timing.h', 'constants.hpp', 'instrument.py', 'measure.hpp', 'object.hpp', 'tool.cpp', 'collect.py')
+SOURCES = ('../bench_timing.h', 'constants.hpp', 'images.hpp', 'instrument.py', 'measure.hpp', 'object.hpp', 'tool.cpp', 'collect.py')
 DIMS = [f'{kind}_Size_{axis}' for kind in ('Grid', 'Workgroup') for axis in 'XYZ']
 FIELDS = ['Dispatch_Id', 'Agent_Id', 'Queue_Id', 'Kernel_Name', *DIMS, 'Duration_ns',
           'Kernel_Symbol', 'Object_SHA256', 'Source_SHA256', 'GPU_Arch',
@@ -89,17 +89,24 @@ def verified_object(directory, sha, generator=None):
     return info
 
 
-def demangle(names, llvm):
+def demangle(names):
     # The native marker validators consume the same demangled kernel names
     # as rocprofv3. Keep the exact symbol separately for replay.
     mangled = sorted(n for n in names if n.startswith('_Z'))
     if not mangled:
         return {}
-    tool = llvm / 'llvm-cxxfilt'
-    result = subprocess.run([tool if tool.exists() else 'c++filt'],
-                            input='\n'.join(mangled)+'\n', text=True, check=True,
-                            stdout=subprocess.PIPE)
-    return dict(zip(mangled, result.stdout.splitlines(), strict=True))
+    # AITER vector types and rocPRIM lambdas use GNU spelling in the
+    # existing traces. LLVM's demangler formats both differently.
+    version = subprocess.run(['c++filt', '--version'], text=True, check=True,
+                             stdout=subprocess.PIPE)
+    if 'GNU' not in version.stdout:
+        raise ValueError('GNU binutils c++filt required for kernel names')
+    result = subprocess.run(['c++filt'], input='\n'.join(mangled)+'\n',
+                            text=True, check=True, stdout=subprocess.PIPE)
+    names = dict(zip(mangled, result.stdout.splitlines(), strict=True))
+    if not all(names.values()):
+        raise ValueError('empty kernel name from c++filt')
+    return names
 
 
 def summaries(path):
@@ -125,7 +132,7 @@ def summaries(path):
     return [launches[i] for i in sorted(launches)]
 
 
-def convert(raw, objects, path, llvm, generator):
+def convert(raw, objects, path, generator):
     traces = [summaries(p) for p in raw.glob('*.trace')]
     if not (os.getenv('GPUBENCH_CLOCK_HOST_TRANSFERS') == '1' and len(traces) == 1):
         traces = [events for events in traces if events]
@@ -133,7 +140,7 @@ def convert(raw, objects, path, llvm, generator):
         raise ValueError(f'expected one process with dispatches, found {len(traces)}')
     events, = traces
     images = {key: verified_object(objects, key, generator) for key in {r[11] for r in events}}
-    names = demangle({i['kernel'] for i in images.values()}, llvm)
+    names = demangle({i['kernel'] for i in images.values()})
     if images and {i['arch'] for i in images.values()} != {os.getenv('GPUBENCH_ARCH', 'gfx942')}:
         raise ValueError('mixed or unexpected GPU architecture')
     # Validate marker boundaries while absolute times are available. Only
@@ -201,8 +208,12 @@ def collect(dest, command):
                    GPUBENCH_CLOCK_TMP=tmp, GPUBENCH_CLOCK_TOOL=str(tool), GPUBENCH_CLOCK_OBJECTS=str(objects),
                    GPUBENCH_CLOCK_SCRIPT=str(HERE/'instrument.py'), GPUBENCH_LLVM=str(llvm),
                    GPUBENCH_CLOCK_PYTHON=sys.executable, GPUBENCH_CLOCK_GENERATOR=generator)
+        # The ROCr intercept API exposes a host AQL ring. Ask ROCclr for
+        # that placement before HIP initializes so it uses the corresponding
+        # packet and kernarg publication ordering. Keep kernarg policy intact.
+        env['DEBUG_CLR_AQL_DEV_QUEUE'] = '0'
         subprocess.run(command, env=env, check=True)
-        convert(Path(tmp), objects, trace, llvm, generator)
+        convert(Path(tmp), objects, trace, generator)
 
 
 def main():

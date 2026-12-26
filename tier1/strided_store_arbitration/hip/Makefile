@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -20,14 +21,14 @@ ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
 $(HSACOS): $(TARGET).S
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
 
 %_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip layout.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
+$(TARGET): $(TARGET).hip layout.h $(BLOBS) $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $< $(BLOBS:%=-Wl,%) -o $@
 
 check-isa: $(HSACOS) $(TARGET)
 	python3 ../../../tests/strided_write_isa.py --arbitration $(ROCM_LLVM) $(HSACOS) $(TARGET)

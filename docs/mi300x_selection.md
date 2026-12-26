@@ -1,7 +1,7 @@
-# MI300X hardware calibration selection
+# MI300X and MI355X hardware calibration selection
 
 `scripts/collect_rocm.py` uses the compact set when HIP identifies the selected
-GPU as MI300X. Other GPUs keep their declared sweeps. Use `--full` to run
+GPU as MI300X or MI355X. Use `--full` to run
 all declared configurations, including the longest atomic contention tests.
 The optional cache-line panel extends either mode. Start a new output directory
 when the plan changes. The collector checks the plan before resuming.
@@ -10,6 +10,13 @@ when the plan changes. The collector checks the plan before resuming.
 | --- | ---: | ---: |
 | Declared sweeps | 34,468 | 40,885 |
 | Including the cache-line panel | 42,705 | 60,885 |
+
+These counts apply to both targets. The Memory Level Bandwidth sweep
+offers one workgroup per CU at its largest grid. For `GPUBENCH_ARCH=gfx950`
+the calibration plan uses 256 workgroups at that point instead of the
+MI300X value of 304. The substitution follows compact selection and case
+filtering. The benchmark keeps 2,636 compact or 3,240 full configurations
+and the same case numbers. The parameters record the actual group count.
 
 These counts cover the hardware collector at this revision. The MGPUSim
 release catalog also includes other collectors, page and tile panels,
@@ -20,7 +27,8 @@ when comparing campaigns. Some reference builders require the full sweep.
 
 ## Preview or collect
 
-Preview the exact compact plan offline from the repository root. The generic
+Preview the exact compact plan offline from the repository root.
+Set `GPUBENCH_ARCH=gfx950` for MI355X. The default is gfx942. The generic
 Go command only selects this profile with `--calibration --mi300x-compact`.
 Remove `--mi300x-compact` for the full plan. Use `--benchmark NAME` to inspect
 one benchmark or append `--include-cache-lines` to include that panel.
@@ -29,7 +37,10 @@ one benchmark or append `--include-cache-lines` to include that panel.
 go run ./cmd/gpubench collect-dispatches --calibration --mi300x-compact --plan > plan.json
 ```
 
-On a clock-controlled MI300X, choose one of the following campaigns.
+On a clock-controlled MI300X or MI355X, choose one of the following campaigns.
+The [AMD calibration protocol](amd_wave_clock.md) uses five repetitions
+and positional medians of `duration_ns`. Keep the instrumented objects for
+replay. MI355X hardware validation is pending.
 
 ```sh
 python3 scripts/collect_rocm.py --gpu 0 --output compact

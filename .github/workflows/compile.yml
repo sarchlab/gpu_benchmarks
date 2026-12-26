@@ -82,6 +82,7 @@ jobs:
           python3 tests/vector_add_warmup.py
           python3 tests/timing_warmup.py
           python3 tests/export_dispatch_reference.py
+          python3 tests/amd_wave_clock.py
           python3 tests/collect_rocm.py
           python3 tests/mi300x_calibration.py
           python3 tests/collect_block_handoff.py
@@ -115,6 +116,8 @@ jobs:
           /tmp/attention-reference
           c++ -std=c++17 tests/aiter_routing_quant_reference.cpp -o /tmp/routing-quant-reference
           /tmp/routing-quant-reference
+          c++ -std=c++17 -DGPUBENCH_GFX950 tests/aiter_routing_quant_reference.cpp -o /tmp/routing-quant-ocp
+          /tmp/routing-quant-ocp
           python3 tests/collect_empty_kernel_fence.py
 
       - name: Check loop-head layout sweep

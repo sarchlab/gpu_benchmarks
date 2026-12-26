@@ -1,6 +1,11 @@
 """The ordered forward pass, shared by offline compilation and native execution."""
 from dataclasses import dataclass
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import MODELS
 
 
@@ -78,7 +83,7 @@ def calls(case, offsets=None):
                     None, None, 1e-5, count, d, d, 0), {})
 
     def linear(src, dest, name, rows, cols, width):
-        w = weight(prefix+name, "fp8e4b8" if fp8 else dt)
+        w = weight(prefix+name, amd.fp8_type() if fp8 else dt)
         # Keep Stories260K's irregular FFN (width 172) and its other
         # projections on the same masked Triton kernel.
         if not fp8 and m.hidden % 16 == 0:
@@ -88,8 +93,8 @@ def calls(case, offsets=None):
         if fp8:
             xs = Ptr("scales", "fp32")
             ws = weight(prefix+name+".scale", "fp32")
-            quant = Ptr("quant", "fp8e4b8")
-            yield triton("quantize_"+name, "quantize", rows, (src, quant, xs), K=width)
+            quant = Ptr("quant", amd.fp8_type())
+            yield triton("quantize_"+name, "quantize", rows, (src, quant, xs), K=width, FP8_MAX=amd.fp8_max())
             src = quant
         yield triton(name, "projection", (divup(rows, 32), divup(cols, 64), 1),
                      (src, w, dest, xs, ws, rows, cols, width), FP8=fp8)

@@ -12,11 +12,11 @@ def embed(Ids, W, X, D: tl.constexpr):
 
 
 @triton.jit
-def quantize(X, Y, Scale, K: tl.constexpr):
+def quantize(X, Y, Scale, K: tl.constexpr, FP8_MAX: tl.constexpr):
     row = tl.program_id(0)
     i = tl.arange(0, triton.next_power_of_2(K))
     x = tl.load(X + row*K + i, i < K, 0.).to(tl.float32)
-    scale = tl.maximum(tl.max(tl.abs(x), axis=0), 1.0e-12) / 240.
+    scale = tl.maximum(tl.max(tl.abs(x), axis=0), 1.0e-12) / FP8_MAX
     tl.store(Scale + row, scale)
     tl.store(Y + row*K + i, x/scale, i < K)
 

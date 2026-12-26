@@ -13,6 +13,9 @@ import shutil
 import signal
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +184,14 @@ def add_warmup_argument(parser):
                         help="run the extra vector-add warmer before measurement (default: false)")
 
 
+def configure_clock(output, gpu):
+    if amd.timer() == "wave-clock":
+        arch = "gfx950" if "MI355X" in gpu.upper() else "gfx942"
+        if os.environ.setdefault("GPUBENCH_ARCH", arch) != arch:
+            raise ValueError("GPUBENCH_ARCH does not match the selected GPU")
+        os.environ["GPUBENCH_CLOCK_OBJECTS"] = str(amd.objects(output))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_warmup_argument(parser)
@@ -188,39 +199,43 @@ def main():
     parser.add_argument("--clock-mhz", type=int, default=1680, help="verified minimum and maximum GFX clock")
     parser.add_argument("--output", type=Path, default=Path("dispatch-collection"), help="collection directory (automatically resumes an existing campaign)")
     parser.add_argument("--cpu-verify", choices=("on", "off"), default="off", help="run CPU output verification (default: off)")
-    parser.add_argument("--full", action="store_true", help="restore all MI300X calibration configurations")
+    parser.add_argument("--full", action="store_true", help="restore all declared calibration configurations")
     parser.add_argument("--include-cache-lines", action="store_true",
-                        help="add the separate MI300X global read and shared write stride sweeps")
+                        help="add the separate global read and shared write stride sweeps")
     parser.add_argument("--tier", choices=("1", "2"))
     parser.add_argument("--benchmark")
-    parser.add_argument("--reps", type=int, default=7)
+    parser.add_argument("--case-ids", help="increasing comma-separated rows for one benchmark")
+    parser.add_argument("--reps", type=int, default=5)
     parser.add_argument("--timeout", type=int, help="per repetition, seconds")
     args = parser.parse_args()
     if min(args.clock_mhz, args.reps) < 1 or (args.timeout is not None and args.timeout < 1):
         parser.error("clock, repetitions and timeout must be positive")
     output = args.output.resolve()
-    for tool in ("go", "rocprofv3", "amd-smi"):
+    for tool in ("go", amd.profiler(), "amd-smi"):
         if not shutil.which(tool):
             parser.error(f"required executable missing: {tool}")
     index, bdf, name = select_gpu(args.gpu)
-    mi300x = "MI300X" in name.upper()
-    if args.include_cache_lines and (not mi300x or args.tier == "2" or
+    cdna = any(model in name.upper() for model in ("MI300X", "MI355X"))
+    arch = "gfx950" if "MI355X" in name.upper() else "gfx942"
+    if amd.timer() == "wave-clock" and os.getenv("GPUBENCH_ARCH", arch) != arch:
+        parser.error("GPUBENCH_ARCH does not match the selected GPU")
+    if args.include_cache_lines and (not cdna or args.tier == "2" or
                                      args.benchmark not in (None, "strided_read", "strided_write")):
-        parser.error("--include-cache-lines requires MI300X strided_read or strided_write")
+        parser.error("--include-cache-lines requires MI300X or MI355X strided_read or strided_write")
     with tempfile.TemporaryDirectory() as build:
         binary = Path(build) / "gpubench"
         subprocess.run(["go", "build", "-o", str(binary), "./cmd/gpubench"], cwd=ROOT, check=True)
         command = [str(binary), "collect-dispatches", "--calibration", "--output", str(output / "collection"),
                    "--reps", str(args.reps), "--cpu-verify", args.cpu_verify,
                    "--vector-add-warmup", args.vector_add_warmup]
-        if mi300x and not args.full:
+        if cdna and not args.full:
             command.append("--mi300x-compact")
         if args.include_cache_lines:
             command.append("--include-cache-lines")
-        for flag in ("tier", "benchmark", "timeout"):
+        for flag in ("tier", "benchmark", "timeout", "case_ids"):
             if getattr(args, flag) is not None:
-                command.extend(["--" + flag, str(getattr(args, flag))])
-        env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index)}
+                command.extend(["--" + flag.replace("_", "-"), str(getattr(args, flag))])
+        env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index), "GPUBENCH_ARCH": arch}
         output.mkdir(exist_ok=True)
 
         def interrupt(signum, frame):

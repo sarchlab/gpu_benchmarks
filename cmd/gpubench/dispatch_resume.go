@@ -29,6 +29,7 @@ func validateDispatchResume(root, dest string, cases []dispatchCase, metadata ma
 		Verification string       `json:"cpu_verification"`
 		Revision     string       `json:"benchmark_revision"`
 		Reps         int          `json:"repetitions"`
+		Timer        string       `json:"timer"`
 		Version      string       `json:"rocprof_version"`
 		Schema       int          `json:"schema_version"`
 		Platform     PlatformInfo `json:"platform"`
@@ -47,14 +48,14 @@ func validateDispatchResume(root, dest string, cases []dispatchCase, metadata ma
 		return fmt.Errorf("resume requires the original --cpu-verify %s; use a new output directory to change it", saved.Verification)
 	}
 	p := metadata["platform"].(*PlatformInfo)
-	if saved.Schema != 1 || saved.Reps != metadata["repetitions"] || saved.Version != metadata["rocprof_version"] || saved.Platform.Hostname != p.Hostname || saved.Platform.GPUModel != p.GPUModel {
+	if (saved.Timer == "wave-clock") != (metadata["timer"] == "wave-clock") || saved.Schema != 1 || saved.Reps != metadata["repetitions"] || saved.Version != metadata["rocprof_version"] || saved.Platform.Hostname != p.Hostname || saved.Platform.GPUModel != p.GPUModel {
 		return fmt.Errorf("resume requires the original host, GPU model, profiler version and repetition count")
 	}
 	if saved.Revision != metadata["benchmark_revision"] {
 		if len(saved.Revision) != 40 || strings.Trim(saved.Revision, "0123456789abcdef") != "" {
 			return fmt.Errorf("invalid saved benchmark revision")
 		}
-		if err := exec.Command("git", "-C", root, "diff", "--quiet", saved.Revision, "HEAD", "--", "tier1", "tier2", "tier3", "tier4", "tier5", "common_hip", "Makefile").Run(); err != nil {
+		if err := exec.Command("git", "-C", root, "diff", "--quiet", saved.Revision, "HEAD", "--", "tier1", "tier2", "tier3", "tier4", "tier5", "common_hip", "common_python", "Makefile").Run(); err != nil {
 			return fmt.Errorf("cannot verify identical benchmark sources at %s: %w", saved.Revision, err)
 		}
 	}

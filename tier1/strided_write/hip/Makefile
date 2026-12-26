@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 # The timed kernel is hand-written gfx942 assembly, so this benchmark builds
 # on AMD ROCm only. PLATFORM=cuda builds nothing.
 
@@ -29,7 +30,7 @@ $(TARGET)_nt.hsaco: POLICY := -DNON_TEMPORAL
 $(TARGET)_tile.hsaco: ADDRESSING := -DTILE
 $(TARGET)_tile_interleave.hsaco: ADDRESSING := -DTILE -DTILE_INTERLEAVE
 $(HSACOS): $(TARGET).S $(COMMON)/strided_tile.inc
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 $(POLICY) $(ADDRESSING) -c $< -o $(@:.hsaco=.o)
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) $(POLICY) $(ADDRESSING) -c $< -o $(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $(@:.hsaco=.o) -o $@
 
 # Each blob embeds its code object, so a deleted code object is rebuilt, and
@@ -38,8 +39,8 @@ $(HSACOS): $(TARGET).S $(COMMON)/strided_tile.inc
 	ld -r -b binary -z noexecstack $< -o $@
 
 # hipcc treats every input file as HIP source, so the blobs go to the linker.
-$(TARGET): $(TARGET).hip store_layout.h $(BLOBS) $(COMMON)/strided_lines.h $(COMMON)/strided_page.h $(COMMON)/strided_tile.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
+$(TARGET): $(TARGET).hip store_layout.h $(BLOBS) $(COMMON)/strided_lines.h $(COMMON)/strided_page.h $(COMMON)/strided_tile.h $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
 
 check-isa: $(HSACOS) $(TARGET)
 	python3 ../../../tests/strided_write_isa.py $(ROCM_LLVM) $(TARGET).hsaco $(TARGET)_nt.hsaco $(TARGET)

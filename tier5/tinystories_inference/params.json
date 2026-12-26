@@ -2,7 +2,7 @@
   "benchmark": "tinystories_inference",
   "tier": 5,
   "suite": "ml_inference",
-  "description": "Karpathy TinyLlamas trained on TinyStories on gfx942. Prompt prefill and up to eight greedy output tokens using persistent KV.",
+  "description": "Karpathy TinyLlamas trained on TinyStories on gfx942 and gfx950. Prompt prefill and up to eight greedy output tokens using persistent KV.",
   "language": "python",
   "platforms": ["rocm"],
   "scaling_param": {

@@ -28,15 +28,14 @@ layout of the loop instead.
 
 | Platform | Source files | Tools |
 |----------|--------------|-------|
-| AMD ROCm, gfx942 (MI300) | `instruction_cost.hip`, `instruction_cost_kernels.S`, `instruction_cost_other_kernels.S`, `instruction_cost_kernels.h` | `hipcc`, ROCm `clang` and `ld.lld` |
+| AMD ROCm, gfx942 (MI300X) and gfx950 (MI355X) | `instruction_cost.hip`, `instruction_cost_kernels.S`, `instruction_cost_other_kernels.S`, `instruction_cost_kernels.h` | `hipcc`, ROCm `clang` and `ld.lld` |
 
 There is no CUDA version. The manifest declares `"platforms": ["rocm"]`, so
 `gpubench` leaves the benchmark out on CUDA, and `make PLATFORM=cuda` builds
 nothing here.
 
-The kernels are assembled for gfx942 only. On any other AMD device the
-benchmark stops before loading them, with a fatal error that names gfx942 and
-the architecture the device reports.
+Select `GPUBENCH_ARCH=gfx942` or `GPUBENCH_ARCH=gfx950` before compiling.
+Clean the build when changing targets. Other AMD targets are rejected.
 
 ## The kernels
 

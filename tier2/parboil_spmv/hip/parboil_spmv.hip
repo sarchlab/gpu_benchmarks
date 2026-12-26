@@ -36,6 +36,7 @@
 // a summary whose total_time_ms is the sum of all recorded GPU event times.
 // Output (stderr): human-readable results + verification PASS/FAIL
 
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include <cstdio>
 #include <cstdlib>
@@ -497,8 +498,8 @@ int main(int argc, char** argv)
     HIP_CHECK(hipMemcpy(d_indices, h_indices, (size_t)len * sizeof(int),   hipMemcpyHostToDevice));
     HIP_CHECK(hipMemcpy(d_perm,    h_perm,    (size_t)dim * sizeof(int),   hipMemcpyHostToDevice));
     HIP_CHECK(hipMemcpy(d_x,       h_x,       (size_t)dim * sizeof(float), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(jds_ptr_int), h_ptr,   (size_t)depth * sizeof(int)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(sh_zcnt_int), h_nzcnt, (size_t)nzcnt_len * sizeof(int)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(jds_ptr_int), h_ptr,   (size_t)depth * sizeof(int)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(sh_zcnt_int), h_nzcnt, (size_t)nzcnt_len * sizeof(int)));
 
     // ---- Launch geometry (original compute_active_thread, or override) ----
     unsigned int grid, block;

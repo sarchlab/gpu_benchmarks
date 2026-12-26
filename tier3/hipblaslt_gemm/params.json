@@ -10,7 +10,7 @@
   },
   "non_scaling_params": [
     {"name":"shape","type":"enum","description":"Matrix shape family","default":"square","values":["square","tall_skinny","short_wide","large_k","projection","qkv","ffn_up","ffn_down","qk","pv"]},
-    {"name":"dtype","type":"enum","description":"A and B type. FP8 is E4M3 FNUZ with FP16 output.","default":"fp16","values":["fp16","bf16","fp32","fp8"]},
+    {"name":"dtype","type":"enum","description":"A and B type. FP8 is E4M3 (FNUZ on gfx942, OCP on gfx950) with FP16 output.","default":"fp16","values":["fp16","bf16","fp32","fp8"]},
     {"name":"transpose","type":"enum","description":"Logical A and B transpose flags","default":"NN","values":["NN","NT","TN","TT"]},
     {"name":"epilogue","type":"enum","description":"Optional per-column output bias and GELU","default":"none","values":["none","bias","bias_gelu"]},
     {"name":"batch_count","type":"int","description":"Independent matrix products per call","default":1,"values":[1,8,32]},

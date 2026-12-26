@@ -1,4 +1,4 @@
-# MIOpen forward inference on MI300X
+# MIOpen forward inference on MI300X and MI355X
 
 The [manifest](params.json) contains 84 FP32 configurations. Each of the
 seven series uses 12 spatial sizes. The tensors are contiguous in NCHW or
@@ -59,6 +59,22 @@ entry is `gpubench run --platform rocm --benchmark miopen --sweep-non-scaling=tr
 
 ## Collect kernel traces
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py miopen --output campaign-miopen
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
+
 Use a fresh trace directory. Record the GPU, ROCm and MIOpen versions,
 clock settings and solver list with the run. The MI300X calibration target
 is 1,680 MHz. Each repetition resets the output and invokes the operator
@@ -67,15 +83,16 @@ vector-add warmer on separate storage. The sweep TSV may be split into disjoint 
 the header retained.
 
 ```sh
+python3 cases.py > cases.tsv
 BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
-  ./miopen --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  ./miopen --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
   --gaps gaps.csv > measurements.jsonl
 ```
 
-Use the median of seven device durations (`end_ns - start_ns`) for
+Use the median of five device durations (`end_ns - start_ns`) for
 each configuration and launch index. All dispatches between `lt_begin`
 and `lt_end` are retained, excluding host delays. The collector verifies
 the warmer, markers, launch order, kernel names and grid stability. MIOpen may report overlapping

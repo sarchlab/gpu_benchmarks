@@ -33,7 +33,8 @@ def main():
     # nesting a second profiler around it.
     with tempfile.TemporaryDirectory() as scratch:
         raw = os.getenv("GPUBENCH_ROCPROF_OUTPUT") or scratch
-        proc = subprocess.run(["rocprofv3", "--kernel-trace", "-f", "csv", "-d", raw, "--", *command],
+        profiler = os.getenv("GPUBENCH_CLOCK_COLLECTOR") or "rocprofv3"
+        proc = subprocess.run([profiler, "--kernel-trace", "-f", "csv", "-d", raw, "--", *command],
                               input=case+"\n", text=True, capture_output=True)
         if proc.returncode:
             raise RuntimeError(proc.stderr + proc.stdout)
@@ -48,7 +49,8 @@ def main():
             events = [r for r in csv.DictReader(f) if r["Kernel_Name"].split("(")[0].strip() == symbol]
         if len(events) != 1:
             raise ValueError("expected one target dispatch")
-        ns = int(events[0]["End_Timestamp"]) - int(events[0]["Start_Timestamp"])
+        ns = (int(events[0]["Duration_ns"]) if "Duration_ns" in events[0] else
+              int(events[0]["End_Timestamp"]) - int(events[0]["Start_Timestamp"]))
         if ns <= 0:
             raise ValueError("invalid target timestamps")
     print(json.dumps({"type": "kernel", "name": symbol, "time_ms": ns/1e6, "params": params}))

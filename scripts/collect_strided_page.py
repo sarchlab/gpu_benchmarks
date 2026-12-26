@@ -7,12 +7,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 import signal
 import subprocess
 import time
 import uuid
 
-from collect_rocm import add_warmup_argument, ROOT, campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import configure_clock, add_warmup_argument, ROOT, campaign_clock_log, run_clamped, select_gpu
 
 
 KIB = 1024
@@ -90,17 +94,17 @@ def read_sample(folder, case, warmup=False):
     with trace.open(newline="") as f:
         rows = list(csv.DictReader(f))
     target, = (r for r in rows if r["Kernel_Name"].partition("(")[0] == name)
-    start, end = int(target["Start_Timestamp"]), int(target["End_Timestamp"])
+    start, end = amd.order(target)
     threads = case["num_waves"] * 64
     geometry = [threads * case["num_blocks"], 1, 1, threads, 1, 1]
     if end <= start or [int(target[k]) for k in DIMS] != geometry:
         raise ValueError(f"{folder}: invalid target timing or geometry")
     warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"]
     if bool(warm) != warmup or any(r["Agent_Id"] != target["Agent_Id"] or
-                                  int(r["End_Timestamp"]) > start for r in warm):
+                                  amd.order(r)[1] > start for r in warm):
         raise ValueError(f"{folder}: unexpected, missing or late vector-add warmer")
     return dict(**case, vector_add_warmup=warmup, kernel=name, grid_x=geometry[0], block_x=threads,
-                start_ns=start, end_ns=end, trace_sha256=digest(trace))
+                **amd.timing(target), trace_sha256=digest(trace))
 
 
 def executable(benchmark):
@@ -116,7 +120,7 @@ def collect(case, index, dest, warmup):
     work = dest.with_name(dest.name + ".incomplete-" + uuid.uuid4().hex)
     work.mkdir()
     with (work / "command.log").open("w") as stream:
-        subprocess.run(["rocprofv3", "--kernel-trace", "--output-format", "csv",
+        subprocess.run([amd.profiler(), "--kernel-trace", "--output-format", "csv",
                         "--output-directory", str(work), "--output-file", "trace", "--",
                         str(executable(case["benchmark"]))], env=env, check=True,
                        stdout=stream, stderr=subprocess.STDOUT, timeout=120)
@@ -129,6 +133,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-revision", help="GPU Benchmarks git SHA when collecting outside a checkout")
     add_warmup_argument(parser)
+    parser.add_argument("--clock-mhz", type=int, default=1680)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sweep", choices=("page", "tile"), default="page")
@@ -142,9 +147,10 @@ def main():
     if not args.output:
         parser.error("specify --output")
     index, pci, gpu = select_gpu(args.gpu)
-    if "MI300X" not in gpu.upper():
-        parser.error("the selected sweep is defined for MI300X")
+    if not any(m in gpu.upper() for m in ("MI300X", "MI355X")):
+        parser.error("the selected sweep is defined for MI300X or MI355X")
     output = args.output.resolve()
+    configure_clock(output, gpu)
     output.mkdir(parents=True, exist_ok=True)
     files = [executable(b) for b in KERNELS]
     for benchmark in KERNELS:
@@ -160,33 +166,45 @@ def main():
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
         parser.error("specify a full git SHA")
-    metadata = dict(vector_add_warmup=warmup, revision=revision, gpu=gpu, pci=pci, cases=cases, clock_mhz=1680, repetitions=7,
+    metadata = dict(timer=amd.timer(), vector_add_warmup=warmup, revision=revision, gpu=gpu, pci=pci, cases=cases, clock_mhz=args.clock_mhz, repetitions=5,
                     sha256={f.name: digest(f) for f in files},
-                    profiler=subprocess.check_output(["rocprofv3", "--version"], text=True).strip())
+                    profiler=subprocess.check_output([amd.profiler(), "--version"], text=True).strip())
 
     def sweep(sample):
         last = time.monotonic()
+        samples = []
+        checked = {}
         with (output / "samples.tmp").open("w", newline="") as f:
             writer = None
-            for rep in range(1, 8):
+            for rep in range(1, 6):
                 for i, case in enumerate(cases):
                     dest = output / f"case{i:03d}-r{rep}"
                     row = read_sample(dest, case, warmup) if dest.exists() else collect(case, index, dest, warmup)
+                    amd.check_records([row], checked, output)
                     row["rep"] = rep
                     if writer is None:
                         writer = csv.DictWriter(f, fieldnames=list(row))
                         writer.writeheader()
                     writer.writerow(row)
+                    if amd.timer() == "wave-clock":
+                        if "object_sha256" not in row:
+                            raise ValueError("legacy trace in hardware-clock campaign")
+                        samples.append(dict(row, case=i, repetition=rep))
                     if time.monotonic() - last >= 30:
                         print(f"{dest.name} complete", flush=True)
                         sample()
                         last = time.monotonic()
         sample()
+        if samples:
+            with (output / "medians.jsonl").open("w") as out:
+                for record in amd.medians(samples, ("benchmark", "case"), 5):
+                    record.pop("rep")
+                    print(json.dumps(record), file=out)
         (output / "samples.tmp").replace(output / "samples.csv")
 
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
-    with campaign_clock_log(output, pci, gpu, 1680) as log:
+    with campaign_clock_log(output, pci, gpu, args.clock_mhz) as log:
         manifest = output / "metadata.json"
         if manifest.exists():
             if json.loads(manifest.read_text()) != metadata:
@@ -195,7 +213,7 @@ def main():
             if any(output.glob("case*")):
                 raise ValueError("missing manifest for existing samples")
             manifest.write_text(json.dumps(metadata, indent=2) + "\n")
-        run_clamped(pci, gpu, 1680, log, sweep)
+        run_clamped(pci, gpu, args.clock_mhz, log, sweep)
 
 
 if __name__ == "__main__":

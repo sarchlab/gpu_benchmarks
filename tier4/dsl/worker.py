@@ -1,4 +1,4 @@
-"""Run compiled DSL plans inside rocprofv3. No runtime compilation or autotuning."""
+"""Run compiled DSL plans with the selected AMD timer. No runtime compilation or autotuning."""
 import argparse
 import base64
 import ctypes as ct

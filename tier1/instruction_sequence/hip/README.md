@@ -10,7 +10,7 @@ Run from the repository root on MI300X:
 
 ```sh
 make -C tier1/instruction_sequence/hip PLATFORM=rocm all check-isa
-python3 scripts/collect_rocm.py --gpu 0 --tier 1 --benchmark instruction_sequence --cpu-verify on --reps 7 --output iseq-results
+python3 scripts/collect_rocm.py --gpu 0 --tier 1 --benchmark instruction_sequence --cpu-verify on --reps 5 --output iseq-results
 ```
 
 The MI300X command selects 837 configurations. Add `--full` for all 1,152

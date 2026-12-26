@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../instruction_pointer_chase/hip/chase_runner.h"
 #include "case_parameters.h"
 
@@ -32,9 +33,8 @@ int main() {
     hipDeviceProp_t properties;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&properties, device));
-    if (std::strncmp(properties.gcnArchName, "gfx942", 6) ||
-        (properties.gcnArchName[6] != '\0' && properties.gcnArchName[6] != ':'))
-        fail("requires gfx942");
+    if (!bench_cdna_arch(properties.gcnArchName))
+        fail("requires gfx942 or gfx950");
 
     hipModule_t module;
     hipFunction_t kernel;

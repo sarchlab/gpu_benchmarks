@@ -1,8 +1,10 @@
-# Memory-level bandwidth on MI300X
+# Memory-level bandwidth on MI300X and MI355X
 
 This benchmark sweeps logical read and write bandwidth across working sets
 chosen to straddle the expected cache-capacity transitions of MI300X (L2,
-MALL, HBM), at launched CU counts from 1 to 304. Which level serves a
+MALL, HBM), at launched CU counts from 1 to 304 on MI300X and 1 to 256
+on MI355X. The hardware observations below are for MI300X. MI355X
+validation is pending. Which level serves a
 configuration depends on the configuration, not on the working set alone:
 
 - L2 attribution comes from measured hit rates (see the counter check). The
@@ -19,8 +21,9 @@ CU's share fits in it; single-CU L1 bandwidth is covered by
 
 ## Kernel
 
-Each workgroup has four waves (256 work-items). It declares the full 64 KiB of
-LDS, so at most one workgroup fits on a CU. The `workgroups` value is
+Each workgroup has four waves (256 work-items). The kernel reserves all
+LDS on one CU (64 KiB on gfx942, 160 KiB on gfx950), so at most one
+workgroup fits on that CU. The `workgroups` value is
 therefore the number of CUs offered work at launch; how many stay busy is
 discussed below. The even split across XCDs assumes the default
 round-robin workgroup dispatch of an unpartitioned (SPX) 8-XCD MI300X, under
@@ -69,7 +72,7 @@ after both buffers.
 | `passes` (scaling) | 1, 2, 4 | Passes in one dispatch; each pass is `k` sweeps |
 | `operation` | read, write | dwordx4 loads or stores |
 | `cache_policy` | default, device_scope | Payload accesses without cache bits, or with `sc1` |
-| `workgroups` | 1, 8, 32, 64, 96, 128, 160, 224, 304 | Active CUs |
+| `workgroups` | 1, 8, 32, 64, 96, 128, 160, 224, 304 (256 on gfx950) | Active CUs |
 | `working_set_mib` | 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512 | Total bytes swept by all waves |
 | `burst` | 8, 32 | Instructions between `vmcnt(0)` waits |
 
@@ -79,7 +82,9 @@ bandwidth. The kernel receives `sweeps = passes × k`. The output reports
 `sweeps_per_pass` (k), `sweeps` and `payload_bytes_moved` (`sweeps × W`).
 
 Every combination is valid: at 2 MiB and 304 workgroups each wave still owns
-at least one slab. The sweep has 3240 configurations.
+at least one slab. The full calibration plan has 3,240 configurations
+on either device. The [compact plan](../../../docs/mi300x_selection.md)
+keeps 2,636 of them. The runner rejects grids exceeding the CU count.
 
 When `vector_add_warmup` is on, the suite's vector-add warmer runs before the
 timed dispatch. It is intended to raise the clock and evict prior data, so that
@@ -157,6 +162,10 @@ timed kernel, either above or below the cap.
 
 ## Running
 
+The example targets MI300X. For MI355X export `GPUBENCH_ARCH=gfx950`
+before building and set `BENCH_PARAM_workgroups=256` for the largest grid.
+Clean the build before changing architectures.
+
 ```bash
 make PLATFORM=rocm
 BENCH_PARAM_operation=read BENCH_PARAM_cache_policy=device_scope \
@@ -165,4 +174,4 @@ BENCH_PARAM_burst=32 BENCH_PARAM_passes=4 ./memory_level_bandwidth
 ```
 
 `make check-isa` checks each of the eight code objects' timed tile, guarded
-tail, drains and exact cache bits.
+tail, drains, cache bits and the LDS sizes in the descriptor and metadata.

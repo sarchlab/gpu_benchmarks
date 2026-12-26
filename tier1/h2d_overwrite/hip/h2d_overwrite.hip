@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 #include "../../global_memory_concurrency/hip/layout.h"
 
@@ -73,8 +74,7 @@ int main() {
     hipDeviceProp_t prop;
     BENCH_TIMING_CHECK(hipGetDevice(&dev));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, dev));
-    if (std::strncmp(prop.gcnArchName, "gfx942", 6) != 0 ||
-        (prop.gcnArchName[6] != ':' && prop.gcnArchName[6] != '\0')) fail("requires gfx942");
+    if (!bench_cdna_arch(prop.gcnArchName)) fail("requires gfx942 or gfx950");
 
     hipModule_t fill_module, read_module;
     hipFunction_t fill_kernel, read_kernel;

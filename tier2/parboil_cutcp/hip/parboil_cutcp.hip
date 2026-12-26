@@ -30,6 +30,7 @@
 // recorded GPU event times.
 // Output (stderr): human-readable results + verification PASS/FAIL
 
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include <cstdio>
 #include <cstdlib>
@@ -456,8 +457,8 @@ int main(int argc, char** argv) {
     HIP_CHECK(hipMemcpy(binBaseCuda, binBaseAddr, nbins * BIN_DEPTH * sizeof(float4),
                         hipMemcpyHostToDevice));
     float4* binZeroCuda = binBaseCuda + ((c * binDim.y + c) * binDim.x + c) * BIN_DEPTH;
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(NbrListLen), &nbrlistlen, sizeof(int)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(NbrList), nbrlist, nbrlistlen * sizeof(int3)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(NbrListLen), &nbrlistlen, sizeof(int)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(NbrList), nbrlist, nbrlistlen * sizeof(int3)));
 
     char params[256];
     snprintf(params, sizeof(params),

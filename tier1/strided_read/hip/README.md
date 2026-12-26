@@ -81,12 +81,13 @@ python3 scripts/collect_strided_page.py --gpu 0 --output page-results
 
 An exported source tree needs `--source-revision <40-character git SHA>`.
 Run the same command to resume. Records include the campaign metadata, clock
-readbacks, raw rocprofv3 kernel traces and `samples.csv`. The collector sets
-both GFX limits to 1680 MHz, verifies each configuration and collects seven
+readbacks, kernel traces and `samples.csv`. The [AMD clock protocol](../../../docs/amd_wave_clock.md)
+also writes `medians.jsonl` and clocked objects. The collector sets
+both GFX limits to 1680 MHz, verifies each configuration and collects five
 fresh processes per case. The collector skips vector-add warmup by default.
 Pass `--vector-add-warmup true` to require a completed warmer before the
 target. Timing uses only the target dispatch in both modes. Failed runs
-retain a diagnostic directory and do not count toward the seven.
+retain a diagnostic directory and do not count toward the five.
 
 Set `BENCH_PARAM_sweep=page` and `BENCH_PARAM_wave_layout=private`. For a
 2 MiB-aligned base, a lane accesses `wave * pitch + lane * stride`, with

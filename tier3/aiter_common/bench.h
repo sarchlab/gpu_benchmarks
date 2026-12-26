@@ -132,7 +132,7 @@ int execute(int argc, char** argv, const char* name, const std::string& axis, co
                               "\t" + param("dtype", default_dtype)));
     } else {
         if (argc != 5 || std::string(argv[1]) != "--sweep" || std::string(argv[3]) != "--repeats")
-            throw std::runtime_error("expected --sweep cases.tsv --repeats 7");
+            throw std::runtime_error("expected --sweep cases.tsv --repeats N");
         repeats = std::stoi(argv[4]);
         if (repeats < 1 || std::to_string(repeats) != argv[4]) throw std::runtime_error("invalid repeats");
         std::ifstream in(argv[2]);

@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 #include "../../../tier2/shoc_stencil2d/hip/cpu_reference.h"
 
@@ -78,7 +79,7 @@ int main() {
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&properties, device));
     const char *arch = properties.gcnArchName;
-    if (std::strncmp(arch, "gfx942", 6) || (arch[6] && arch[6] != ':')) fail("requires gfx942");
+    if (!bench_cdna_arch(arch)) fail("requires gfx942 or gfx950");
 
     hipModule_t module;
     hipFunction_t kernel;

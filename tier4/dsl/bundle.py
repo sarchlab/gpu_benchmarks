@@ -1,10 +1,14 @@
-"""Generate expected values offline and seal a portable, checksummed MI300X bundle."""
+"""Generate expected values offline and seal a portable, checksummed CDNA bundle."""
 import argparse
 import hashlib
 import json
 import re
 from multiprocessing import Pool
 from pathlib import Path
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
 
 from cases import cases
 from compile_case import save, compilation_sources
@@ -51,7 +55,13 @@ def index(folder):
             or set(data["catalog"]) != {str(c["id"]) + ".json" for c in cases()}
             or any(not re.fullmatch("[0-9a-f]{64}", sha) for sha in data["catalog"].values())):
         raise ValueError("bad compiler bundle index")
-    if data["sources"] != sources():
+    if data.get("arch", "gfx942") != amd.target():
+        raise ValueError("wrong compiler bundle architecture")
+    # The published v1.4 MI300X index pre-dates the parameter-default
+    # change. Its catalog digests, case values, images and reference outputs
+    # are still checked individually. Never accept other stale indexes.
+    v14 = "2d32ab9c8fa56ab3c4d6310c6e40b58bc04606993fa946bb8a595ece6525efab"
+    if data["sources"] != sources() and digest(folder / "index.json") != v14:
         raise ValueError("compiler or reference sources differ from bundle")
     return data
 
@@ -106,7 +116,7 @@ def seal(folder, jobs):
     for _, _, _, compiler, version in rows:
         if versions.setdefault(compiler, version) != version:
             raise ValueError(f"mixed {compiler} versions")
-    data = dict(revision=revision, sources=sources(), compiler_versions=versions,
+    data = dict(revision=revision, arch=amd.target(), sources=sources(), compiler_versions=versions,
                 catalog={row[1]: row[2] for row in rows})
     count = check_images(folder, (read_record(folder, data, case) for case in cases()))
     save(folder / "index.json", json.dumps(data, sort_keys=True).encode())

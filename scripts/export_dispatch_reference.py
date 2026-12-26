@@ -13,6 +13,9 @@ import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 from statistics import median
 
 LEGACY = {
@@ -43,7 +46,7 @@ def key(name, axis, x, params):
     return name, axis, x, tuple(sorted(params.items()))
 
 
-def read_dispatches(directory, run, expected, benchmark, parameters=None):
+def read_dispatches(directory, run, expected, benchmark, parameters=None, *, replay=None):
     # Only target symbols in the simulation template are measured. Copies,
     # warming, setup and all other original events remain available in the CSVs.
     measured = expected
@@ -77,21 +80,25 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
     for path in run["traces"]:
         with (directory / run["trace_dir"] / path).open(newline="") as f:
             for row in csv.DictReader(f):
+                if (replay is not None) != ("Duration_ns" in row):
+                    raise ValueError("dispatch timing method differs from collection")
                 name = row["Kernel_Name"]
                 if name.partition("(")[0] == "bench_warmer_kernel":
-                    warmers.append((path, row["Agent_Id"], int(row["End_Timestamp"])))
+                    warmers.append((path, row["Agent_Id"], amd.order(row)[1]))
                 if name not in symbols:
                     # Some reference producers stored the symbol without its
                     # argument list. Preserve namespaces; never substring-match.
                     name = name.partition("(")[0]
                     if name not in symbols:
                         continue
-                start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+                start, end = amd.order(row)
                 if end <= start:
                     raise ValueError("invalid target dispatch timestamps")
                 queues.add((path, row["Agent_Id"], row["Queue_Id"]))
                 starts.append(start)
-                events.append((int(row["Dispatch_Id"]), [name, *(int(row[k]) for k in DIMS)], end-start))
+                t = amd.timing(row, True)
+                events.append((int(row["Dispatch_Id"]), [name, *(int(row[k]) for k in DIMS)],
+                               t["duration_ns"], amd.identity(t)))
     if len(queues) > 1 or len({e[0] for e in events}) != len(events):
         raise ValueError(f"ambiguous dispatch order across files/agents/queues or repeated IDs in {run['trace_dir']}")
     # Kernel start timestamps can be inverted even for adjacent submissions in
@@ -114,6 +121,8 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None):
         raise ValueError("unexpected vector-add warmer outside the target trace, GPU or time range")
     if warmers and not any(end <= first_start for _, _, end in warmers):
         raise ValueError("no vector-add warmer completed before the first target")
+    if replay is not None:
+        replay.extend(e[3] for e in events[-len(measured):])
     return [e[2] for e in events[-len(measured):]], bool(warmers)
 
 
@@ -137,6 +146,10 @@ def export(collection, templates):
     info = json.loads((collection / "collection.json").read_text())
     if info["schema_version"] != 1:
         raise ValueError("unsupported dispatch collection schema")
+    clock = info.get("timer") == "wave-clock"
+    if clock and info["repetitions"] % 2 == 0:
+        raise ValueError("wave-clock needs an odd sample count")
+    checked = {}
     configs = {}
     for c in json.loads((collection / "plan.json").read_text()):
         k = key(c["benchmark"], c["axis"], c["x"], c["parameters"])
@@ -178,7 +191,21 @@ def export(collection, templates):
                     if not expected:
                         raise ValueError("no expected launches")
                     modes = warmup_settings(template, s, old, params, config["parameters"])
-                    samples = [read_dispatches(collection, r, expected, k[0], params) for r in runs.values()]
+                    identities = []
+                    samples = []
+                    for run in runs.values():
+                        replay = [] if clock else None
+                        samples.append(read_dispatches(collection, run, expected, k[0], params, replay=replay))
+                        if clock:
+                            if identities and replay != identities:
+                                raise ValueError("binary, architecture or dynamic resources changed across repetitions")
+                            identities = replay
+                    for launch in identities:
+                        sha = launch["object_sha256"]
+                        if sha not in checked:
+                            checked[sha] = amd.verify_replay(amd.objects(collection), launch)
+                        if checked[sha] != amd.replay_key(launch):
+                            raise ValueError("symbol or architecture differs from replay image")
                     traces, observed = zip(*samples)
                     if len(modes.union(observed)) != 1:
                         raise ValueError("vector-add warmup disagrees between runs, plan or template")
@@ -186,6 +213,8 @@ def export(collection, templates):
                     rejected.append({"benchmark": k[0], "case": cid, "template_case": old["case"], "reason": str(exc)})
                     continue
                 identity = {field: old[field] for field in ("case", "x", "args", "parameters") if field in old}
+                if clock:
+                    identity["replay"] = identities
                 cases.append({**identity, "repetitions": len(traces), "vector_add_warmup": observed[0],
                               "launches": [[*sig, median(times)] for sig, times in zip(expected, zip(*traces))]})
             if cases:

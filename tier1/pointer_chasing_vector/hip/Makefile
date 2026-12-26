@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm/bin/hipcc),)
@@ -17,13 +18,13 @@ ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
 
 $(TARGET): $(TARGET).hip $(wildcard ../../../common_hip/*.h)
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -o $@
+	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $< -o $@
 
 check-isa: $(TARGET)
 	python3 ../../../tests/pointer_chasing_vector_isa.py $(ROCM_LLVM) $(TARGET) $(LEGACY_BINARY)
 else
 all:
-	@echo "pointer_chasing_vector requires ROCm and gfx942"
+	@echo "pointer_chasing_vector requires ROCm and gfx942 or gfx950"
 endif
 
 clean:

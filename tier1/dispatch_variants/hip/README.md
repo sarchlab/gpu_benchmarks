@@ -35,14 +35,15 @@ Three scalar loads can overlap with each other too.
 
 From the repository root on a ROCm system with MI300X, build the runner and
 inspect the linked code object. The executable embeds `dispatch_variants.hsaco`.
-Use that same file for simulation.
+Use the [AMD clock protocol](../../../docs/amd_wave_clock.md) for calibration.
+Replay the exact clocked image saved for each selected symbol.
 
 ```sh
 make -C tier1/dispatch_variants/hip PLATFORM=rocm all check-isa
 go build -o gpubench ./cmd/gpubench
 ./gpubench collect-dispatches --calibration --benchmark dispatch_variants --plan
 ./gpubench collect-dispatches --calibration --benchmark dispatch_variants \
-  --cpu-verify on --reps 7 --output dispatch-collection
+  --cpu-verify on --reps 5 --output dispatch-collection
 ```
 
 Each repetition is a fresh process. The default run skips vector-add warmup.
@@ -67,9 +68,9 @@ and `host_ms` for that sequence. Host brackets include event recording and
 synchronization. The usual JSONL kernel record sums the HIP event and host
 durations separately. Printing and verification happen after the sequence.
 
-For calibration use the ROCprofiler dispatch end minus start in nanoseconds,
-ordered by dispatch ID. Keep every launch, including the first. Sum the
-per-position medians across seven repetitions for the primary curve, excluding
+For calibration use the wave-clock `Duration_ns` ordered by dispatch ID.
+Keep every launch, including the first. Sum the per-position medians
+across five repetitions for the primary curve, excluding
 gaps. Compare with the distribution of per-process sums. Check for profiler
 perturbation separately with the paired event and host intervals above.
 

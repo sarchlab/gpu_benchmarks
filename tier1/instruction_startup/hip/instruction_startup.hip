@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 
 extern "C" const unsigned char _binary_instruction_startup_hsaco_start[];
@@ -50,9 +51,8 @@ int main(int argc, char **argv) {
     hipDeviceProp_t properties;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&properties, device));
-    if (std::strncmp(properties.gcnArchName, "gfx942", 6) ||
-        (properties.gcnArchName[6] != '\0' && properties.gcnArchName[6] != ':'))
-        fail("requires gfx942");
+    if (!bench_cdna_arch(properties.gcnArchName))
+        fail("requires gfx942 or gfx950");
 
     hipModule_t module;
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, _binary_instruction_startup_hsaco_start));

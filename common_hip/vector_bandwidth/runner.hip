@@ -1,5 +1,6 @@
 // The surrounding rocprofv3 process timestamps target dispatches. This program
 // launches and verifies one case per stdin row; it never synthesizes a GPU time.
+#include "../cdna_arch.h"
 #include "../bench_timing.h"
 #include <algorithm>
 #include <cstdint>
@@ -146,8 +147,8 @@ int main(int argc, char **argv) {
         const bool wide = !strcmp(argv[1], "wide_memory");
         hipDeviceProp_t props{};
         BENCH_WARMUP_CHECK(hipGetDeviceProperties(&props, 0));
-        if (std::string(props.gcnArchName).substr(0, 6) != "gfx942")
-            throw std::runtime_error("requires gfx942");
+        if (!bench_cdna_arch(props.gcnArchName))
+            throw std::runtime_error("requires gfx942 or gfx950");
         std::map<std::string, std::pair<hipModule_t, hipFunction_t>> kernels;
         std::string line;
         unsigned row = 0;

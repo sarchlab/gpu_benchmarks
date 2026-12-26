@@ -6,7 +6,12 @@ from pathlib import Path
 import ml_dtypes
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import MODELS, selection
+from plan import read_weights
 
 
 def predict(bundle, case, sequence=0, trace=False):
@@ -17,7 +22,7 @@ def predict(bundle, case, sequence=0, trace=False):
     prompt = bundle/"inputs"/f"prompt.{m.vocab}.{case['batch']}.{case['context']}.bin"
     tokens = np.fromfile(prompt, dtype="<i4").reshape(case["batch"], -1)[sequence]
     path = bundle/"inputs"/f"{m.size}.{precision}.bin"
-    offsets = json.loads(path.with_suffix(".json").read_text())["offsets"]
+    offsets = read_weights(path)["offsets"]
     weights = np.memmap(path, mode="r", dtype=np.uint8)
     d, h, kv = m.dim, m.hidden, m.kv_dim
     cols = m.head_dim
@@ -38,9 +43,9 @@ def predict(bundle, case, sequence=0, trace=False):
         key = prefix + name
         shape = (n, x.shape[1])
         if fp8:
-            scale = np.maximum(np.abs(x).max(axis=1, keepdims=True), np.float32(1e-12)) / 240
-            quantized = (x/scale).astype(ml_dtypes.float8_e4m3fnuz).astype(np.float32)
-            weight = read(key, shape, ml_dtypes.float8_e4m3fnuz)
+            scale = np.maximum(np.abs(x).max(axis=1, keepdims=True), np.float32(1e-12)) / amd.fp8_max()
+            quantized = (x/scale).astype(amd.fp8_dtype()).astype(np.float32)
+            weight = read(key, shape, amd.fp8_dtype())
             return store((quantized @ weight.T) * (scale * read(key+".scale", (n,), np.float32)), name)
         return store(x @ read(key, shape).T, name)
 

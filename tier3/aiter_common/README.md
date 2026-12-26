@@ -1,9 +1,12 @@
-# AITER operators on MI300X
+# AITER operators on MI300X and MI355X
 
 Run the commands below from the desired workload directory. These ROCm-only
 Tier 3 operators each use one kernel from AMD AITER v0.1.32. None requires
 PyTorch. The AITER source and object revisions are pinned separately from
-the ROCm compiler version.
+the ROCm compiler version. Before building, export `GPUBENCH_ARCH=gfx942`
+for MI300X or `GPUBENCH_ARCH=gfx950` for MI355X. Clean when switching
+targets. MI355X hardware validation is pending, including selection at
+the CU-count threshold.
 
 | Operator | Scaling axis | Fixed parameters | Cases |
 | --- | --- | --- | ---: |
@@ -33,7 +36,7 @@ BENCH_PARAM_rows=256 "./$op"
 ## Build FlashAttention and paged attention
 
 Both [causal prefill](../aiter_flash_attention/) and [paged decode](../aiter_paged_attention/)
-load a precompiled gfx942 kernel from the same upstream revision via
+load a precompiled target-specific kernel from the same upstream revision via
 `hipModuleLoadData`. From the operator directory, use hipcc and Python 3.9+.
 
 ```sh
@@ -43,12 +46,28 @@ op=$(basename "$PWD")
 ```
 
 [attention_object.py](attention_object.py) fetches the upstream file into
-`$op.hsaco`, verifies its SHA-256 digest on every build and embeds its bytes
+`$op.hsaco` on gfx942 or `$op.gfx950.hsaco` on gfx950, verifies its SHA-256 digest on every build and embeds its bytes
 in the host executable. For offline use copy that file to the operator
 directory before building. Keep the [upstream license](https://github.com/ROCm/aiter/blob/3ac62c8c470be1bb19582c351044d36311e043cf/LICENSE)
 with the executable and object.
 
 ## Measure and archive
+
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py "$(basename "$PWD")" --output "campaign-$(basename "$PWD")"
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
 
 Use a fresh output directory per chunk. The TSV can be split into disjoint
 subsets with the header retained. The hardware baseline uses MI300X at
@@ -59,8 +78,8 @@ settings and ROCm versions with the trace.
 op=$(basename "$PWD")
 python3 ../aiter_common/cases.py > cases.tsv
 rocprofv3 --kernel-trace --output-format csv \
-  --output-directory profile -- "./$op" --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 ../aiter_common/collect.py --plan cases.tsv --stdout runs.jsonl \
+  --output-directory profile -- "./$op" --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 ../aiter_common/collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" > measurements.jsonl
 case "$op" in
   aiter_rope|aiter_silu_and_mul|aiter_per_token_quant|aiter_moe_topk) make extract ;;
@@ -69,11 +88,11 @@ esac
 
 The collector checks each host case, verification status, vector-add warmup
 setting, kernel specialization, launch geometry and dispatch timestamps.
-For each case use the median of the seven `end_ns - start_ns` values. The
+For each case use the median of the five `end_ns - start_ns` values. The
 host JSON events are for normal suite runs. Keep the profiled executable,
 matching hashes, build revision, license, host log and raw trace. Archive
 `.build/$op.hsaco` from the executable for source builds or the original
-`$op.hsaco` for the two attention benchmarks. If necessary, supply
+target-specific file for the two attention benchmarks. If necessary, supply
 `LLVM_BIN` to `make extract` to select the ROCm LLVM tools.
 
 ## Verification

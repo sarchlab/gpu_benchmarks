@@ -34,6 +34,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include <climits>
 #include <cstdio>
@@ -206,7 +207,7 @@ int main(int argc, char** argv) try {
     for (int i = 0; i < table_size; ++i) expected[i].value = static_cast<gups_word_t>(i);
     gups_word_t squares[64];
     gups_square_table(squares);
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(gups_squares), squares, sizeof(squares)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(gups_squares), squares, sizeof(squares)));
     GupsWord* d_table;
     HIP_CHECK(hipMalloc(&d_table, geometry.table_bytes));
     HIP_CHECK(hipMemcpy(d_table, expected.data(), geometry.table_bytes, hipMemcpyHostToDevice));

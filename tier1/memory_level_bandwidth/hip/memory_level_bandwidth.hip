@@ -1,4 +1,5 @@
 // Streams a working set split across one workgroup per CU; see README.md.
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 
 #include <algorithm>
@@ -64,7 +65,7 @@ int main()
     const std::string op = setting("operation", "read", {"read", "write"});
     const std::string policy = setting("cache_policy", "default", {"default", "device_scope"});
     const uint32_t groups = std::stoul(setting("workgroups", "8",
-        {"1", "8", "32", "64", "96", "128", "160", "224", "304"}));
+        {"1", "8", "32", "64", "96", "128", "160", "224", "256", "304"}));
     const uint32_t mib = std::stoul(setting("working_set_mib", "24",
         {"2", "4", "8", "16", "24", "32", "48", "64", "96", "128", "192", "256", "320", "384", "512"}));
     const uint32_t burst = std::stoul(setting("burst", "8", {"8", "32"}));
@@ -83,9 +84,10 @@ int main()
     hipDeviceProp_t prop;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, device));
-    if (std::strncmp(prop.gcnArchName, "gfx942", 6) != 0 ||
-        (prop.gcnArchName[6] != 0 && prop.gcnArchName[6] != ':'))
-        fail("memory_level_bandwidth requires gfx942");
+    if (!bench_cdna_arch(prop.gcnArchName))
+        fail("memory_level_bandwidth requires gfx942 or gfx950");
+    if (groups == 256 && std::strncmp(prop.gcnArchName, "gfx950", 6))
+        fail("workgroups=256 is the gfx950 full-CU endpoint");
     if (static_cast<uint32_t>(prop.multiProcessorCount) < groups)
         fail("memory_level_bandwidth needs one CU per workgroup");
 

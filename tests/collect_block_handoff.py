@@ -8,6 +8,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 import unittest
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from collect_block_handoff import DIMS, cases, collect_one, dispatches, run_binary, symbols, validate
@@ -15,6 +16,7 @@ from export_dispatch_reference import key
 
 
 class BlockTest(unittest.TestCase):
+    @patch.dict("os.environ", {"GPUBENCH_TIMER": "rocprofv3"})
     def test_profiler_stdout_is_not_benchmark_stdout(self):
         with tempfile.TemporaryDirectory() as tmp, patch("collect_block_handoff.BENCH", Path(tmp)):
             for name, script in (
@@ -80,6 +82,14 @@ class BlockTest(unittest.TestCase):
                 writer.writerow([name, 1, i*queue, i+2, 40+i*100, 100+i*120, 32768, 1, 1, 64, 1, 1])
             return output.getvalue()
 
+        clock = io.StringIO()
+        rows = [clocked(r) for r in csv.DictReader(io.StringIO(trace(warm=False)))]
+        writer = csv.DictWriter(clock, rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+        samples = dispatches(clock.getvalue(), case, 1, "test")
+        self.assertEqual([r["duration_ns"] for r in samples], [100, 100])
+        self.assertEqual([r["kernel_symbol"] for r in samples], list(symbols(case)))
         self.assertEqual([r["duration_ns"] for r in dispatches(trace(), case, 1, "test", warmup=True)], [60, 80])
         self.assertFalse(dispatches(trace(warm=False), case, 1, "test")[0]["vector_add_warmup"])
         with self.assertRaises(ValueError):

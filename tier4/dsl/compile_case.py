@@ -1,4 +1,4 @@
-"""Compile (never launch) native kernels for gfx942, materialize reproducible HIP arguments."""
+"""Compile (never launch) native kernels for gfx942 and gfx950, materialize reproducible HIP arguments."""
 import argparse
 import base64
 from functools import lru_cache
@@ -10,6 +10,10 @@ from pathlib import Path
 import re
 import struct
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import cases
 from plan import make_plan
 
@@ -17,7 +21,7 @@ from plan import make_plan
 def compilation_sources():
     root = Path(__file__).resolve().parent
     names = ("cases.py", "plan.py", "params.json", "compile_case.py", "triton_ops.py",
-             "attention.py", "tlx_ops.py", "fly_ops.py")
+             "attention.py", "tlx_ops.py", "fly_ops.py", "../../common_python/amd_dispatch.py")
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
 
 
@@ -29,8 +33,8 @@ def image_metadata(data):
              for n in section.iter_notes() if n["n_name"] == "AMDGPU" and n["n_type"] == 32]
     note, = notes
     meta = msgpack.unpackb(note["n_descdata"])
-    if meta["amdhsa.target"].split(":")[0].split("-")[-1] != "gfx942":
-        raise ValueError("requires gfx942")
+    if meta["amdhsa.target"].split(":")[0].split("-")[-1] != amd.target():
+        raise ValueError(f"requires {amd.target()}")
     kernel, = meta["amdhsa.kernels"]
     if kernel[".wavefront_size"] != 64:
         raise ValueError("requires wave64")
@@ -64,12 +68,12 @@ def triton_binary(dsl, op, types, warps, stages, const, divisible):
             fn = getattr(triton_ops, op)
     if list(fn.arg_names[len(types):]) != list(const):
         raise ValueError(f"{op} incompatible signature")
-    sig = {name: "i32" if dt == "int" else "*" + ("fp8e4b8" if dt == "fp8" else dt)
+    sig = {name: "i32" if dt == "int" else "*" + (amd.fp8_type() if dt == "fp8" else dt)
            for name, dt in zip(fn.arg_names, types)}
     attrs = {(i,): [["tt.divisibility", 16]] for i in divisible}
     sig.update({name: "constexpr" for name in const})
     src = ASTSource(fn, signature=sig, constexprs=const, attrs=attrs)
-    kernel = triton.compile(src, target=GPUTarget("hip", "gfx942", 64),
+    kernel = triton.compile(src, target=GPUTarget("hip", amd.target(), 64),
                             options={"num_warps": warps, "num_stages": stages})
     meta = kernel.metadata
     if meta.num_warps != warps or meta.global_scratch_size or meta.profile_scratch_size:
@@ -80,6 +84,8 @@ def triton_binary(dsl, op, types, warps, stages, const, divisible):
 @lru_cache(maxsize=512)
 def compile_image(dsl, op, types, warps, stages, constants, divisible):
     if dsl == "flydsl":
+        if os.environ.setdefault("FLYDSL_GPU_ARCH", amd.target()) != amd.target():
+            raise ValueError("FLYDSL_GPU_ARCH differs from GPUBENCH_ARCH")
         from fly_ops import fly_binary
         return fly_binary(op, types, warps, dict(constants))
     return triton_binary(dsl, op, types, warps, stages, dict(constants), divisible)

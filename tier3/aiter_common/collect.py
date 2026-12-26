@@ -1,10 +1,13 @@
-"""Validate a single MI300X AITER kernel trace and matching host log."""
+"""Validate a single AMD AITER kernel trace and matching host log."""
 import argparse
 import csv
 import json
 from pathlib import Path
 import re
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
 
 from cases import inputs
 
@@ -18,12 +21,13 @@ def read_plan(path, fields, rows):
 
 
 FLASH = ("aiter::fmha_fwd_hd128_bf16_causal_rtne", "_ZN5aiter31fmha_fwd_hd128_bf16_causal_rtneE")
+FLASH_950 = ("aiter::fmha_fwd_hd128_bf16_causal", "_ZN5aiter26fmha_fwd_hd128_bf16_causalE")
 PAGED = ("aiter::pa_bf16_noquant_gqa8_1tg_4w", "_ZN5aiter27pa_bf16_noquant_gqa8_1tg_4wE")
 
 
 def attention_dispatch(row, case):
     if "tokens" in case:
-        names = FLASH
+        names = FLASH_950 if row.get("GPU_Arch", amd.target()) == "gfx950" else FLASH
         block = 512
         grid = [block*((case["tokens"]+511)//512), 8, 1]
     else:
@@ -113,7 +117,7 @@ def targets(trace, warmup):
     for row in records:
         name = row["Kernel_Name"]
         dispatch = int(row["Dispatch_Id"])
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         if not name or start >= end or dispatch == last:
             raise ValueError(f"invalid dispatch {dispatch}")
         last = dispatch
@@ -121,7 +125,7 @@ def targets(trace, warmup):
             if not warmup:
                 raise ValueError(f"unexpected warmer at {dispatch}")
             warm = (row["Agent_Id"], end)
-        elif (name in FLASH or name in PAGED or "kn_entry_1c_sbhd_cached_indirect" in name
+        elif (name in FLASH or name in FLASH_950 or name in PAGED or "kn_entry_1c_sbhd_cached_indirect" in name
               or "act_and_mul_kernel" in name or "topk_gating_kernel" in name
               or "dynamic_per_token_scaled_quant" in name):
             if warmup and (not warm or row["Agent_Id"] != warm[0] or start < warm[1]):
@@ -164,12 +168,12 @@ def collect(trace, stdout, name, plan, repeats):
             if not sample:
                 raise ValueError(f"missing dispatch for {case} repetition {i+1}")
             row, start, end = sample
-            signature = validate_dispatch(row, case)
+            signature = dict(validate_dispatch(row, case), **amd.identity(amd.timing(row)))
             if previous and signature != previous:
                 raise ValueError(f"dispatch changed within {case}")
             previous = signature
             result.append(dict(case, vector_add_warmup=warmup, repetition=i+1, launch=1,
-                               start_ns=start, end_ns=end, **signature))
+                               **{**signature, **amd.timing(row)}))
     if samples is None or next(events, None) is not None or next(samples, None) is not None:
         raise ValueError("extra samples")
     return result
@@ -180,7 +184,7 @@ if __name__ == "__main__":
     parser.add_argument("--trace", type=Path, required=True)
     parser.add_argument("--stdout", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     benchmark, fields, rows = inputs()
     try:

@@ -1,4 +1,4 @@
-# rocBLAS on MI300X
+# rocBLAS on MI300X and MI355X
 
 One benchmark covers six series and 72 configurations. These [parameters](params.json)
 use the native column-major BLAS convention. The transpose flags describe the
@@ -42,6 +42,22 @@ events report library call times. Use the kernel trace for calibration.
 
 ## Profile and verify
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py rocblas --output campaign-rocblas
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
+
 Use a fresh output directory and record the GPU, clocks, ROCm and rocBLAS
 versions. The MI300X reference uses a GFX clock target of 1,680 MHz.
 For smaller runs, split the plan into disjoint files and retain the header.
@@ -50,8 +66,8 @@ For smaller runs, split the plan into disjoint files and retain the header.
 python3 cases.py > cases.tsv
 BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
-  ./rocblas --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  ./rocblas --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
   --gaps gaps.csv > measurements.jsonl
 ```
@@ -62,7 +78,7 @@ dispatch strictly between the `lt_begin` and `lt_end` markers, including
 reductions and fixups. The result contains the configuration, repetition
 and one-based launch index, kernel symbol, grid and workgroup dimensions
 in threads, and device start and end times in nanoseconds. Take the median
-of seven durations per configuration and launch index. The collector
+of five durations per configuration and launch index. The collector
 rejects warmer mismatches, unverified results and changing dispatch sequences.
 
 The raw sweep info records contain device addresses and lengths for local

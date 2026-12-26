@@ -6,6 +6,9 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import fields, rows
 
 
@@ -51,7 +54,7 @@ def targets(trace, warmup):
     for row in records:
         name = row["Kernel_Name"]
         dispatch = int(row["Dispatch_Id"])
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         if not name or start >= end or dispatch == last:
             raise ValueError(f"invalid dispatch {dispatch}")
         last = dispatch
@@ -96,12 +99,12 @@ def collect(trace, stdout, plan, repeats):
             if not sample:
                 raise ValueError(f"missing dispatch for {case} repetition {i+1}")
             row, start, end = sample
-            signature = validate_dispatch(row, case)
+            signature = dict(validate_dispatch(row, case), **amd.identity(amd.timing(row)))
             if previous and signature != previous:
                 raise ValueError(f"dispatch changed within {case}")
             previous = signature
             result.append(dict(case, vector_add_warmup=warmup, repetition=i+1, launch=1,
-                               start_ns=start, end_ns=end, **signature))
+                               **{**signature, **amd.timing(row)}))
     if samples is None or next(events, None) is not None or next(samples, None) is not None:
         raise ValueError("extra samples")
     return result
@@ -112,7 +115,7 @@ if __name__ == "__main__":
     parser.add_argument("--trace", type=Path, required=True)
     parser.add_argument("--stdout", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     try:
         for record in collect(args.trace, args.stdout, read_plan(args.plan), args.repeats):

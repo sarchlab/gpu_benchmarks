@@ -54,9 +54,9 @@ The scout has its own symbol, `l2_index_scout`, assembled from the same
 source. The standard reference exporter matches only `l2_index_probe`.
 For each target, run the warmer if enabled, upload a fresh
 64 MiB image in ascending 2 MiB chunks, then time exactly one dispatch.
-Only the target's kernel-trace end minus start divided by **65,537**
-gives ns/load. Exclude scouting, remaps, copying and warming. Collect
-TCC counters in a separate run. Compare medians over seven independent
+Divide the target's [clocked duration](../../../docs/amd_wave_clock.md)
+by **65,537** for ns/load. Exclude scouting, remaps, copying and warming. Collect
+TCC counters in a separate run. Compare medians over five independent
 processes and preserve each run's slot and VA alongside the raw trace.
 
 Both placements use the [same XOR ring](../../l2_index_probe/hip/ring.h).

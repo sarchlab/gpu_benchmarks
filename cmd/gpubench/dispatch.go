@@ -55,13 +55,14 @@ func dispatchCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&calibration, "calibration", false, "Collect Tier 1/2 with calibration verification defaults")
 	cmd.Flags().BoolVar(&selection.compact, "mi300x-compact", false, "Use the compact MI300X calibration set")
 	cmd.Flags().BoolVar(&selection.cacheLines, "include-cache-lines", false, "Include the MI300X shared cache-line stride sweeps")
+	cmd.Flags().IntSliceVar(&selection.caseIDs, "case-ids", nil, "Increasing comma-separated one-based plan rows for one benchmark")
 	cmd.Flags().BoolVar(&selection.planOnly, "plan", false, "Print the JSON dispatch plan without running benchmarks")
 	cmd.Flags().StringVar(&tier, "tier", "", "Limit collection to a tier (1–5)")
 	cmd.Flags().StringVar(&benchmark, "benchmark", "", "Limit collection to a benchmark")
 	cmd.Flags().StringVar(&output, "output", "dispatch-collection", "Collection directory for raw traces, plan and run log")
 	cmd.Flags().StringVar(&warmer, "vector-add-warmup", "false", "Run the in-process vector-add warmer (true/false)")
 	cmd.Flags().StringVar(&verify, "cpu-verify", "", "CPU result verification on or off (default off for calibration, on otherwise)")
-	cmd.Flags().IntVar(&reps, "reps", DefaultReps, "Independent processes per configuration")
+	cmd.Flags().IntVar(&reps, "reps", 5, "Independent processes per configuration")
 	cmd.Flags().IntVar(&timeout, "timeout", DefaultTraceTimeout, "Timeout in seconds for each profiled repetition")
 	return cmd
 }
@@ -81,12 +82,13 @@ func dispatchVerificationMode(value string, calibration bool) (string, error) {
 }
 
 type dispatchCase struct {
-	ID        int                    `json:"case"`
-	Benchmark string                 `json:"benchmark"`
-	Tier      int                    `json:"tier"`
-	Axis      string                 `json:"axis"`
-	X         interface{}            `json:"x"`
-	Params    map[string]interface{} `json:"parameters"`
+	ID         int                    `json:"case"`
+	Benchmark  string                 `json:"benchmark"`
+	Tier       int                    `json:"tier"`
+	Axis       string                 `json:"axis"`
+	X          interface{}            `json:"x"`
+	Params     map[string]interface{} `json:"parameters"`
+	SourceCase int                    `json:"source_case,omitempty"`
 }
 
 type dispatchRun struct {
@@ -105,6 +107,35 @@ func writeDispatchJSON(path string, value interface{}) error {
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0644)
+}
+
+func caseSubset(plan []dispatchCase, ids []int) ([]dispatchCase, error) {
+	selected := make([]dispatchCase, 0, len(ids))
+	last := 0
+	for _, id := range ids {
+		if id <= last || id > len(plan) || plan[id-1].ID != id {
+			return nil, fmt.Errorf("case IDs must be strictly increasing and within the plan")
+		}
+		row := plan[id-1]
+		row.SourceCase, row.ID = id, len(selected)+1
+		selected = append(selected, row)
+		last = id
+	}
+	return selected, nil
+}
+
+func dispatchProfiler(root string) (string, string, error) {
+	switch os.Getenv("GPUBENCH_TIMER") {
+	case "", "wave-clock":
+		if objects := os.Getenv("GPUBENCH_CLOCK_OBJECTS"); objects != "" && !filepath.IsAbs(objects) {
+			return "", "", errors.New("GPUBENCH_CLOCK_OBJECTS must be an absolute path")
+		}
+		return filepath.Join(root, "common_hip", "wave_clock", "collect.py"), "wave-clock", nil
+	case "rocprofv3":
+		return "rocprofv3", "rocprofv3 --kernel-trace", nil
+	default:
+		return "", "", fmt.Errorf("GPUBENCH_TIMER must be wave-clock or rocprofv3")
+	}
 }
 
 func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int, calibration bool, verify string, selection dispatchSelection) error {
@@ -147,10 +178,35 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err != nil {
 		return err
 	}
+	if len(selection.caseIDs) > 0 {
+		if len(selected) != 1 || benchmark == "" {
+			return fmt.Errorf("--case-ids requires one --benchmark")
+		}
+		cases, err = caseSubset(cases, selection.caseIDs)
+		if err != nil {
+			return err
+		}
+	}
+	if calibration && os.Getenv("GPUBENCH_ARCH") == "gfx950" {
+		// Apply the full-CU endpoint after the canonical compact exclusions
+		// and case subset so both architectures keep identical case IDs.
+		for _, c := range cases {
+			if c.Benchmark == "memory_level_bandwidth" && formatValue(c.Params["workgroups"]) == "304" {
+				c.Params["workgroups"] = 256
+			}
+		}
+	}
 	if selection.planOnly {
 		return json.NewEncoder(os.Stdout).Encode(cases)
 	}
-	if _, err := exec.LookPath("rocprofv3"); err != nil {
+	profiler, timer, err := dispatchProfiler(root)
+	if err != nil {
+		return err
+	}
+	if timer == "wave-clock" && reps%2 == 0 {
+		return fmt.Errorf("wave-clock requires an odd repetition count")
+	}
+	if _, err := exec.LookPath(profiler); err != nil {
 		return err
 	}
 	// Refuse to mix runs and to overwrite previous traces.
@@ -166,9 +222,9 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err != nil {
 		return err
 	}
-	version, err := exec.Command("rocprofv3", "--version").CombinedOutput()
+	version, err := exec.Command(profiler, "--version").CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("rocprofv3 --version: %w: %s", err, version)
+		return fmt.Errorf("%s --version: %w: %s", profiler, err, version)
 	}
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return err
@@ -181,7 +237,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("lock collection directory: %w", err)
 	}
-	metadata := map[string]interface{}{"schema_version": 1, "cpu_verification": verify, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": "rocprofv3 --kernel-trace", "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
+	metadata := map[string]interface{}{"schema_version": 1, "cpu_verification": verify, "benchmark_revision": strings.TrimSpace(string(revision)), "platform": collectPlatformInfo("rocm"), "timer": timer, "rocprof_version": strings.TrimSpace(string(version)), "repetitions": reps, "started_at": time.Now().UTC()}
 	completed := make(map[[2]int]bool)
 	entries, err := os.ReadDir(dest)
 	if err != nil {
@@ -247,7 +303,7 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 					}
 					run.TraceDir, _ = filepath.Rel(dest, dir)
 				}
-				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout, verify)
+				paths, e := profileDispatch(b, c, filepath.Join(dest, run.TraceDir), timeout, verify, root, dest)
 				if e != nil {
 					run.Error = e.Error()
 				} else {
@@ -270,10 +326,16 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	if failed > 0 {
 		return fmt.Errorf("%d failed repetitions; see %s", failed, log.Name())
 	}
+	if timer == "wave-clock" {
+		reduce := exec.Command("python3", filepath.Join(root, "common_hip", "wave_clock", "reduce.py"), dest)
+		if out, err := reduce.CombinedOutput(); err != nil {
+			return fmt.Errorf("dispatch median validation: %w: %s", err, out)
+		}
+	}
 	return nil
 }
 
-func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int, verify string) ([]string, error) {
+func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int, verify, root, dest string) ([]string, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
@@ -292,6 +354,19 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	if b.Tier <= 2 {
 		env = append(env, "BENCH_PARAM_verify="+strconv.FormatBool(verify == "on"))
 	}
+	profiler, timer, err := dispatchProfiler(root)
+	if err != nil {
+		return nil, err
+	}
+	if timer == "wave-clock" {
+		env = append(env, "GPUBENCH_CLOCK_COLLECTOR="+profiler)
+		if c.Benchmark == "pcie_bandwidth" {
+			env = append(env, "GPUBENCH_CLOCK_HOST_TRANSFERS=1")
+		}
+		if os.Getenv("GPUBENCH_CLOCK_OBJECTS") == "" {
+			env = append(env, "GPUBENCH_CLOCK_OBJECTS="+filepath.Join(dest, "objects"))
+		}
+	}
 	cmd := getBenchCommand(b)
 	ownTrace := b.Benchmark == "wide_memory" || b.Benchmark == "sustained_memory" || bundleVariable(b.Benchmark) != ""
 	stdoutPath := filepath.Join(dir, "benchmark.jsonl")
@@ -299,7 +374,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		env = append(env, "GPUBENCH_ROCPROF_OUTPUT="+dir)
 	} else {
 		// Isolate benchmark stdout from the profiler's own console output.
-		cmd = append([]string{"rocprofv3", "--kernel-trace", "-f", "csv", "-d", dir, "--", "sh", "-c", `out=$1; shift; exec "$@" >"$out"`, "gpubench", stdoutPath}, cmd...)
+		cmd = append([]string{profiler, "--kernel-trace", "-f", "csv", "-d", dir, "--", "sh", "-c", `out=$1; shift; exec "$@" >"$out"`, "gpubench", stdoutPath}, cmd...)
 	}
 	code, out, stderr, timedOut := runBenchmarkProc(cmd, env, timeout, false, b.Dir)
 	if ownTrace {
@@ -333,7 +408,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 		if d.IsDir() || !strings.HasSuffix(d.Name(), "kernel_trace.csv") {
 			return nil
 		}
-		seen, err := inspectDispatchCSV(path)
+		seen, err := inspectDispatchCSV(path, c.Benchmark == "pcie_bandwidth")
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -356,7 +431,7 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	return paths, nil
 }
 
-func inspectDispatchCSV(path string) (bool, error) {
+func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 	warmer := false
 	f, err := os.Open(path)
 	if err != nil {
@@ -372,7 +447,17 @@ func inspectDispatchCSV(path string) (bool, error) {
 	for i, k := range header {
 		fields[k] = i
 	}
-	for _, k := range []string{"Dispatch_Id", "Agent_Id", "Queue_Id", "Kernel_Name", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z", "Start_Timestamp", "End_Timestamp"} {
+	keys := []string{"Dispatch_Id", "Agent_Id", "Queue_Id", "Kernel_Name", "Grid_Size_X", "Grid_Size_Y", "Grid_Size_Z", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"}
+	_, wave := fields["Duration_ns"]
+	if wave != (os.Getenv("GPUBENCH_TIMER") != "rocprofv3") {
+		return false, errors.New("trace timing method differs from campaign")
+	}
+	if wave {
+		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage")
+	} else {
+		keys = append(keys, "Start_Timestamp", "End_Timestamp")
+	}
+	for _, k := range keys {
 		if _, ok := fields[k]; !ok {
 			return false, fmt.Errorf("missing %s", k)
 		}
@@ -380,7 +465,7 @@ func inspectDispatchCSV(path string) (bool, error) {
 	for n := 0; ; n++ {
 		row, err := rdr.Read()
 		if err == io.EOF {
-			if n == 0 {
+			if n == 0 && !(wave && hostTransfers) {
 				return false, errors.New("empty kernel trace")
 			}
 			return warmer, nil
@@ -390,6 +475,19 @@ func inspectDispatchCSV(path string) (bool, error) {
 		}
 		name, _, _ := strings.Cut(row[fields["Kernel_Name"]], "(")
 		warmer = warmer || name == "bench_warmer_kernel"
+		if wave {
+			duration, err := strconv.ParseUint(row[fields["Duration_ns"]], 10, 64)
+			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" {
+				return false, fmt.Errorf("invalid clock record on row %d", n+2)
+			}
+			for _, column := range []string{"Object_SHA256", "Source_SHA256"} {
+				digest := row[fields[column]]
+				if len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+					return false, fmt.Errorf("invalid %s on row %d", column, n+2)
+				}
+			}
+			continue
+		}
 		start, a := strconv.ParseUint(row[fields["Start_Timestamp"]], 10, 64)
 		end, b := strconv.ParseUint(row[fields["End_Timestamp"]], 10, 64)
 		if a != nil || b != nil || end <= start {

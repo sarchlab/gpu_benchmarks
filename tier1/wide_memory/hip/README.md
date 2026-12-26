@@ -27,7 +27,8 @@ point reads the manifest's `BENCH_PARAM_*` settings and reports the target
 dispatch duration from a counter-free `rocprofv3 --kernel-trace`. Install
 rocprofv3 on PATH. The optional vector-add clock warmer uses separate storage.
 Batch mode skips it unless `BENCH_PARAM_vector_add_warmup=true` is set. Each GPU Benchmarks repetition executes one verified
-target; use seven repetitions for calibration.
+target. For [AMD calibration](../../../docs/amd_wave_clock.md), the
+collector selects wave clocks and five repetitions by default.
 
 For a bulk trace, feed rows such as `write 4 8 16 64` (operation, dwords per
 lane, waves, byte stride, rounds) to `rocprofv3 --kernel-trace -f csv -- ./wide_memory --batch`. Each verified dispatch emits an

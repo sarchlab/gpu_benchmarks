@@ -2,6 +2,10 @@
 import json
 import os
 from pathlib import Path
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
 from tempfile import TemporaryDirectory
 
 from cases import MANIFEST, cases
@@ -26,6 +30,8 @@ def selection():
 
 
 if __name__ == "__main__":
+    if "GPUBENCH_ROCPROF_OUTPUT" not in os.environ:
+        os.environ["GPUBENCH_TIMER"] = "rocprofv3"
     params, case = selection()
     bundle = os.getenv("DSL_BUNDLE")
     if not bundle:
@@ -35,6 +41,6 @@ if __name__ == "__main__":
         out = Path(os.getenv("GPUBENCH_ROCPROF_OUTPUT", temp)).resolve()
         collect(Path(bundle).resolve(), out, [case], 1, 1, warmup=params["vector_add_warmup"] == "true")
         events = [json.loads(line) for line in (out / "measurements.jsonl").read_text().splitlines()]
-    ms = sum(e["end_ns"] - e["start_ns"] for e in events) / 1e6
+    ms = sum(amd.duration(e) for e in events) / 1e6
     print(json.dumps(dict(type="kernel", name="dsl_" + case["op"], params=params, time_ms=ms)))
     print(json.dumps(dict(type="summary", total_time_ms=ms, metrics=[])))

@@ -42,6 +42,37 @@
 #include "hip_cuda_compat.h"
 #include "bench_warmup.h"
 
+#ifdef GPUBENCH_USES_CONSTANTS
+#if defined(__HIP_PLATFORM_AMD__) && defined(__linux__)
+#include <dlfcn.h>
+// Keep the original synchronous initialization. During wave collection also
+// notify the already-loaded ROCr tool so it can mirror this exact write.
+template <typename T>
+static inline hipError_t bench_copy_to_symbol(const T &symbol,
+                                              const void *source, size_t bytes)
+{
+    hipError_t status = hipMemcpyToSymbol(symbol, source, bytes);
+    const char *path = std::getenv("GPUBENCH_CLOCK_TOOL");
+    if (status != hipSuccess || !path || !bytes) return status;
+    void *address = nullptr;
+    status = hipGetSymbolAddress(&address, symbol);
+    if (status != hipSuccess) return status;
+    void *tool = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
+    using Notify = void (*)(void *, size_t);
+    auto notify = tool ? reinterpret_cast<Notify>(dlsym(tool, "GpuBenchConstantWritten")) : nullptr;
+    if (!notify) {
+        std::fprintf(stderr, "wave-clock: missing constant update hook\n");
+        std::abort();
+    }
+    notify(address, bytes);
+    dlclose(tool);
+    return status;
+}
+#else
+#define bench_copy_to_symbol hipMemcpyToSymbol
+#endif
+#endif
+
 /* Ordinary benchmark invocations verify results. The dispatch collector can
  * explicitly disable CPU output verification for timing campaigns. */
 static inline bool bench_cpu_verify()

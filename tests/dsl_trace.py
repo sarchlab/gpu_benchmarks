@@ -6,11 +6,12 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from clock_fixture import marked
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tier4/dsl"))
-from bundle import digest, index
+from bundle import digest, index, sources
 from cases import cases
 from collect import collect, completed_cases, measure, pair
 from compile_case import bind
@@ -18,6 +19,24 @@ from plan import make_plan
 
 
 class DSLTest(unittest.TestCase):
+    def test_clocked_trace(self):
+        import amd_dispatch as amd
+        launch = dict(trace="embed", kernel="embed", grid=[256, 1, 1],
+                      workgroup=[256, 1, 1], object_sha256="a"*64)
+        sample = dict(id=0, size=128, batch=1, generated=1, vocab=8192, launches=[launch])
+        with TemporaryDirectory() as tmp:
+            log, trace = Path(tmp)/"runs.jsonl", Path(tmp)/"trace.csv"
+            events = [dict(id=0, repetition=i, verified=True) for i in range(1, 6)]
+            log.write_text("\n".join(map(json.dumps, events)))
+            marked(trace, ["embed"])
+            def read():
+                return list(pair(trace, log, [sample], 5))
+            record, = list(amd.medians(read(), ("id", "launch"), 5))
+            self.assertEqual((record["duration_ns"], record["kernarg_storage"]), (30, "gpu-coarse"))
+            for key, wrong in [("object_sha256", "b"*64), ("kernel", "unknown")]:
+                with patch.dict(launch, {key:wrong}), self.assertRaisesRegex(ValueError, "source binary"):
+                    read()
+
     def test_cross_product(self):
         rows = list(cases())
         self.assertEqual(len(rows), 2692)
@@ -61,6 +80,35 @@ class DSLTest(unittest.TestCase):
             (folder / "index.json").write_text(json.dumps(dict(revision="a"*40,catalog={})))
             with self.assertRaises(ValueError):
                 index(folder)
+
+    def test_bundle_architecture(self):
+        with TemporaryDirectory() as d:
+            folder = Path(d)
+            data = dict(revision="a"*40, arch="gfx950", sources=sources(),
+                        catalog={str(case["id"])+".json": "b"*64 for case in cases()})
+            (folder / "index.json").write_text(json.dumps(data))
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx942"):
+                with self.assertRaisesRegex(ValueError, "architecture"):
+                    index(folder)
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx950"):
+                self.assertEqual(index(folder), data)
+
+    def test_resume_missing_clock_object(self):
+        with TemporaryDirectory() as d, patch("collect.index"), patch("collect.versions", return_value={}):
+            folder = Path(d)
+            done = folder / "completed"
+            done.mkdir()
+            run = dict(timer="wave-clock", arch="gfx942", vector_add_warmup=False)
+            (folder / "run.json").write_text(json.dumps(run))
+            path = done / "0.jsonl"
+            path.write_text(json.dumps(dict(id=0, object_sha256="a"*64,
+                                            kernel_symbol="embed", source_sha256="b"*64, gpu_arch="gfx942")))
+            path.with_suffix(".sha256").write_text(digest(path))
+            with patch.dict("os.environ", GPUBENCH_TIMER="wave-clock", GPUBENCH_ARCH="gfx942",
+                            GPUBENCH_CLOCK_OBJECTS=str(folder/"objects")), patch("collect.build") as build:
+                with self.assertRaisesRegex(FileNotFoundError, "a"*64):
+                    collect(folder, folder, [dict(id=0), dict(id=1)], 5, 1)
+                build.assert_not_called()
 
     def test_profiler_warmup(self):
         with TemporaryDirectory() as d, patch("collect.subprocess.run") as run, patch("collect.pair") as paired:

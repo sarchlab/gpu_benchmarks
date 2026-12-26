@@ -35,6 +35,7 @@ ifeq ($(PLATFORM),cuda)
 
 else ifeq ($(PLATFORM),rocm)
   CC     := hipcc
+  LDLIBS += -ldl
   SRC    := altis_gups.hip
   CFLAGS := -O3 -std=c++14
 
@@ -50,7 +51,7 @@ endif
 all: $(TARGET)
 
 $(TARGET): $(SRC) ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
 clean:
 	rm -f $(TARGET)

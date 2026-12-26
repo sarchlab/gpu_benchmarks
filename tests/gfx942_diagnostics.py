@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.gfx942_diagnostics import BENCHMARKS, FETCH, RETURNS, add_placements, cases, paired
@@ -141,12 +142,13 @@ class Diagnostics(unittest.TestCase):
                 (folder / "stdout.log").write_text("".join(
                     json.dumps(entry, separators=(",", ":")) + "\n" for entry in output))
                 with (folder / "trace_kernel_trace.csv").open("w", newline="") as handle:
-                    writer = csv.DictWriter(handle, fieldnames=first.keys())
+                    writer = csv.DictWriter(handle, fieldnames=rows[0].keys())
                     writer.writeheader()
                     writer.writerows(rows)
                 return list(paired(folder, plan, 3, "abc", warmup))
 
             good = [second, first, warm, second_warm]
+            self.assertEqual([r["duration_ns"] for r in load(list(map(clocked, good)))], [100, 100])
             self.assertEqual([r["start_ns"] for r in load(good)], [100, 230])
             self.assertFalse(load([second, first], warmup=False)[0]["vector_add_warmup"])
             with self.assertRaises(ValueError):

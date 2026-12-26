@@ -1,10 +1,11 @@
+GPUBENCH_ARCH ?= gfx942
 TARGET := instruction_sequence
 PLATFORM ?= $(if $(wildcard /opt/rocm),rocm,cuda)
 COMMON := ../../../common_hip
 LW := ../../loop_wait/hip
 ROCM_PATH ?= /opt/rocm
 ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
-CFLAGS := -O3 -std=c++14 --offload-arch=gfx942
+CFLAGS := -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH)
 HSACOS := sequence.hsaco loop_wait_kernels.hsaco
 BLOBS := $(HSACOS:.hsaco=_blob.o)
 
@@ -21,7 +22,7 @@ comma := ,
 sequence.hsaco: sequence.S sequence.h
 loop_wait_kernels.hsaco: $(LW)/loop_wait_kernels.S $(LW)/loop_wait_kernels.h
 $(HSACOS): $(COMMON)/gfx942_loop_kernels.h
-	$(ROCM_LLVM)/clang -x assembler-with-cpp --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $(filter %.S,$^) -o $(basename $@).o
+	$(ROCM_LLVM)/clang -x assembler-with-cpp --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -c $(filter %.S,$^) -o $(basename $@).o
 	$(ROCM_LLVM)/ld.lld -shared $(basename $@).o -o $@
 %_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@

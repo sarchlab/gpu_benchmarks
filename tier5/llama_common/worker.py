@@ -12,6 +12,7 @@ import numpy as np
 
 from cases import selection
 from graph import buffers, calls
+from plan import check_inputs
 
 
 def library(path):
@@ -32,6 +33,7 @@ def library(path):
 
 def read_plan(bundle, case):
     plan = json.loads((bundle/"plans"/f"{case['id']}.json").read_text())
+    check_inputs(bundle, plan)
     if not case.items() <= plan.items() or not plan["launches"]:
         raise ValueError("invalid case key or empty sequence")
     declared = [(op["step"], op["layer"], op["op"]) for op in plan["launches"]]

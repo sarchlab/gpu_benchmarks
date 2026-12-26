@@ -1,4 +1,4 @@
-# AITER RMSNorm on MI300X
+# AITER RMSNorm on MI300X and MI355X
 
 This workload calls the [AITER OPUS RMSNorm launcher](https://github.com/ROCm/aiter/blob/3ac62c8c470be1bb19582c351044d36311e043cf/csrc/include/rmsnorm.h)
 from ROCm/aiter v0.1.32 directly. It takes contiguous row-major input and a
@@ -49,11 +49,27 @@ host timers. Use the following kernel traces for calibration.
 
 ## Collect and reproduce
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py aiter_rmsnorm --output campaign-aiter_rmsnorm
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
+
 ```sh
 python3 cases.py > cases.tsv
 rocprofv3 --kernel-trace --output-format csv \
-  --output-directory profile -- ./aiter_rmsnorm --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  --output-directory profile -- ./aiter_rmsnorm --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" > measurements.jsonl
 make extract
 ```
@@ -64,7 +80,7 @@ to enable vector-add warmup before every measured dispatch. There is no RMSNorm
 warmup. The collector checks the case keys, verification status, warmup
 setting, timestamps, kernel specialization and launch geometry. Each JSON line
 records one dispatch, with one-based repetition and launch numbers. For each
-configuration take the median of the seven `end_ns - start_ns` values.
+configuration take the median of the five `end_ns - start_ns` values.
 
 Archive the executable, the extracted `.build/aiter_rmsnorm.hsaco`, their
 hashes, `.aiter/LICENSE`, the GPU and clock settings, ROCm tool versions,

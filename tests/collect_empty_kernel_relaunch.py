@@ -7,9 +7,11 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
+from collect_empty_kernel_relaunch import main, BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
 
 
 class TraceTest(unittest.TestCase):
@@ -29,6 +31,15 @@ class TraceTest(unittest.TestCase):
                 writer.writerows(rows)
             return dispatches([path], self.case if case is None else case, 1, warmup)
 
+    def test_no_legacy_donor_for_wave_clock(self):
+        with TemporaryDirectory() as tmp, patch.dict("os.environ", GPUBENCH_TIMER="wave-clock"):
+            args = ["relaunch", "--reuse-five", "legacy", "--output", tmp]
+            with patch.object(sys, "argv", args), patch("collect_empty_kernel_relaunch.select_gpu") as select:
+                with self.assertRaises(SystemExit):
+                    main()
+                select.assert_not_called()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_warmer_must_match_mode(self):
         rows = [self.row("empty_kernel()", i, i*10, i*10+4) for i in (2, 3)]
         self.assertFalse(self.parse(rows, warmup=False)[0]["vector_add_warmup"])
@@ -38,6 +49,11 @@ class TraceTest(unittest.TestCase):
             self.parse([self.row("bench_warmer_kernel()", 1, 5, 19), *rows], warmup=False)
         self.assertEqual(case_env(0, self.case)["BENCH_PARAM_vector_add_warmup"], "false")
         self.assertEqual(case_env(0, self.case, True)["BENCH_PARAM_vector_add_warmup"], "true")
+
+    def test_clocked_dispatches(self):
+        rows = [clocked(self.row("empty_kernel()", i, 10, 20), i*40) for i in [2, 1]]
+        result = self.parse(rows, warmup=False)
+        self.assertEqual([(r["duration_ns"], r["gap_ns"]) for r in result], [(40, None), (80, None)])
 
     def test_dispatch_id_order_and_negative_gap(self):
         samples = self.parse([

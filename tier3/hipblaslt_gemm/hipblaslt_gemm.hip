@@ -20,6 +20,14 @@ static void check(hipblasStatus_t s, const char* call) {
 extern "C" __global__ void lt_begin() {}
 extern "C" __global__ void lt_end() {}
 
+#ifdef GPUBENCH_GFX950
+using InputFp8 = __hip_fp8_e4m3;
+constexpr auto input_fp8 = HIP_R_8F_E4M3;
+#else
+using InputFp8 = __hip_fp8_e4m3_fnuz;
+constexpr auto input_fp8 = HIP_R_8F_E4M3_FNUZ;
+#endif
+
 struct Buffer {
     void* ptr = nullptr;
     size_t bytes;
@@ -39,7 +47,7 @@ struct Buffer {
         if (type == HIP_R_32F) fill<float>(seed);
         else if (type == HIP_R_16F) fill<__half>(seed);
         else if (type == HIP_R_16BF) fill<hip_bfloat16>(seed);
-        else fill<__hip_fp8_e4m3_fnuz>(seed);
+        else fill<InputFp8>(seed);
     }
 
     void describe(const char* name) const {
@@ -109,7 +117,7 @@ static void run(hipblasLtHandle_t handle, bench_timer_t& timer, const Case& c, i
     const bool ta = c.transpose[0]=='T', tb = c.transpose[1]=='T';
     const hipDataType output = c.dtype == "fp32" ? HIP_R_32F :
                                c.dtype == "bf16" ? HIP_R_16BF : HIP_R_16F;
-    const hipDataType input = fp8 ? HIP_R_8F_E4M3_FNUZ : output;
+    const hipDataType input = fp8 ? input_fp8 : output;
     const size_t dst = output == HIP_R_32F ? 4 : 2, src = fp8 ? 1 : dst;
     const float alpha = 1, beta = 0;
     Buffer a(src*m*k*batches), b(src*k*n*batches), d(dst*m*n*batches);
@@ -186,7 +194,7 @@ int main(int argc, char** argv) try {
     if (!sweep) plan.push_back(single_case());
     else {
         if (argc!=5 || std::string(argv[1])!="--sweep" || std::string(argv[3])!="--repeats")
-            throw std::runtime_error("expected --sweep cases.tsv --repeats 7");
+            throw std::runtime_error("expected --sweep cases.tsv --repeats N");
         reps = std::stoi(argv[4]);
         if (reps<1 || std::to_string(reps)!=argv[4]) throw std::runtime_error("invalid repeats");
         std::ifstream in(argv[2]);

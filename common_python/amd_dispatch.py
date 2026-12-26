@@ -10,7 +10,7 @@ from statistics import median
 ROOT = Path(__file__).resolve().parents[1]
 CLOCK = ROOT / 'common_hip/wave_clock/collect.py'
 IDENTITY = ('object_sha256', 'source_sha256', 'kernel_symbol', 'gpu_arch',
-            'private_segment_size', 'group_segment_size', 'kernarg_storage')
+            'private_segment_size', 'group_segment_size', 'kernarg_storage', 'wave_log_storage')
 
 
 def timer():
@@ -57,9 +57,11 @@ def timing(row, include_duration=False):
         if include_duration:
             result['duration_ns'] = end-start
         return result
+    if row.get('Wave_Log_Storage') != 'gpu-coarse':
+        raise ValueError('wrong or missing wave log storage')
     if 'Start_Timestamp' in row or 'End_Timestamp' in row:
         raise ValueError('mixed clock protocols')
-    result = {k.lower(): row[k] for k in ('Object_SHA256', 'Source_SHA256', 'Kernel_Symbol', 'GPU_Arch', 'Kernarg_Storage')}
+    result = {k.lower(): row[k] for k in ('Object_SHA256', 'Source_SHA256', 'Kernel_Symbol', 'GPU_Arch', 'Kernarg_Storage', 'Wave_Log_Storage')}
     result.update(duration_ns=int(row['Duration_ns']), private_segment_size=int(row['Private_Segment_Size']),
                   group_segment_size=int(row['Group_Segment_Size']))
     if (result['duration_ns'] <= 0 or result['duration_ns'] % 10 or
@@ -124,6 +126,8 @@ def fp8_dtype():
 
 
 def replay_key(record):
+    if record.get('wave_log_storage') != 'gpu-coarse':
+        raise ValueError('wrong or missing wave log storage')
     return (record['kernel_symbol'], record['source_sha256'], record['gpu_arch'])
 
 

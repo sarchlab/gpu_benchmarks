@@ -1,7 +1,8 @@
 """Build the clocked variant for one *selected* CDNA dispatch descriptor.
 
 Only the benchmark tool uses this object. All original operands (including
-preloaded kernargs), metadata argument offsets and body VAs are preserved.
+preloaded kernargs) and metadata argument offsets are preserved. Body VAs
+are fixed except for self-contained code with no room before .text.
 The extra ABI is an aligned 32-byte trailer inaccessible to the original code.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ NOP = bytes.fromhex('000080bf')
 END = bytes.fromhex('000081bf')
 ALIGN = 256
 PAGE = 4096
+BRANCH_LIMIT = 131072  # Signed 16-bit displacement in units of four bytes.
 TRAILER = struct.Struct('<Q6I')
 
 
@@ -50,16 +52,33 @@ def assemble(arch, source):
     return elf.get_section_by_name('.text').data()
 
 
+def branch_fits(offset):
+    return offset % 4 == 0 and -BRANCH_LIMIT <= offset < BRANCH_LIMIT
+
+
 def branch(offset):
-    check(offset % 4 == 0 and -131072 <= offset < 131072,
-          'clock branch destination out of range')
+    check(branch_fits(offset), 'clock branch destination out of range')
     return struct.pack('<hH', offset // 4, 0xbf82)
+
+
+def exit_stub(start, stop, exits, head, tail):
+    """Select a single completion probe reachable from every s_endpgm."""
+    front = start - ALIGN + len(head) + 4
+    reaches_end = all(branch_fits(stop - pc - 4) for pc in exits)
+    # Retain the original placement when possible. A long sparse function
+    # can have all its exits near the start, out of reach of the end stub.
+    if (front + len(tail) <= start and
+            (stop - start + ALIGN < BRANCH_LIMIT or not reaches_end) and
+            all(branch_fits(front - pc - 4) for pc in exits)):
+        return front
+    check(reaches_end, 'no clock probe location reachable from every exit')
+    return stop
 
 
 def decode(path, arch, start, stop, standalone=False):
     out = subprocess.check_output([
-        llvm('objdump'), '-d', f'--mcpu={arch}', f'--start-address={start}',
-        f'--stop-address={stop}', path], text=True)
+        llvm('objdump'), '-d', '--disassemble-zeroes', f'--mcpu={arch}',
+        f'--start-address={start}', f'--stop-address={stop}', path], text=True)
     ins, encoding = {}, {}
     cursor = start
     for line in out.splitlines():
@@ -253,15 +272,48 @@ def update_metadata(elf, data, record, meta, kernel):
                              ph['p_filesz']-delta, ph['p_memsz']-delta)
 
 
-def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
+def text_bias(elf, kernels, code, preload):
+    """Use space after .text only if there is no room before it."""
+    text = elf.get_section_by_name('.text')
+    addr = text['sh_addr']
+    if not any(p['p_type'] == 'PT_LOAD' and p['p_vaddr'] < addr and
+               p['p_vaddr'] + p['p_memsz'] > addr-ALIGN for p in elf.iter_segments()):
+        return 0
+    # Replay loads the selected function as one contiguous symbol. Keep its
+    # entry in place and move its body forward one alignment unit. decode()
+    # has checked direct branches and rejected calls. Do not move code that
+    # can observe the old PC, jump indirectly or refer to linked data.
+    check(not preload and text['sh_addralign'] <= ALIGN and not elf.header.e_entry,
+          'unsupported tight text layout')
+    check(not any(op.startswith(('s_getpc', 's_setpc', 's_cbranch_g_fork',
+                                 's_cbranch_join', 's_trap')) for op in code.values()),
+          'position-dependent code in tight text layout')
+    for section in elf.iter_sections():
+        if not section['sh_size']:
+            continue
+        check(section['sh_type'] not in ('SHT_RELA', 'SHT_REL', 'SHT_RELR'),
+              'tight text has relocations')
+        if section['sh_flags'] & 2 and section['sh_type'] in ('SHT_PROGBITS', 'SHT_NOBITS'):
+            check(section.name in ('.text', '.rodata', '.relro_padding'), 'tight text has linked data')
+    ro = elf.get_section_by_name('.rodata')
+    syms = elf.get_section_by_name('.dynsym')
+    descriptors = sorted(syms.get_symbol_by_name(k['.symbol'])[0]['st_value'] for k in kernels)
+    check(ro and ro['sh_size'] == 64*len(kernels) and
+          descriptors == [ro['sh_addr'] + 64*i for i in range(len(kernels))],
+          'tight text requires descriptor-only rodata')
+    return ALIGN
+
+
+def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va, bias):
     """Grow the text segment into the existing virtual page gaps.
 
     Slide the preceding/following text by -/+256 bytes respectively.
-    Preserve the target body VA including its PC-relative references.
+    An optional common bias moves the entire result into the trailing gap.
     The output is scoped to one descriptor. No other entry is submitted.
     """
     text = elf.get_section_by_name('.text')
     addr, off, length = (text[x] for x in ('sh_addr', 'sh_offset', 'sh_size'))
+    new_addr, new_off = addr-ALIGN+bias, off+PAGE-ALIGN+bias
     lo, hi = entry, entry+size
     check(addr <= lo < hi <= addr+length and lo % 256 == 0, 'bad kernel extent')
     check(elf.header.e_phentsize == 56 and elf.header.e_shentsize == 64 and
@@ -269,8 +321,7 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
           'unsupported ELF table layout')
     check(len(head) + 4 <= ALIGN and len(tail) <= ALIGN, 'oversized probe')
     left = head + branch(ALIGN-len(head)-4)
-    # Short kernels can branch back to a shared exit stub in the
-    # prologue page. Very long kernels need one after their last PC.
+    # The completion probe goes in the prologue or after the original body.
     right = b''
     if tail_va != hi:
         left += tail
@@ -284,7 +335,7 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
         check(doff + 64 <= off, 'descriptor after text')
         start = va + struct.unpack_from('<q', data, doff+16)[0]
         shift = -ALIGN if start <= lo else len(right)
-        struct.pack_into('<q', data, doff+16, start+shift-va)
+        struct.pack_into('<q', data, doff+16, start+shift+bias-va)
     index = elf.get_section_index('.text')
     for tbl in ('.symtab', '.dynsym'):
         section = elf.get_section_by_name(tbl)
@@ -296,14 +347,16 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
             at = section['sh_offset'] + i*24 + 8
             va = sym['st_value']
             if va == lo and sym['st_info']['type'] != 'STT_SECTION':
-                struct.pack_into('<QQ', data, at, lo-ALIGN, size+ALIGN+(len(tail) if right else 0))
+                struct.pack_into('<QQ', data, at, lo-ALIGN+bias, size+ALIGN+(len(tail) if right else 0))
             elif va < lo or va >= hi or sym['st_info']['type'] == 'STT_SECTION':
-                struct.pack_into('<Q', data, at, va + (-ALIGN if va < hi else len(right)))
+                struct.pack_into('<Q', data, at, va + bias + (-ALIGN if va < hi else len(right)))
+            elif bias:
+                struct.pack_into('<Q', data, at, va+bias)
     for i, section in enumerate(elf.iter_sections()):
         at = elf.header.e_shoff + i*64
         start = section['sh_offset']
         if i == index:
-            struct.pack_into('<QQQ', data, at+16, addr-ALIGN, off+PAGE-ALIGN, length+ALIGN+len(right))
+            struct.pack_into('<QQQ', data, at+16, new_addr, new_off, length+ALIGN+len(right))
         elif start >= off+length:
             struct.pack_into('<Q', data, at+24, start+PAGE*2)
         else:
@@ -316,21 +369,21 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
         if ph['p_type'] == 'PT_LOAD' and start == off:
             check(ph['p_filesz'] == length == ph['p_memsz'] and va == addr,
                   'unsupported text segment')
-            struct.pack_into('<QQQQQ', data, at, off+PAGE-ALIGN, addr-ALIGN, addr-ALIGN,
+            struct.pack_into('<QQQQQ', data, at, new_off, new_addr, new_addr,
                              length+ALIGN+len(right), length+ALIGN+len(right))
             found = True
         else:
             if ph['p_type'] == 'PT_LOAD':
-                check(va+ph['p_memsz'] <= addr-ALIGN or va >= addr+length+len(right),
+                check(va+ph['p_memsz'] <= new_addr or va >= addr+length+len(right)+bias,
                       'no virtual space for probes')
             if start >= off+length:
                 struct.pack_into('<Q', data, at, start+2*PAGE)
     check(found, 'missing text load segment')
     first = off + lo - addr + preload
     last = off + hi - addr
-    return bytes(data[:off] + bytes(PAGE-ALIGN) + data[off:first] + left
+    return bytes(data[:off] + bytes(new_off-off) + data[off:first] + left
                  + data[first:last] + right + data[last:off+length] +
-                 bytes(PAGE-len(right)) + data[off+length:])
+                 bytes(PAGE-len(right)-bias) + data[off+length:])
 
 
 def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, tail, arch):
@@ -365,7 +418,7 @@ def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, t
     for pc, op in code.items():
         if op == 's_endpgm':
             pos = pc-entry
-            target = size if size-pos-4 < 131072 else front
+            target = size if branch_fits(size-pos-4) else front
             body[pos:pos+4] = branch(target-pos-4)
     blob = body[:preload] + left + body[preload:] + tail
     check(len(left) == before, 'insufficient assembly probe window')
@@ -499,26 +552,27 @@ def rewrite(source, kd_va, arch):
                        code, head, tail, arch)
     else:
         data = bytearray(raw)
-        tail_va = (entry+preload-ALIGN+len(head)+4
-                   if size-preload+ALIGN < 131072 and len(head)+4+len(tail) <= ALIGN else entry+size)
+        bias = text_bias(elf, kernels, code, preload)
+        # Exit and target share the same bias, so the displacement is unchanged.
+        tail_va = exit_stub(entry+preload, entry+size, exits, head, tail)
         for pc in exits:
             pos = next(elf.address_offsets(pc))
             check(data[pos:pos+4] == END, 'exit encoding mismatch')
             data[pos:pos+4] = branch(tail_va - pc - 4)
         data[kd_at:kd_at+64] = desc
         update_metadata(elf, data, record, meta, kernel)
-        blob = insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va)
+        blob = insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va, bias)
         new = ELFFile(io.BytesIO(blob))
-        loc = next(new.address_offsets(entry-ALIGN+preload))
+        loc = next(new.address_offsets(entry-ALIGN+preload+bias))
         check(blob[loc:loc+len(head)] == head and
-              blob[next(new.address_offsets(tail_va)):][:len(tail)] == tail,
+              blob[next(new.address_offsets(tail_va+bias)):][:len(tail)] == tail,
               'relocated clock probes not found')
         check(metadata(new)[1] == meta, 'invalid rewritten metadata')
     return blob, dict(arch=arch, kernel=kernel['.name'], symbol=kernel['.symbol'],
                       descriptor=kd_va, source_sha256=hashlib.sha256(raw).hexdigest(),
                       sha256=hashlib.sha256(blob).hexdigest(), original_size=old_size,
                       trailer_offset=offset, kernarg_size=new_size, copy_size=copied,
-                      wave_log_storage='cpu-fine-grained-kernarg',
+                      wave_log_storage='gpu-coarse',
                       alignment=kernel['.kernarg_segment_align'], preload_bytes=preload,
                       constant_ranges=[] if standalone else constant_ranges(elf),
                       exits=len(exits), abi='wave-clock-v1')
@@ -539,9 +593,15 @@ def main():
     args = p.parse_args()
     blob, info = rewrite(args.source, args.descriptor, args.arch)
     info['generator'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    # A change in storage need not change any instruction bytes. Never
+    # relabel a shared CPU-log archive just because the HSACO hash matches.
+    sidecar = args.directory / (info['sha256']+'.json')
+    if sidecar.exists():
+        check(json.loads(sidecar.read_bytes()).get('wave_log_storage') == info['wave_log_storage'],
+              'conflicting wave log storage, use a separate object directory')
     publish(args.directory / (info['sha256']+'.hsaco'), blob)
     raw = json.dumps(info, sort_keys=True).encode()
-    publish(args.directory / (info['sha256']+'.json'), raw)
+    publish(sidecar, raw)
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')
     key = f"{info['source_sha256']}-{args.descriptor}-{info['generator']}.idx"

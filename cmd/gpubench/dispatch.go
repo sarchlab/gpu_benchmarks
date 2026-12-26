@@ -453,7 +453,7 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		return false, errors.New("trace timing method differs from campaign")
 	}
 	if wave {
-		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage")
+		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage", "Wave_Log_Storage")
 	} else {
 		keys = append(keys, "Start_Timestamp", "End_Timestamp")
 	}
@@ -477,7 +477,8 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		warmer = warmer || name == "bench_warmer_kernel"
 		if wave {
 			duration, err := strconv.ParseUint(row[fields["Duration_ns"]], 10, 64)
-			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" {
+			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" ||
+				row[fields["Wave_Log_Storage"]] != "gpu-coarse" {
 				return false, fmt.Errorf("invalid clock record on row %d", n+2)
 			}
 			for _, column := range []string{"Object_SHA256", "Source_SHA256"} {

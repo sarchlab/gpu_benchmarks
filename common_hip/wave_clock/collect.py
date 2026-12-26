@@ -18,7 +18,7 @@ SOURCES = ('../bench_timing.h', 'constants.hpp', 'images.hpp', 'instrument.py', 
 DIMS = [f'{kind}_Size_{axis}' for kind in ('Grid', 'Workgroup') for axis in 'XYZ']
 FIELDS = ['Dispatch_Id', 'Agent_Id', 'Queue_Id', 'Kernel_Name', *DIMS, 'Duration_ns',
           'Kernel_Symbol', 'Object_SHA256', 'Source_SHA256', 'GPU_Arch',
-          'Private_Segment_Size', 'Group_Segment_Size', 'Kernarg_Storage']
+          'Private_Segment_Size', 'Group_Segment_Size', 'Kernarg_Storage', 'Wave_Log_Storage']
 TICK_NS = 10
 
 
@@ -83,7 +83,7 @@ def verified_object(directory, sha, generator=None):
         fields.extend([str(start), str(size)])
     if (not re.fullmatch('[a-f0-9]{64}', info['generator']) or
             type(info['descriptor']) is not int or info['descriptor'] <= 0 or
-            info['wave_log_storage'] != 'cpu-fine-grained-kernarg' or
+            info.get('wave_log_storage') != 'gpu-coarse' or
             (directory / key).read_text().split() != fields):
         raise ValueError('kernel ABI does not match dispatch index')
     return info
@@ -177,7 +177,7 @@ def convert(raw, objects, path, generator):
                         raise ValueError('target overlaps begin marker')
                     active[queue] = first, max(last, end)
                 writer.writerow([*row[:3], name, *row[3:9], (end-begin)*TICK_NS,
-                                 info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:]])
+                                 info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:], info['wave_log_storage']])
             if active:
                 raise ValueError('incomplete marker sequence')
         os.replace(temporary, path)

@@ -202,10 +202,15 @@ the snapshot once all in-flight lookups have released it.
 The per-process cap on live source images is 4 GiB, separate from wave
 scratch space. Dispatches without an exact source snapshot are rejected.
 
-The clocked object keeps preloaded arguments
-and the compatible entry. The normal instrumenter retains the target body
-address. A self-contained assembly library can instead supply a standalone
-selected kernel with its original relative call offsets. Unsupported resource
+The clocked object keeps preloaded arguments and the compatible entry.
+The instrumenter normally retains the target body address. In a tight text
+layout with no room before the code, it can keep the entry in place and
+move the body forward 256 bytes. This requires position-independent code,
+no preload and descriptor-only read-only data. For a long sparse kernel
+whose exits cannot all reach the end of the body, the completion probe
+can occupy space in the prologue if every exit can reach it.
+A self-contained assembly library can instead supply a standalone selected
+kernel with its original relative call offsets. Unsupported resource
 layouts, branch ranges, unrecognized images and nonuniform grids fail closed.
 Partial final waves in uniform workgroups are supported. Only one descriptor
 per generated image is valid for dispatch. Other functions may move as the
@@ -261,7 +266,12 @@ all batches writing a sealed block have completed, the tool copies the used
 records to a reusable CPU staging buffer in transfers of up to 32 MiB.
 It validates each range before recycling the block. Queue teardown drains
 all outstanding work, including the final partial block. These barriers and
-transfers can change inter-batch overlap. The per-process scratch limit is
+transfers can change inter-batch overlap. ROCr chooses how to implement
+each HSA copy. Block clears and readbacks can overlap other unsynchronized
+dispatches that are still running. Contention can change their measured
+wave spans as well as the gaps between launches.
+
+The per-process scratch limit is
 2 GiB including staging and relocated arguments. Reduce batch size if the
 outstanding records exceed that budget. No wait for deferred submission
 occurs within the callback.

@@ -155,6 +155,7 @@ struct Slot {
             HSA(hsa_amd_memory_pool_free, memory);
             state->claimed -= capacity;
             memory = nullptr;
+            capacity = 0;
         }
     }
 };
@@ -267,8 +268,8 @@ struct Queue {
         require(info.size >= sizeof(info) && info.agentOwner.handle == agent.handle &&
                 info.global_flags == vram.flags && info.agentBaseAddress == storage.memory &&
                 info.sizeInBytes >= bytes, "wrong wave log allocation");
-        // Clear even recycled records. Use an HSA transfer, not a GPU
-        // fill kernel that could change CU placement before the workload.
+        // Clear even recycled records. ROCr selects the transfer mechanism
+        // for hsa_memory_copy, which may contend with active dispatches.
         std::memset(staging.memory, 0, window);
         auto *base = static_cast<unsigned char *>(storage.memory);
         for (size_t i = 0; i < bytes; i += window)

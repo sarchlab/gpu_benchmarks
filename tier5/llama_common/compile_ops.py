@@ -118,7 +118,7 @@ def compile_ops(bundle, selected):
     (bundle/"operators.json").write_text(json.dumps(catalog, sort_keys=True))
     (bundle/"shapes.txt").write_text("".join(s+"\n" for s in sorted(shapes)))
     (bundle/"cases.jsonl").write_text("".join(json.dumps(c)+"\n" for c in cases()))
-    versions = dict(triton=triton.__version__, hipcc=subprocess.check_output(["hipcc", "--version"],
+    versions = dict(arch=amd.target(), triton=triton.__version__, hipcc=subprocess.check_output(["hipcc", "--version"],
                                                                             text=True))
     (bundle/"versions.json").write_text(json.dumps(versions))
 

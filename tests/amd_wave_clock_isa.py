@@ -1,13 +1,17 @@
 """Offline AMDGPU integration check for the real linked dispatch-variants object."""
 import hashlib
 import io
+import os
+import subprocess
 from pathlib import Path
 import struct
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'common_hip/wave_clock'))
-from instrument import ELFFile, decode, metadata, rewrite
+import instrument
+from instrument import ELFFile, decode, llvm, metadata, register_count, rewrite
+from collect import verified_object
 
 
 def symbol(elf, name):
@@ -58,6 +62,97 @@ def check(path, arch, directory):
     raise AssertionError('wrong target accepted')
 
 
+def pressure_case(directory, arch, case):
+    """Exercise register pressure, a distant exit and the library relinker."""
+    source = """
+.amdhsa_code_object_version 6
+.text
+.p2align 8
+.globl pressure
+.protected pressure
+.type pressure,@function
+pressure:
+    s_mov_b32 s@SGPR@, 0
+    v_mov_b32 v23, 1
+    .rept @PADDING@
+    s_nop 0
+    .endr
+    s_endpgm
+@SIZE@
+.section .rodata,"a",@progbits
+.p2align 6
+.amdhsa_kernel pressure
+    .amdhsa_group_segment_fixed_size 0
+    .amdhsa_private_segment_fixed_size 0
+    .amdhsa_kernarg_size 0
+    .amdhsa_user_sgpr_count 0
+    .amdhsa_system_sgpr_workgroup_id_x 1
+    .amdhsa_system_vgpr_workitem_id 0
+    .amdhsa_next_free_vgpr 24
+    .amdhsa_next_free_sgpr 102
+    .amdhsa_accum_offset 24
+.end_amdhsa_kernel
+.amdgpu_metadata
+---
+amdhsa.version: [1, 2]
+amdhsa.kernels:
+  - .name: pressure
+    .symbol: pressure.kd
+    .args: []
+    .kernarg_segment_size: 0
+    .kernarg_segment_align: 8
+    .group_segment_fixed_size: 0
+    .private_segment_fixed_size: 0
+    .sgpr_count: 102
+    .vgpr_count: 8
+    .wavefront_size: 64
+    .max_flat_workgroup_size: 1024
+...
+.end_amdgpu_metadata
+"""
+    # Deliberately understate .vgpr_count. No save can alias v23.
+    source = (source.replace('@SGPR@', {'lanes':'101', 'short':'95'}.get(case, '4'))
+              .replace('@PADDING@', '32768' if case == 'far' else '0')
+              .replace('@SIZE@', '' if case == 'library' else '.size pressure, .-pressure'))
+    path = directory/(case+'.co')
+    obj = path.with_suffix('.o')
+    subprocess.run([llvm('mc'), '-triple=amdgcn-amd-amdhsa', '-mcpu='+arch,
+                    '-filetype=obj', '-o', obj], input=source.encode(), check=True)
+    linker = os.getenv('GPUBENCH_LLD', str(Path(llvm('mc')).with_name('ld.lld')))
+    subprocess.run([linker, '-shared', obj, '-o', path], check=True)
+    original = ELFFile(io.BytesIO(path.read_bytes()))
+    descriptor = symbol(original, 'pressure.kd')
+    body = symbol(original, 'pressure')
+    image, info = rewrite(path, descriptor, arch)
+    new = ELFFile(io.BytesIO(image))
+    entry = symbol(new, 'pressure')
+    length = new.get_section_by_name('.dynsym').get_symbol_by_name('pressure')[0]['st_size']
+    instrumented = directory/(case+'.hsaco')
+    instrumented.write_bytes(image)
+    ops = decode(instrumented, arch, entry, entry+length)
+    if case == 'lanes':
+        assert sum(op.startswith('v_writelane_b32 v24,') for op in ops.values()) == 8
+        assert sum(op.startswith('v_readlane_b32') and ', v24,' in op for op in ops.values()) == 8
+        assert register_count({0: 'v_mov_b32 v[12:23], 1'}, 'v') == 24
+        assert register_count({0: 'v_accvgpr_write_b32 a3, v1'}, 'a') == 4
+    if case == 'short':
+        assert any(op.startswith('s_memrealtime s[98:99]') for op in ops.values())
+        assert any(op.startswith('s_add_u32 s96,') for op in ops.values())
+        assert all('writelane' not in op for op in ops.values())
+    if case == 'far':
+        assert entry == body-256
+        assert max(pc for pc, op in ops.items() if op == 's_endpgm') > body+131072
+    if case == 'library':
+        assert length > 256
+        assert symbol(new, 'pressure.kd') > 0
+        subprocess.run([sys.executable, instrument.__file__, path, str(descriptor), arch, directory],
+                       check=True)
+        checked = verified_object(directory, info['sha256'])
+        assert checked['kernel'] == 'pressure' and checked['descriptor'] == descriptor
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]), sys.argv[2], Path(tmp))
+        for name in ('short', 'lanes', 'far', 'library'):
+            pressure_case(Path(tmp), sys.argv[2], name)

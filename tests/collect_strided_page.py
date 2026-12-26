@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from clock_fixture import clocked
 from collections import Counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -70,11 +71,12 @@ class PageTest(unittest.TestCase):
 
             def parse(rows, warmup=True):
                 with (root / "trace_kernel_trace.csv").open("w") as f:
-                    writer = csv.DictWriter(f, fieldnames=list(target))
+                    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
                     writer.writeheader()
                     writer.writerows(rows)
                 return read_sample(root, case, warmup)
 
+            self.assertEqual(parse([clocked(dict(target, Dispatch_Id=1))], False)["duration_ns"], 100)
             self.assertEqual(parse([warmer, target])["start_ns"], 100)
             self.assertFalse(parse([target], warmup=False)["vector_add_warmup"])
             with self.assertRaises(ValueError):

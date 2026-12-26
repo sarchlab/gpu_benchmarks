@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from clock_fixture import marked
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,24 @@ from plan import make_plan
 
 
 class DSLTest(unittest.TestCase):
+    def test_clocked_trace(self):
+        import amd_dispatch as amd
+        launch = dict(trace="embed", kernel="embed", grid=[256, 1, 1],
+                      workgroup=[256, 1, 1], object_sha256="a"*64)
+        sample = dict(id=0, size=128, batch=1, generated=1, vocab=8192, launches=[launch])
+        with TemporaryDirectory() as tmp:
+            log, trace = Path(tmp)/"runs.jsonl", Path(tmp)/"trace.csv"
+            events = [dict(id=0, repetition=i, verified=True) for i in range(1, 6)]
+            log.write_text("\n".join(map(json.dumps, events)))
+            marked(trace, ["embed"])
+            def read():
+                return list(pair(trace, log, [sample], 5))
+            record, = list(amd.medians(read(), ("id", "launch"), 5))
+            self.assertEqual((record["duration_ns"], record["kernarg_storage"]), (30, "gpu-coarse"))
+            for key, wrong in [("object_sha256", "b"*64), ("kernel", "unknown")]:
+                with patch.dict(launch, {key:wrong}), self.assertRaisesRegex(ValueError, "source binary"):
+                    read()
+
     def test_cross_product(self):
         rows = list(cases())
         self.assertEqual(len(rows), 2692)

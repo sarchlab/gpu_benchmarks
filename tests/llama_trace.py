@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from clock_fixture import marked
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tier5"/"llama_common"))
@@ -14,10 +15,48 @@ from cases import MODELS, cases, selection
 from collect import collect, pair
 from graph import buffers, calls
 from lt import parse
-from plan import bind, bind_lt
+from plan import bind, bind_lt, check_inputs
 
 
 class TestLlama(unittest.TestCase):
+    def test_clocked_trace(self):
+        import amd_dispatch as amd
+        launch = dict(trace="embed", kernel="embed", grid=[256, 1, 1],
+                      workgroup=[256, 1, 1], object_sha256="a"*64)
+        sample = dict(id=0, size=128, batch=1, generated=1, vocab=8192, launches=[launch])
+        with tempfile.TemporaryDirectory() as tmp:
+            log, trace = Path(tmp)/"runs.jsonl", Path(tmp)/"trace.csv"
+            events = [dict(id=0, repetition=i, verified=True, tokens=[248], maxima=[0.8]) for i in range(1, 6)]
+            log.write_text("\n".join(map(json.dumps, events)))
+            marked(trace, ["embed"])
+            def read():
+                return list(pair(trace, log, [sample], 5, {}))
+            record, = list(amd.medians(read(), ("id", "launch"), 5))
+            self.assertEqual((record["duration_ns"], record["kernarg_storage"]), (30, "gpu-coarse"))
+            for key, wrong in [("object_sha256", "b"*64), ("kernel", "unknown")]:
+                with patch.dict(launch, {key:wrong}), self.assertRaisesRegex(ValueError, "source binary"):
+                    read()
+
+    def test_legacy_weight_target(self):
+        import amd_dispatch as amd
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"example.json"
+            weight = dict(name="weights", file="example.bin", bytes=256, sha256="abc")
+            plan = dict(buffers=[weight])
+            path.write_text(json.dumps(weight))
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx942"):
+                self.assertEqual((amd.fp8_type(), amd.fp8_max()), ("fp8e4b8", 240))
+                check_inputs(Path(tmp), plan)
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx950"):
+                self.assertEqual((amd.fp8_type(), amd.fp8_max()), ("fp8e4nv", 448))
+                with self.assertRaisesRegex(ValueError, "plan architecture"):
+                    check_inputs(Path(tmp), plan)
+                plan["arch"] = "gfx950"
+                with self.assertRaisesRegex(ValueError, "weight pack architecture"):
+                    check_inputs(Path(tmp), plan)
+                path.write_text(json.dumps(dict(weight, arch="gfx950")))
+                check_inputs(Path(tmp), plan)
+
     def test_profiler_warmup(self):
         def simulate(cmd, **kwargs):
             if "--kernel-trace" in cmd:
@@ -28,7 +67,9 @@ class TestLlama(unittest.TestCase):
                     patch("collect.subprocess.run", side_effect=simulate) as run, patch("collect.pair") as paired:
                 folder = Path(tmp)
                 (folder / "plans").mkdir()
-                (folder / "plans" / "0.json").write_text("{}")
+                weights = dict(name="weights", file="example.bin", bytes=256, sha256="abc")
+                (folder / "example.json").write_text(json.dumps(weights))
+                (folder / "plans" / "0.json").write_text(json.dumps(dict(buffers=[weights])))
                 out = folder / "output"
                 collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
                 self.assertIs(json.loads((out / "run.json").read_text())["vector_add_warmup"], mode)

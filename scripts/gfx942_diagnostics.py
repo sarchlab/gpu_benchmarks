@@ -226,6 +226,8 @@ def main():
     else:
         if not 1 <= args.repetitions <= 30:
             parser.error("repetitions must be in [1, 30]")
+        if amd.timer() == "wave-clock" and args.repetitions % 2 == 0:
+            parser.error("wave-clock requires odd repetitions")
         collect(rows, args.output.resolve(), args.repetitions, observe=args.action == "placement",
                 warmup=args.vector_add_warmup == "true")
 

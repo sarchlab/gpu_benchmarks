@@ -139,6 +139,7 @@ def validate_donors(donors, metadata, output):
     """Qualify donor campaigns and preserve their clock logs and metadata."""
     for index, donor in enumerate(donors):
         supplied = json.loads((donor / "metadata.json").read_text())
+        supplied.setdefault("timer", "rocprofv3")
         for key in ("timer", "gpu", "pci", "gfx_limits_mhz", "vector_add_warmup", "binary_sha256"):
             if supplied.get(key) != metadata[key]:
                 raise ValueError(f"{donor}: incompatible donor {key}")

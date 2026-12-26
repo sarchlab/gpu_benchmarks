@@ -191,7 +191,7 @@ def prepare(bundle, cache, selected):
         load = tiny if model.benchmark == "tinystories_inference" else smol
         output = folder / f"{size}.{precision}.bin"
         offsets = pack(output, model, precision, load(path, model))
-        meta = dict(offsets=offsets, sha256=digest(output), bytes=output.stat().st_size)
+        meta = dict(arch=amd.target(), offsets=offsets, sha256=digest(output), bytes=output.stat().st_size)
         output.with_suffix(".json").write_text(json.dumps(meta, sort_keys=True))
         print(output, meta["sha256"], flush=True)
         if model.vocab not in prompts:

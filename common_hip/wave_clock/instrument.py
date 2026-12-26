@@ -104,6 +104,14 @@ def slot(saved, temp, trailer, offset):
     ]
 
 
+def register_count(ins, kind):
+    """Count through the highest named register, including range operands."""
+    pattern = re.compile(r'\b' + kind + r'(?:\d+|\[\d+:\d+\])')
+    return 1 + max((int(v) for instruction in ins.values()
+                    for group in pattern.findall(instruction)
+                    for v in re.findall(r'\d+', group)), default=-1)
+
+
 def probes(arch, kernel, desc, ins, trailer_offset):
     # gfx942 and gfx950 both pack work-item XYZ in v0. Save the first
     # active lane and the work-group IDs before the kernel reuses them.
@@ -131,9 +139,7 @@ def probes(arch, kernel, desc, ins, trailer_offset):
     if dims < 2:
         restore.append(f'v_and_b32 v0, {hex((1 << (10 * (dims + 1))) - 1)}, v0')
     resource2 = (resource2 & ~0x1fbe) | (count << 1) | 0x1380
-    used = max([count + 2] + [
-        int(v) for t in ins.values() for m in re.findall(r'\bs(?:\d+|\[\d+:\d+\])', t)
-        for v in re.findall(r'\d+', m)]) + 1
+    used = max(count + 3, register_count(ins, 's'))
     sg = max(24, (used + 1) & ~1)
     vg = max(5, kernel['.vgpr_count'])
     # For SGPR-heavy kernels reserve one new VGPR. Lane writes and reads
@@ -146,7 +152,9 @@ def probes(arch, kernel, desc, ins, trailer_offset):
         compact_regs = sg
         sg = 24
     elif sg + 8 > 102:
-        check(vg < 256 and not kernel.get('.agpr_count'), 'no spare probe registers')
+        vg = max(vg, register_count(ins, 'v'))
+        check(vg < 256 and not kernel.get('.agpr_count') and
+              not register_count(ins, 'a'), 'no spare probe registers')
         sg = 24
         for i in range(8):
             save.append(f'v_writelane_b32 v{vg}, s{sg+i}, {i}')
@@ -242,7 +250,7 @@ def update_metadata(elf, data, record, meta, kernel):
                              ph['p_filesz']-delta, ph['p_memsz']-delta)
 
 
-def insert_probe(elf, data, entry, size, preload, head, tail, kernels):
+def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
     """Grow the text segment into the existing virtual page gaps.
 
     Slide the preceding/following text by -/+256 bytes respectively.
@@ -261,8 +269,7 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels):
     # Short kernels can branch back to a shared exit stub in the
     # prologue page. Very long kernels need one after their last PC.
     right = b''
-    if size - preload + ALIGN < 131072 and len(left)+len(tail) <= ALIGN:
-        check(len(left)+len(tail) <= ALIGN, 'oversized combined probe')
+    if tail_va != hi:
         left += tail
     else:
         right = tail + NOP * ((ALIGN-len(tail))//4)
@@ -463,7 +470,7 @@ def rewrite(source, kd_va, arch):
             data[pos:pos+4] = branch(tail_va - pc - 4)
         data[kd_at:kd_at+64] = desc
         update_metadata(elf, data, record, meta, kernel)
-        blob = insert_probe(elf, data, entry, size, preload, head, tail, kernels)
+        blob = insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va)
         new = ELFFile(io.BytesIO(blob))
         loc = next(new.address_offsets(entry-ALIGN+preload))
         check(blob[loc:loc+len(head)] == head and
@@ -474,7 +481,7 @@ def rewrite(source, kd_va, arch):
                       descriptor=kd_va, source_sha256=hashlib.sha256(raw).hexdigest(),
                       sha256=hashlib.sha256(blob).hexdigest(), original_size=old_size,
                       trailer_offset=offset, kernarg_size=new_size, copy_size=copied,
-                      storage='cpu-fine-grained-kernarg',
+                      wave_log_storage='cpu-fine-grained-kernarg',
                       alignment=kernel['.kernarg_segment_align'], preload_bytes=preload,
                       exits=len(exits), abi='wave-clock-v1')
 

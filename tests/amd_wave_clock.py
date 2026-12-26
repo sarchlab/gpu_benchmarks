@@ -38,7 +38,7 @@ class WaveClock(unittest.TestCase):
         info = dict(generator=self.generator, descriptor=64, arch='gfx942', kernel=name,
                     symbol=name+'.kd', abi='wave-clock-v1', sha256=sha, original_size=20,
                     trailer_offset=32, kernarg_size=64, copy_size=20, alignment=16,
-                    storage='cpu-fine-grained-kernarg', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
+                    wave_log_storage='cpu-fine-grained-kernarg', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
         (self.objects / (sha+'.hsaco')).write_bytes(body)
         (self.objects / (sha+'.json')).write_text(json.dumps(info))
         source = info['source_sha256']
@@ -47,7 +47,7 @@ class WaveClock(unittest.TestCase):
         return sha
 
     def convert(self, directory, events):
-        lines = [f'{i} 2 3 64 1 1 64 1 1 {start} {end} {sha} 0 512'
+        lines = [f'{i} 2 3 64 1 1 64 1 1 {start} {end} {sha} 0 512 gpu-coarse'
                  for i, (start, end, sha) in enumerate(events, 1)]
         (directory/'kernel.trace').write_text('\n'.join([*reversed(lines), f'complete {len(lines)}']))
         path = directory/'clock_kernel_trace.csv'
@@ -83,6 +83,7 @@ class WaveClock(unittest.TestCase):
         self.assertEqual([r['object_sha256'] for r in result['replay']], [a, b])
         self.assertEqual(result['replay'][0]['source_sha256'], hashlib.sha256(b'oneorig').hexdigest())
         self.assertEqual(result['replay'][1]['group_segment_size'], 512)
+        self.assertEqual(result['replay'][1]['kernarg_storage'], 'gpu-coarse')
         with path.open() as f:
             row = next(csv.DictReader(f))
         self.assertNotIn('Start_Timestamp', row)
@@ -91,6 +92,7 @@ class WaveClock(unittest.TestCase):
         original = path.read_text()
         for invalid in [original.replace(a, b), original.replace('step', 'wrong'),
                         original.replace(row['Source_SHA256'], '0'*64),
+                        original.replace('gpu-coarse', 'cpu-fine'),
                         original.replace('Duration_ns', 'Start_Timestamp')]:
             path.write_text(invalid)
             with self.assertRaises(ValueError):
@@ -101,6 +103,22 @@ class WaveClock(unittest.TestCase):
         (self.objects / (a+'.hsaco')).write_bytes(b'corrupt')
         with self.assertRaises(ValueError):
             reduce(self.root)
+
+    def test_mismatches_report_all_cases_without_publication(self):
+        sha = self.image('step', b'one')
+        path = self.campaign('foo', lambda rep: [(10, 40, sha)])
+        path.write_text(path.read_text().replace('gpu-coarse','cpu-fine'))
+        plan = self.root/'plan.json'
+        case, = json.loads(plan.read_text())
+        plan.write_text(json.dumps([case, dict(case, case=2, benchmark='bar', source_case=7)]))
+        runs = self.root/'runs.jsonl'
+        other = [dict(json.loads(line), case=2) for line in runs.read_text().splitlines()]
+        with runs.open('a') as f:
+            for row in other:
+                print(json.dumps(row), file=f)
+        with self.assertRaisesRegex(ValueError, 'foo/1, bar/7'):
+            reduce(self.root)
+        self.assertFalse((self.root/'medians.jsonl').exists())
 
     def test_dma(self):
         with self.assertRaises(ValueError):
@@ -133,6 +151,26 @@ class WaveClock(unittest.TestCase):
             self.convert(self.root, [(10, 14, start), (14, 26, target), (25, 30, end)])
         with self.assertRaisesRegex(ValueError, 'incomplete'):
             self.convert(self.root, [(10, 14, start)])
+
+    def test_malformed_trace(self):
+        row = '1 2 3 64 1 1 64 1 1 11 16 sha 0 0 gpu-coarse'
+        bad = [row, row + '\ncomplete 2', row+'\n'+row+'\ncomplete 2',
+               'complete 0\n'+row, ' '.join(row.split()[:-1])+'\ncomplete 1']
+        trace = self.root/'bad.trace'
+        for text in bad:
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                trace.write_text(text)
+                collect.summaries(trace)
+        trace.write_text(row+'\ncomplete 1')
+        with self.assertRaisesRegex(ValueError, 'one process'):
+            self.convert(self.root, [(10, 20, 'sha')])
+
+    def test_warmer_overlap(self):
+        warm = self.image('bench_warmer_kernel', b'warm')
+        target = self.image('kernel', b'kernel')
+        with self.assertRaisesRegex(ValueError, 'overlaps vector-add'):
+            self.convert(self.root, [(10, 30, warm), (20, 40, target)])
+        self.assertEqual({p.name for p in self.root.iterdir()}, {'objects','kernel.trace'})
 
     def test_protocol(self):
         dispatches = [dict(benchmark=k, case=4, launch=1, episode=1, repetition=r, duration_ns=i*100+r)

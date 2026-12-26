@@ -44,7 +44,9 @@ individual clocked dispatches. Pure DMA has no wave samples.
 
 ## Running
 
-Use a clean Linux ROCm build for each target. The reference workflow uses
+Use a clean Linux ROCm build for each target. Rebuild from scratch when
+switching architectures. Make does not track the target variable when
+deciding if an embedded code object needs recompilation. The reference workflow uses
 ROCm 10.2 with ROCr tool headers, HIP, the ROCm LLVM tools
 (`llvm-mc`, `llvm-objdump`, `llvm-cxxfilt`, `ld.lld`), Python 3.10+, C++17,
 OpenSSL development headers and the dependencies of the chosen benchmark.
@@ -74,7 +76,11 @@ The same protocol is available in the special empty-kernel, direct AQL,
 block-handoff, stride and instruction diagnostic collectors. To measure a
 separate Tier 3–5 sweep, first follow that workload's build, library and input
 preparation instructions. Use architecture-specific images and weights.
-For instance, gfx950 uses OCP FP8, while gfx942 uses FNUZ. The verified v1.4
+For instance, gfx950 uses OCP FP8, while gfx942 uses FNUZ.
+Use the same `GPUBENCH_ARCH` and `FLYDSL_GPU_ARCH` for DSL compilation.
+The MI355X AITER specialization at the CU-count threshold is still
+unverified. The validator requires a recognized specialization and geometry.
+Check the actual selected kernel on MI355X before using those references. The verified v1.4
 MI300X DSL bundle is accepted only by its exact sealed index digest. Its
 catalog, case values and image hashes are still checked.
 
@@ -105,13 +111,19 @@ Archive the results together with the **entire object directory**. It
 defaults to `objects/` under the collection unless `GPUBENCH_CLOCK_OBJECTS`
 selects a shared absolute path. Only share an object directory within one
 trusted collection and tool version. Treat it as executable content.
+For `collect_rocm.py --output campaign/native`, the default directory is
+`campaign/native/collection/objects`. Other dedicated collectors put it
+under their own output directory. Keep `GPUBENCH_ARCH` set to the original
+target during resume, reduction and export. When moving shared objects to
+another host, set `GPUBENCH_CLOCK_OBJECTS` to their new absolute path before
+those steps.
 
 * `clock_kernel_trace.csv` has one duration per physical launch. Use
   `Dispatch_Id` for ordering. `Kernel_Symbol` is the exact byte
   spelling of the symbol, including C++ mangling when present. `Kernel_Name`
   is for display and matcher compatibility. Each row binds the source and
   clocked SHA-256, architecture, grid, workgroup, group and private segment
-  sizes, queue and agent. No individual wave traces are written to disk.
+  sizes, queue, agent and `Kernarg_Storage`. No individual wave traces are written to disk.
 * The generic collector writes `medians.jsonl` after validating all requested
   cases. Tier 3 also keeps operator and optional runtime-copy results.
   Tier 4 and 5 use their existing `measurements.jsonl` output for positional
@@ -125,7 +137,11 @@ trusted collection and tool version. Treat it as executable content.
   Verify the hashes and layout before using a result. Only the selected
   symbol in each output image is intended for replay.
 
-Prepare the same original kernel arguments from the workload. Copy
+Prepare the same original kernel arguments from the workload.
+Select the per-launch `kernarg_storage` in the measurement. Its first two
+components identify CPU or GPU ownership and fine or coarse grain. The
+optional `-kernarg` and `-extended` suffixes identify extra HSA pool flags.
+Do not infer argument placement from the image. Copy
 `copy_size` bytes into a zeroed, aligned kernarg allocation, maintaining
 the original argument offsets and preload settings. `original_size` comes
 from the metadata, including any padding. The 32-byte little-endian trailer
@@ -141,7 +157,8 @@ starts at `align_up(original_size,16)`. Supply the following fields.
 | 24 | uint32 | Local size in X times local size in Y |
 | 28 | uint32 | Zero |
 
-The output starts at `align_up(kernarg_size,64)` relative to the allocation.
+Allocate the output separately in CPU fine-grained kernarg memory
+(`wave_log_storage` in the image metadata).
 Reserve one zeroed 16-byte slot per wave, with X varying fastest in both
 the workgroup and thread indices. Each slot holds a uint64 start and end in
 ticks. Read after completion and discard after validation and reduction.
@@ -159,6 +176,15 @@ selected kernel with its original relative call offsets. Unsupported resource
 layouts, branch ranges, unrecognized images and nonuniform grids fail closed.
 Partial final waves in uniform workgroups are supported.
 
+The tool relocates kernargs to append the trailer. It checks host access,
+matches the original owner and memory class, and performs device argument
+write/readback ordering before submission. A kernel with a null original
+pointer and zero argument bytes receives a host trailer. Relocation changes
+absolute addresses and can change cache state. On first use in each process
+the host resolves and loads the selected image before submitting the batch.
+This can delay the first submission of each kernel and reduce overlap with
+earlier work. A shared object cache saves rewriting but still requires loading.
+
 The tool retains the original application packets' completion signals and
 fence fields. A trailing system-release barrier per intercepted dispatch batch
 protects the measurement memory, including when a dispatch has no signal.
@@ -167,4 +193,6 @@ work. This extra barrier can change inter-batch overlap. The per-process
 scratch limit is 2 GiB. Reduce batch size if the outstanding records exceed
 that budget. No wait for deferred submission occurs within the callback.
 Absolute dispatch boundaries are transient and used to check marker order.
-Permanent timing fields contain only durations.
+Permanent timing fields contain only durations. The empty-kernel relaunch
+and fence sweeps therefore omit gap measurements in clock mode. Use a
+separate `GPUBENCH_TIMER=rocprofv3` campaign to study gaps and fence effects.

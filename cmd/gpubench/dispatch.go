@@ -441,7 +441,7 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		return false, errors.New("trace timing method differs from campaign")
 	}
 	if wave {
-		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size")
+		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage")
 	} else {
 		keys = append(keys, "Start_Timestamp", "End_Timestamp")
 	}
@@ -465,9 +465,14 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		warmer = warmer || name == "bench_warmer_kernel"
 		if wave {
 			duration, err := strconv.ParseUint(row[fields["Duration_ns"]], 10, 64)
-			digest := row[fields["Object_SHA256"]]
-			if err != nil || duration == 0 || duration%10 != 0 || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" || row[fields["Kernel_Symbol"]] == "" {
+			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" {
 				return false, fmt.Errorf("invalid clock record on row %d", n+2)
+			}
+			for _, column := range []string{"Object_SHA256", "Source_SHA256"} {
+				digest := row[fields[column]]
+				if len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+					return false, fmt.Errorf("invalid %s on row %d", column, n+2)
+				}
 			}
 			continue
 		}

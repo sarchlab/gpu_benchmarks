@@ -84,6 +84,8 @@ def triton_binary(dsl, op, types, warps, stages, const, divisible):
 @lru_cache(maxsize=512)
 def compile_image(dsl, op, types, warps, stages, constants, divisible):
     if dsl == "flydsl":
+        if os.environ.setdefault("FLYDSL_GPU_ARCH", amd.target()) != amd.target():
+            raise ValueError("FLYDSL_GPU_ARCH differs from GPUBENCH_ARCH")
         from fly_ops import fly_binary
         return fly_binary(op, types, warps, dict(constants))
     return triton_binary(dsl, op, types, warps, stages, dict(constants), divisible)

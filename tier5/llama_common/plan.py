@@ -7,8 +7,32 @@ from pathlib import Path
 import re
 import struct
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import selection
 from graph import Ptr, buffers, calls
+
+
+def check_arch(record, kind):
+    # v1.4 artifacts were generated exclusively for gfx942.
+    if record.get("arch", "gfx942") != amd.target():
+        raise ValueError(f"{kind} architecture does not match {amd.target()}")
+
+
+def read_weights(path):
+    info = json.loads(path.with_suffix(".json").read_text())
+    check_arch(info, "weight pack")
+    return info
+
+
+def check_inputs(bundle, plan):
+    check_arch(plan, "generation plan")
+    weights, = (b for b in plan["buffers"] if b["name"] == "weights")
+    info = read_weights(bundle/weights["file"])
+    if any(info[k] != weights[k] for k in ("bytes", "sha256")):
+        raise ValueError("weight sidecar does not match generation plan")
 
 
 def bind(call, op):
@@ -65,7 +89,7 @@ def bind_lt(call, op, sizes):
 
 def plan(bundle, case, revision, operators, lt):
     weights = f"inputs/{case['model_size']}.{case['precision']}.bin"
-    info = json.loads((bundle/weights).with_suffix(".json").read_text())
+    info = read_weights(bundle/weights)
     prompt = f"inputs/prompt.{case['vocab']}.{case['batch']}.{case['context']}.bin"
     inputs = [dict(name="weights", file=weights, bytes=info["bytes"], sha256=info["sha256"]),
               dict(name="prompt", file=prompt, bytes=4*case["batch"]*case["context"],
@@ -79,12 +103,13 @@ def plan(bundle, case, revision, operators, lt):
             op = bind(call, operators[key])
         launches.append(dict(op, op=call.op, step=call.step, layer=call.layer))
     scratch = [dict(name=k, bytes=n, zero=True) for k, n in sizes.items()]
-    return dict(case, revision=revision, buffers=inputs+buffers(case)+scratch, launches=launches)
+    return dict(case, arch=amd.target(), revision=revision, buffers=inputs+buffers(case)+scratch, launches=launches)
 
 
 def generate(bundle, selected, revision):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected full GPU Benchmarks git revision")
+    check_arch(json.loads((bundle/"versions.json").read_text()), "operators")
     operators = json.loads((bundle/"operators.json").read_text())
     solutions = bundle/"lt.json"
     lt = json.loads(solutions.read_text()) if solutions.exists() else {}

@@ -5,9 +5,13 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tier3/rocsparse"))
 from collect import collect, read_plan, split_dispatches
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import collect_tier3
 
 
 class RocSparseTrace(unittest.TestCase):
@@ -23,6 +27,34 @@ class RocSparseTrace(unittest.TestCase):
                         [copy,dict(numeric,kernel="other")], [dict(copy,operation="spmm")]]:
             with self.assertRaises(ValueError):
                 split_dispatches(invalid)
+
+    def test_clocked_runtime_prefix(self):
+        base = dict(size=64, operation="spgemm_numeric", pattern="banded", rhs=0,
+                    launch=1, object_sha256="9"*64, vector_add_warmup=False)
+        plan = "size\toperation\tpattern\trhs\n64\tspgemm_numeric\tbanded\t0\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            def mocked(cmd, **kwargs):
+                if "--output-directory" in cmd:
+                    root = Path(cmd[cmd.index("--output-directory")+1])
+                    root.mkdir()
+                    (root/"kernel_trace.csv").touch()
+                elif "--runtime" in cmd:
+                    prefix = [dict(base, repetition=i, kernel="__amd_rocclr_copyBuffer", duration_ns=100)
+                              for i in range(1, 6)]
+                    ops = [dict(base, repetition=i, kernel="numeric", duration_ns=200)
+                           for i in range(1, 6)]
+                    Path(cmd[cmd.index("--runtime")+1]).write_text("\n".join(map(json.dumps, prefix)))
+                    return SimpleNamespace(stdout="\n".join(map(json.dumps, ops)))
+                return SimpleNamespace(stdout=plan)
+
+            with patch("collect_tier3.subprocess.run", side_effect=mocked):
+                out = Path(tmp)/"clock"
+                collect_tier3.collect("rocsparse", out, 5, None, "false")
+                rows = list(map(json.loads, (out/"medians.jsonl").read_text().splitlines()))
+                self.assertEqual([(r["launch"],r["duration_ns"]) for r in rows], [(1,100),(2,200)])
+                base.pop("object_sha256")
+                with self.assertRaisesRegex(ValueError, "protocol"):
+                    collect_tier3.collect("rocsparse", Path(tmp)/"mixed", 5, None, "false")
 
     def test_verified_multi_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:

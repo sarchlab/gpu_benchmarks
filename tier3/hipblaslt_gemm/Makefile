@@ -3,7 +3,7 @@ PLATFORM ?= rocm
 HIPCC ?= hipcc
 HIPFLAGS ?= -O3 --offload-arch=$(GPUBENCH_ARCH)
 ifeq ($(GPUBENCH_ARCH),gfx950)
-  HIPFLAGS += -DGPUBENCH_GFX950
+  override HIPFLAGS += -DGPUBENCH_GFX950
 endif
 
 .PHONY: all clean

@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
@@ -38,6 +39,11 @@ class TraceTest(unittest.TestCase):
             self.parse([self.row("bench_warmer_kernel()", 1, 5, 19), *rows], warmup=False)
         self.assertEqual(case_env(0, self.case)["BENCH_PARAM_vector_add_warmup"], "false")
         self.assertEqual(case_env(0, self.case, True)["BENCH_PARAM_vector_add_warmup"], "true")
+
+    def test_clocked_dispatches(self):
+        rows = [clocked(self.row("empty_kernel()", i, 10, 20), i*40) for i in [2, 1]]
+        result = self.parse(rows, warmup=False)
+        self.assertEqual([(r["duration_ns"], r["gap_ns"]) for r in result], [(40, None), (80, None)])
 
     def test_dispatch_id_order_and_negative_gap(self):
         samples = self.parse([

@@ -75,27 +75,36 @@ def reduce(output):
                 raise ValueError('duplicate or failed repetition')
             runs[key] = row
     checked = {}
-    with tempfile.NamedTemporaryFile('w', dir=output, delete=False) as f:
-        for case in plan:
-            positions = {}
-            signature = None
-            for rep in range(1, reps+1):
-                run = runs.pop((case['case'], rep))
-                records = read_run(output, run, case, checked)
-                current = [{k: v for k, v in r.items() if k != 'duration_ns'} for r in records]
-                if signature is not None and signature != current:
-                    raise ValueError(f"dispatch sequence changed for {case['benchmark']} {case['case']}")
-                signature = current
-                for pos, record in enumerate(records, 1):
-                    positions.setdefault(pos, []).append(dict(record, repetition=rep))
-            for pos, group in positions.items():
-                event = dict(signature[pos-1], benchmark=case['benchmark'],
-                             case=case.get('source_case', case['case']), launch=pos,
-                             repetitions=reps, duration_ns=amd.checked_median(group, reps))
-                print(json.dumps(event, separators=(',', ':')), file=f)
-        if runs:
-            raise ValueError('extra results outside of plan')
-    os.replace(f.name, output/'medians.jsonl')
+    changed = []
+    with tempfile.TemporaryDirectory(dir=output) as staging:
+        result = Path(staging)/'medians.jsonl'
+        with result.open('w') as f:
+            for case in plan:
+                positions = {}
+                signature = None
+                mismatch = False
+                for rep in range(1, reps+1):
+                    run = runs.pop((case['case'], rep))
+                    records = read_run(output, run, case, checked)
+                    current = [{k: v for k, v in r.items() if k != 'duration_ns'} for r in records]
+                    if signature is not None and signature != current:
+                        mismatch = True
+                    signature = current
+                    for pos, record in enumerate(records, 1):
+                        positions.setdefault(pos, []).append(dict(record, repetition=rep))
+                source_id = case.get('source_case', case['case'])
+                if mismatch:
+                    changed.append(f"{case['benchmark']}/{source_id}")
+                    continue
+                for pos, group in positions.items():
+                    event = dict(signature[pos-1], benchmark=case['benchmark'], case=source_id,
+                                 launch=pos, repetitions=reps, duration_ns=amd.checked_median(group, reps))
+                    print(json.dumps(event, separators=(',', ':')), file=f)
+            if runs:
+                raise ValueError('extra results outside of plan')
+            if changed:
+                raise ValueError('dispatch sequence changed for ' + ', '.join(changed))
+        os.replace(result, output/'medians.jsonl')
 
 
 if __name__ == '__main__':

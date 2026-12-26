@@ -10,7 +10,7 @@ from statistics import median
 ROOT = Path(__file__).resolve().parents[1]
 CLOCK = ROOT / 'common_hip/wave_clock/collect.py'
 IDENTITY = ('object_sha256', 'source_sha256', 'kernel_symbol', 'gpu_arch',
-            'private_segment_size', 'group_segment_size')
+            'private_segment_size', 'group_segment_size', 'kernarg_storage')
 
 
 def timer():
@@ -55,11 +55,12 @@ def timing(row, include_duration=False):
         return result
     if 'Start_Timestamp' in row or 'End_Timestamp' in row:
         raise ValueError('mixed clock protocols')
-    result = {k.lower(): row[k] for k in ('Object_SHA256', 'Source_SHA256', 'Kernel_Symbol', 'GPU_Arch')}
+    result = {k.lower(): row[k] for k in ('Object_SHA256', 'Source_SHA256', 'Kernel_Symbol', 'GPU_Arch', 'Kernarg_Storage')}
     result.update(duration_ns=int(row['Duration_ns']), private_segment_size=int(row['Private_Segment_Size']),
                   group_segment_size=int(row['Group_Segment_Size']))
     if (result['duration_ns'] <= 0 or result['duration_ns'] % 10 or
             min(result['private_segment_size'], result['group_segment_size']) < 0 or
+            not re.fullmatch(r'(cpu|gpu)-(coarse|fine)(-kernarg)?(-extended)?', result['kernarg_storage']) or
             not result['kernel_symbol'] or result['gpu_arch'] not in ('gfx942', 'gfx950') or
             any(not re.fullmatch('[a-f0-9]{64}', result[k]) for k in IDENTITY[:2])):
         raise ValueError('invalid hardware-clock data')

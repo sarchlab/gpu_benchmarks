@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
 import amd_dispatch as amd
 
 from cases import MODELS, selection
+from plan import read_weights
 
 
 def predict(bundle, case, sequence=0, trace=False):
@@ -21,7 +22,7 @@ def predict(bundle, case, sequence=0, trace=False):
     prompt = bundle/"inputs"/f"prompt.{m.vocab}.{case['batch']}.{case['context']}.bin"
     tokens = np.fromfile(prompt, dtype="<i4").reshape(case["batch"], -1)[sequence]
     path = bundle/"inputs"/f"{m.size}.{precision}.bin"
-    offsets = json.loads(path.with_suffix(".json").read_text())["offsets"]
+    offsets = read_weights(path)["offsets"]
     weights = np.memmap(path, mode="r", dtype=np.uint8)
     d, h, kv = m.dim, m.hidden, m.kv_dim
     cols = m.head_dim

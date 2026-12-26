@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tier3/aiter_common"))
 from collect import collect, validate_dispatch
@@ -114,6 +115,26 @@ class TraceTest(unittest.TestCase):
                 validate_dispatch(dict(row, Kernel_Name=name.replace("true", "false")), case)
             with self.assertRaises(ValueError):
                 validate_dispatch(dict(row, Workgroup_Size_X=128), case)
+
+    def test_clocked_pairing(self):
+        case = dict(rows=5, width=4096, dtype="bf16")
+        name = "aiter_silu_and_mul"
+        records = [clocked(dict(dispatch(SILU, 2560, 512), Dispatch_Id=i+1)) for i in range(5)]
+        with tempfile.TemporaryDirectory() as tmp:
+            trace, stdout = Path(tmp)/"trace.csv", Path(tmp)/"host.jsonl"
+            events = [dict(type="kernel", name=name, iter=i, params=dict(
+                case, verification="sampled", vector_add_warmup=False)) for i in range(5)]
+            stdout.write_text("\n".join(map(json.dumps, events)))
+            def read():
+                with trace.open("w", newline="") as f:
+                    writer = csv.DictWriter(f, records[0])
+                    writer.writeheader()
+                    writer.writerows(records)
+                return collect(trace, stdout, name, [case], 5)
+            self.assertEqual([r["duration_ns"] for r in read()], [100]*5)
+            records[-1]["Object_SHA256"] = "9"*64
+            with self.assertRaisesRegex(ValueError, "dispatch changed"):
+                read()
 
     def test_pairing(self):
         case = dict(rows=5, width=4096, dtype="bf16")

@@ -1,7 +1,17 @@
 #pragma once
 
 #include "measure.hpp"
+// ROCm 10.2 installs the trace dependencies alongside hsa_api_trace.h.
+// Select that header's flat include layout only while reading the table.
+#ifndef AMD_INTERNAL_BUILD
+#define GPUBENCH_FLAT_ROCR_HEADERS
+#define AMD_INTERNAL_BUILD
+#endif
 #include <hsa/hsa_api_trace.h>
+#ifdef GPUBENCH_FLAT_ROCR_HEADERS
+#undef AMD_INTERNAL_BUILD
+#undef GPUBENCH_FLAT_ROCR_HEADERS
+#endif
 #include <hsa/hsa_ven_amd_loader.h>
 #include <openssl/sha.h>
 

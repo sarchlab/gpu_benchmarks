@@ -14,6 +14,7 @@ import amd_dispatch as amd
 import tempfile
 
 from cases import HERE, cases, selection
+from plan import check_inputs
 
 
 def samples_by_dispatch(trace, warmup):
@@ -120,7 +121,9 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
     for case in selected:
         key = str(case["id"])
         path = bundle/"plans"/(key+".json")
-        run["plans"][key] = sha256(path.read_bytes()).hexdigest()
+        raw = path.read_bytes()
+        check_inputs(bundle, json.loads(raw))
+        run["plans"][key] = sha256(raw).hexdigest()
     with (out/"run.json").open("x") as f:
         json.dump(run, f, sort_keys=True)
     lib = out/"generate.so"

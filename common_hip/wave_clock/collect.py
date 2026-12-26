@@ -18,7 +18,7 @@ SOURCES = ('instrument.py', 'measure.hpp', 'object.hpp', 'tool.cpp', 'collect.py
 DIMS = [f'{kind}_Size_{axis}' for kind in ('Grid', 'Workgroup') for axis in 'XYZ']
 FIELDS = ['Dispatch_Id', 'Agent_Id', 'Queue_Id', 'Kernel_Name', *DIMS, 'Duration_ns',
           'Kernel_Symbol', 'Object_SHA256', 'Source_SHA256', 'GPU_Arch',
-          'Private_Segment_Size', 'Group_Segment_Size']
+          'Private_Segment_Size', 'Group_Segment_Size', 'Kernarg_Storage']
 TICK_NS = 10
 
 
@@ -66,7 +66,7 @@ def verified_object(directory, sha, generator=None):
     key = f"{info['source_sha256']}-{info['descriptor']}-{info['generator']}.idx"
     if (not re.fullmatch('[a-f0-9]{64}', info['generator']) or
             type(info['descriptor']) is not int or info['descriptor'] <= 0 or
-            info['storage'] != 'cpu-fine-grained-kernarg' or
+            info['wave_log_storage'] != 'cpu-fine-grained-kernarg' or
             (directory / key).read_text().split() != [str(info[k]) for k in index]):
         raise ValueError('kernel ABI does not match dispatch index')
     return info
@@ -93,11 +93,11 @@ def summaries(path):
         if completed:
             raise ValueError('unexpected extra HSA session')
         if len(parts) == 2 and parts[0] == 'complete':
-            if set(launches) != set(range(1, int(parts[1])+1)):
+            if int(parts[1]) != len(launches) or set(launches) != set(range(1, len(launches)+1)):
                 raise ValueError('incomplete submission coverage')
             completed = True
             continue
-        if len(parts) != 14:
+        if len(parts) != 15:
             raise ValueError('invalid dispatch summary')
         index = int(parts[0])
         if index in launches:
@@ -121,36 +121,42 @@ def convert(raw, objects, path, llvm, generator):
         raise ValueError('mixed or unexpected GPU architecture')
     # Validate marker boundaries while absolute times are available. Only
     # durations survive the conversion. Cross-queue overlap is permitted.
-    active = {}
-    with tempfile.NamedTemporaryFile('w', newline='', dir=path.parent, delete=False) as tmp:
-        writer = csv.writer(tmp)
-        writer.writerow(FIELDS)
-        for row in events:
-            begin, end = map(int, row[9:11])
-            sha = row[11]
-            info = images[sha]
-            name = names.get(info['kernel'], info['kernel'])
-            queue = tuple(row[1:3])
-            if not 0 < begin < end or min(map(int, row[3:9])) < 1:
-                raise ValueError('invalid clock interval or geometry')
-            marker = name.split('(')[0]
-            if marker == 'lt_begin':
-                if queue in active:
-                    raise ValueError('nested marker')
-                active[queue] = (end, end)
-            elif marker == 'lt_end':
-                if queue not in active or begin < active.pop(queue)[1]:
-                    raise ValueError('missing begin marker or target overlap with end')
-            elif queue in active:
-                first, last = active[queue]
-                if begin < first:
-                    raise ValueError('target overlaps begin marker')
-                active[queue] = first, max(last, end)
-            writer.writerow([*row[:3], name, *row[3:9], (end-begin)*TICK_NS,
-                             info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:]])
-        if active:
-            raise ValueError('incomplete marker sequence')
-    os.replace(tmp.name, path)
+    active, warmers = {}, {}
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        temporary = Path(staging)/'clock.csv'
+        with temporary.open('w', newline='') as tmp:
+            writer = csv.writer(tmp)
+            writer.writerow(FIELDS)
+            for row in events:
+                begin, end = map(int, row[9:11])
+                sha = row[11]
+                info = images[sha]
+                name = names.get(info['kernel'], info['kernel'])
+                queue = tuple(row[1:3])
+                if not 0 < begin < end or min(map(int, row[3:9])) < 1:
+                    raise ValueError('invalid clock interval or geometry')
+                marker = name.split('(')[0]
+                if marker == 'bench_warmer_kernel':
+                    warmers[row[1]] = max(warmers.get(row[1], 0), end)
+                elif begin < warmers.get(row[1], 0):
+                    raise ValueError('dispatch overlaps vector-add warmer')
+                if marker == 'lt_begin':
+                    if queue in active:
+                        raise ValueError('nested marker')
+                    active[queue] = (end, end)
+                elif marker == 'lt_end':
+                    if queue not in active or begin < active.pop(queue)[1]:
+                        raise ValueError('missing begin marker or target overlap with end')
+                elif queue in active:
+                    first, last = active[queue]
+                    if begin < first:
+                        raise ValueError('target overlaps begin marker')
+                    active[queue] = first, max(last, end)
+                writer.writerow([*row[:3], name, *row[3:9], (end-begin)*TICK_NS,
+                                 info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:]])
+            if active:
+                raise ValueError('incomplete marker sequence')
+        os.replace(temporary, path)
 
 
 def collect(dest, command):

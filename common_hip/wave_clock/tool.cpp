@@ -7,6 +7,10 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <tuple>
+#if defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #include <vector>
 
 namespace wave_clock {
@@ -33,6 +37,7 @@ struct State {
     std::atomic<uint64_t> claimed{0};
     std::atomic<uint64_t> sequence{0};
     std::mutex output;
+    bool stopping = false;
     bool completed = false;
     std::ofstream stream;
 };
@@ -61,9 +66,86 @@ hsa_status_t cpu_pool(hsa_agent_t agent, void *data) {
     return HSA_STATUS_SUCCESS;
 }
 
+// A large-BAR HIP process can use GPU-local kernargs. Moving those to
+// system memory would change the cost of the original kernel's scalar loads.
+struct Placement {
+    hsa_amd_memory_pool_t pool{};
+    uint32_t flags = 0;
+    uint32_t allocation = 0;
+    bool device = false;
+    unsigned char *host = nullptr;
+
+    string label() const {
+        string name = device ? "gpu" : "cpu";
+        if (flags & HSA_AMD_MEMORY_POOL_GLOBAL_FLAG_COARSE_GRAINED) name += "-coarse";
+        else name += "-fine";
+        if (flags & HSA_AMD_MEMORY_POOL_GLOBAL_FLAG_KERNARG_INIT) name += "-kernarg";
+        if (flags & HSA_AMD_MEMORY_POOL_GLOBAL_FLAG_EXTENDED_SCOPE_FINE_GRAINED) name += "-extended";
+        return name;
+    }
+};
+
+hsa_status_t matching_pool(hsa_amd_memory_pool_t pool, void *arg) {
+    auto &where = *static_cast<Placement *>(arg);
+    hsa_amd_segment_t segment{};
+    uint32_t flags = 0;
+    if (!hsa_amd_memory_pool_get_info(pool, HSA_AMD_MEMORY_POOL_INFO_SEGMENT, &segment) &&
+        segment == HSA_AMD_SEGMENT_GLOBAL &&
+        !hsa_amd_memory_pool_get_info(pool, HSA_AMD_MEMORY_POOL_INFO_GLOBAL_FLAGS, &flags) &&
+        flags == where.flags)
+        where.pool = pool;
+    return HSA_STATUS_SUCCESS;
+}
+
+Placement placement(const void *address, size_t length, hsa_agent_t gpu) {
+    hsa_amd_pointer_info_t info{};
+    info.size = sizeof(info);
+    HSA(hsa_amd_pointer_info, address, &info, nullptr, nullptr, nullptr);
+    require(info.size >= sizeof(info) &&
+            (info.type == HSA_EXT_POINTER_TYPE_HSA || info.type == HSA_EXT_POINTER_TYPE_LOCKED) &&
+            info.agentBaseAddress && info.hostBaseAddress && info.agentOwner.handle,
+            "unknown or unmapped kernarg allocation");
+    hsa_device_type_t type{};
+    HSA(hsa_agent_get_info, info.agentOwner, HSA_AGENT_INFO_DEVICE, &type);
+    Placement where;
+    where.device = type == HSA_DEVICE_TYPE_GPU;
+    require(type == HSA_DEVICE_TYPE_CPU || (where.device && info.agentOwner.handle == gpu.handle &&
+            (info.alloc_flags & HSA_AMD_POINTER_INFO_ALLOC_FLAG_HOST_ACCESS)),
+            "kernargs outside host-accessible local memory");
+    auto offset = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(info.agentBaseAddress);
+    require(offset <= info.sizeInBytes && length <= info.sizeInBytes - offset,
+            "truncated kernarg allocation");
+    where.host = static_cast<unsigned char *>(info.hostBaseAddress) + offset;
+    where.flags = info.global_flags;
+    if (info.alloc_flags & HSA_AMD_POINTER_INFO_ALLOC_FLAG_EXECUTABLE)
+        where.allocation = HSA_AMD_MEMORY_POOL_EXECUTABLE_FLAG;
+    HSA(hsa_amd_agent_iterate_memory_pools, info.agentOwner, matching_pool, &where);
+    require(where.pool.handle, "no pool matching original kernargs");
+    return where;
+}
+
+void publish_device_args(unsigned char *ptr, size_t bytes) {
+    // Match ROCclr's DeviceKernelArgsReadback ordering on PCIe. The
+    // last byte is in our zero-filled trailer padding.
+    volatile unsigned char *sentinel = ptr + bytes - 1;
+#if defined(__x86_64__)
+    _mm_sfence();
+    *sentinel = 0;
+    _mm_mfence();
+#else
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    *sentinel = 0;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+    require(*sentinel == 0, "kernarg readback failed");
+}
+
+using SlotKey = std::tuple<uint64_t, uint32_t, size_t>;
+
 struct Slot {
     void *memory = nullptr;
     size_t capacity = 0;
+    SlotKey key{};
 
     void release() {
         if (memory) {
@@ -78,7 +160,8 @@ struct Record {
     uint64_t id;
     Packet packet;
     string sha;
-    Slot storage;
+    Slot storage, arguments;
+    string location;
     Pair *log;
     size_t waves;
 };
@@ -98,7 +181,7 @@ struct Queue {
     std::vector<std::unique_ptr<Kernel>> previous;
     std::mutex mutex;
     std::deque<Pending> batches;
-    std::multimap<size_t, Slot> retired;
+    std::multimap<SlotKey, Slot> retired;
     uint64_t generation = 0;
 
     Queue(hsa_agent_t gpu, uint64_t queue) : agent(gpu), id(queue) {}
@@ -118,9 +201,12 @@ struct Queue {
         require(pool.handle != 0, "no fine-grained kernarg pool");
     }
 
-    Slot allocate(size_t bytes) {
+    Slot allocate(size_t bytes, const Placement &where) {
         bytes = (bytes+4095) & ~size_t(4095);
-        if (auto it = retired.lower_bound(bytes); it != retired.end()) {
+        SlotKey key{where.pool.handle, where.allocation, bytes};
+        auto it = retired.lower_bound(key);
+        if (it != retired.end() && std::get<0>(it->first) == where.pool.handle &&
+            std::get<1>(it->first) == where.allocation) {
             Slot slot = it->second;
             retired.erase(it);
             return slot;
@@ -132,9 +218,10 @@ struct Queue {
         }
         require(state->claimed.fetch_add(bytes) + bytes <= budget,
                 "outstanding wave storage exceeds 2 GiB");
-        Slot slot{nullptr, bytes};
-        HSA(hsa_amd_memory_pool_allocate, pool, bytes, 0, &slot.memory);
-        HSA(hsa_amd_agents_allow_access, 1, &agent, nullptr, slot.memory);
+        Slot slot{nullptr, bytes, key};
+        HSA(hsa_amd_memory_pool_allocate, where.pool, bytes, where.allocation, &slot.memory);
+        if (!where.device)
+            HSA(hsa_amd_agents_allow_access, 1, &agent, nullptr, slot.memory);
         return slot;
     }
 
@@ -155,21 +242,29 @@ struct Queue {
         }
         Trailer args{};
         size_t waves = layout(packet, &args);
-        size_t log_offset = (kernel->size + 63u) & ~63u;
-        auto slot = allocate(log_offset + waves * sizeof(Pair));
-        auto *ptr = static_cast<unsigned char *>(slot.memory);
-        require(reinterpret_cast<uintptr_t>(ptr) % kernel->alignment == 0, "bad kernarg alignment");
-        std::memset(ptr, 0, log_offset + waves*sizeof(Pair));
-        if (kernel->copied) {
-            require(packet.kernarg_address, "missing original arguments");
-            std::memcpy(ptr, packet.kernarg_address, kernel->copied);
-        }
-        auto *log = reinterpret_cast<Pair *>(ptr+log_offset);
+        const Placement host{pool};
+        auto slot = allocate(waves * sizeof(Pair), host);
+        auto *log = static_cast<Pair *>(slot.memory);
+        std::memset(log, 0, waves * sizeof(Pair));
         args.output = reinterpret_cast<uintptr_t>(log);
+        require(packet.kernarg_address || !kernel->copied, "missing original arguments");
+        auto source = packet.kernarg_address ?
+            placement(packet.kernarg_address, kernel->copied, agent) : host;
+        auto arguments = allocate(kernel->size, source);
+        auto dest = placement(arguments.memory, kernel->size, agent);
+        require(!packet.kernarg_address || source.label() == dest.label(),
+                "kernarg memory placement changed");
+        auto *ptr = dest.host;
+        require(reinterpret_cast<uintptr_t>(arguments.memory) % kernel->alignment == 0,
+                "bad kernarg alignment");
+        std::memset(ptr, 0, kernel->size);
+        if (kernel->copied) std::memcpy(ptr, source.host, kernel->copied);
         std::memcpy(ptr+kernel->offset, &args, sizeof(args));
-        packet.kernarg_address = ptr;
+        if (dest.device) publish_device_args(ptr, kernel->size);
+        packet.kernarg_address = arguments.memory;
         packet.kernel_object = kernel->object;
-        batch.launches.push_back({++state->sequence, packet, kernel->digest, slot, log, waves});
+        batch.launches.push_back({++state->sequence, packet, kernel->digest,
+                                  slot, arguments, dest.label(), log, waves});
     }
 
     // Only check completed signals inside the intercept callback. The
@@ -195,10 +290,12 @@ struct Queue {
                                   << ' ' << p.grid_size_x << ' ' << p.grid_size_y << ' ' << p.grid_size_z
                                   << ' ' << p.workgroup_size_x << ' ' << p.workgroup_size_y << ' ' << p.workgroup_size_z
                                   << ' ' << span.begin << ' ' << span.end << ' ' << record.sha
-                                  << ' ' << p.private_segment_size << ' ' << p.group_segment_size << '\n';
+                                  << ' ' << p.private_segment_size << ' ' << p.group_segment_size
+                                  << ' ' << record.location << '\n';
                     require(state->stream.good(), "cannot write wave summary");
                 }
-                retired.emplace(record.storage.capacity, record.storage);
+                retired.emplace(record.storage.key, record.storage);
+                retired.emplace(record.arguments.key, record.arguments);
             }
             HSA(hsa_signal_destroy, batch.done);
             batches.pop_front();
@@ -228,8 +325,17 @@ void intercept(const void *packets, uint64_t count, uint64_t, void *opaque,
     std::memcpy(out.data(), packets, count*sizeof(Packet));
     Pending pending;
     for (size_t i = 0; i < count; ++i) {
-        if ((out[i].header & 0xff) == HSA_PACKET_TYPE_KERNEL_DISPATCH)
+        auto type = out[i].header & 0xff;
+        require(type != HSA_PACKET_TYPE_VENDOR_SPECIFIC ||
+                (out[i].setup & 0xff) != HSA_AMD_PACKET_TYPE_EXT_KERNEL_DISPATCH,
+                "extended cluster dispatch unsupported");
+        if (type == HSA_PACKET_TYPE_KERNEL_DISPATCH) {
+            if (pending.launches.empty()) {
+                std::lock_guard<std::mutex> lock(state->output);
+                require(!state->stopping, "late dispatch after process exit");
+            }
             q.prepare(out[i], pending);
+        }
     }
     if (!pending.launches.empty()) {
         // One system-release barrier for the whole batch. Never replace
@@ -312,9 +418,15 @@ hsa_status_t shutdown() try {
 
 // Some HIP programs leave queue teardown to process exit.
 void finish() try {
-    if (!state || state->completed) return;
+    if (!state) return;
     std::lock_guard<std::mutex> guard(state->lock);
+    {
+        std::lock_guard<std::mutex> lock(state->output);
+        if (state->completed) return;
+        state->stopping = true;
+    }
     for (auto &q : state->queues) q.second->close();
+    std::lock_guard<std::mutex> lock(state->output);
     state->stream << "complete " << state->sequence << std::endl;
     require(state->stream.good(), "cannot finish wave summary");
     state->completed = true;

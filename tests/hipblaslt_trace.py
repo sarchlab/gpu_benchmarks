@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tier3/hipblaslt_gemm"))
 from collect import collect, read_plan
@@ -42,6 +43,14 @@ class TraceTest(unittest.TestCase):
             writer.writeheader()
             writer.writerows(reversed(self.records))
         return collect(self.trace, self.log, read_plan(self.plan), 2, self.gaps)
+
+    def test_clocked_launches(self):
+        self.records = [clocked(r) for r in self.records]
+        rows = self.parse()
+        self.assertEqual([(r["launch"], r["duration_ns"]) for r in rows], [(1, 100), (2, 100)]*2)
+        self.records[-2]["Object_SHA256"] = "1"*64
+        with self.assertRaisesRegex(ValueError, "sequence changed"):
+            self.parse()
 
     def test_physical_launches(self):
         pairs = self.parse()

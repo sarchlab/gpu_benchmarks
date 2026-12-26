@@ -63,7 +63,8 @@ def measure(lib, bundle, dest, records, repeats, warmup):
 def versions(bundle, repeats):
     files = [HERE / name for name in ("worker.py", "launch.hip", "collect.py")]
     files += [HERE.parents[1] / name for name in ("common_hip/bench_warmup.h",
-              "common_hip/hip_cuda_compat.h", "tier3/blas_common/collector.py")]
+              "common_hip/hip_cuda_compat.h", "common_hip/cdna_arch.h",
+              "common_python/amd_dispatch.py", "tier3/blas_common/collector.py")]
     return dict(index=digest(bundle / "index.json"), repeats=repeats,
                 sources={path.name: digest(path) for path in files},
                 tools={tool: subprocess.check_output([tool, "--version"], text=True)

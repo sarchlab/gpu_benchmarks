@@ -84,6 +84,26 @@ class Selection(unittest.TestCase):
                               "--case-ids", str(last["case"]))
                 self.assertEqual(subset, [dict(last, case=1, source_case=last["case"])])
 
+    def test_empty_streams(self):
+        args = ("--benchmark", "empty_kernel")
+        with patch.dict("os.environ", GPUBENCH_ARCH="gfx950", GPUBENCH_TIMER="wave-clock"):
+            original = plan(*args)
+            self.assertEqual(len(original), 187)
+            self.assertTrue(all("stream_index" not in c["parameters"] for c in original))
+        with patch.dict("os.environ", GPUBENCH_ARCH="gfx942", GPUBENCH_TIMER="rocprofv3"):
+            self.assertEqual(plan(*args), original)
+        expected = [dict(c, case=2*i+j, parameters=dict(c["parameters"], stream_index=index))
+                    for i, c in enumerate(original) for j, index in enumerate((2, 4), 1)]
+        for arch in ("gfx942", ""):
+            with patch.dict("os.environ", GPUBENCH_ARCH=arch, GPUBENCH_TIMER="wave-clock"):
+                self.assertEqual(plan(*args), expected)
+                self.assertEqual(plan(*args, "--mi300x-compact"), expected)
+                self.assertEqual(plan(*args, "--case-ids", "2,373"),
+                                 [dict(expected[j-1], source_case=j, case=i)
+                                  for i, j in enumerate((2, 373), 1)])
+                with self.assertRaises(subprocess.CalledProcessError):
+                    plan(*args, "--vector-add-warmup", "true")
+
     def test_dispatch_variants(self):
         variants = ("bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel")
         expected = {(name, n) for name in variants for n in (1, 16, 256, 4096)}

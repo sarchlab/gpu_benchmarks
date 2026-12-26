@@ -9,7 +9,7 @@ import os
 import sys
 import tempfile
 
-from collect import DIMS, FIELDS
+from collect import DIMS, FIELDS, verify_stream
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'common_python'))
 import amd_dispatch as amd
@@ -36,6 +36,14 @@ def read_run(output, run, case, checked):
                 raise ValueError('invalid geometry')
             records.append(dict(item, kernel=row['Kernel_Name'], grid=dims[:3],
                                 workgroup=dims[3:], queue=queue, timer='wave-clock'))
+    if case['benchmark'] == 'empty_kernel' and 'stream_index' in case['parameters']:
+        params = case['parameters']
+        size = params['block_size']
+        if (len(records) != 1 or records[0]['kernel_symbol'] != '_Z12empty_kernelv' or
+                case['axis'] != 'num_blocks' or records[0]['workgroup'] != [size, 1, 1] or
+                records[0]['grid'] != [case['x'] * size, 1, 1]):
+            raise ValueError('unexpected empty-kernel dispatch or geometry')
+        verify_stream(root, params['stream_index'], *next(iter(queues)))
     if case['benchmark'] == 'memory_bandwidth':
         if not any(r['kernel_symbol'].startswith('__amd_rocclr_copyBuffer') for r in records):
             raise ValueError('missing ROCclr device-to-device dispatch')

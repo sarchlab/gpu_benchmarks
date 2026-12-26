@@ -174,6 +174,12 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 			}
 		}
 	}
+	profiler, timer, err := dispatchProfiler(root)
+	if err != nil {
+		return err
+	}
+	arch := os.Getenv("GPUBENCH_ARCH")
+	selection.emptyStreams = calibration && timer == "wave-clock" && (arch == "" || arch == "gfx942")
 	cases, err := dispatchPlan(selected, warmer, selection)
 	if err != nil {
 		return err
@@ -198,10 +204,6 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	}
 	if selection.planOnly {
 		return json.NewEncoder(os.Stdout).Encode(cases)
-	}
-	profiler, timer, err := dispatchProfiler(root)
-	if err != nil {
-		return err
 	}
 	if timer == "wave-clock" && reps%2 == 0 {
 		return fmt.Errorf("wave-clock requires an odd repetition count")
@@ -341,8 +343,12 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	}
 	// Inherited BENCH_PARAM_* would silently change configurations whose
 	// manifests don't declare those knobs. Only pass the explicit plan values.
+	fixedStream := c.Benchmark == "empty_kernel" && c.Params["stream_index"] != nil
 	env := []string{}
 	for _, v := range os.Environ() {
+		if fixedStream && (strings.HasPrefix(v, "AMD_OPT_FLUSH=") || strings.HasPrefix(v, "GPU_MAX_HW_QUEUES=")) {
+			continue
+		}
 		if !strings.HasPrefix(v, "BENCH_PARAM_") && !strings.HasPrefix(v, "GPUBENCH_ROCPROF_OUTPUT=") {
 			env = append(env, v)
 		}
@@ -360,6 +366,9 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	}
 	if timer == "wave-clock" {
 		env = append(env, "GPUBENCH_CLOCK_COLLECTOR="+profiler)
+		if fixedStream {
+			env = append(env, "GPU_MAX_HW_QUEUES=8")
+		}
 		if c.Benchmark == "pcie_bandwidth" {
 			env = append(env, "GPUBENCH_CLOCK_HOST_TRANSFERS=1")
 		}

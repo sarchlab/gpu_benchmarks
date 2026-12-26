@@ -132,7 +132,17 @@ def summaries(path):
     return [launches[i] for i in sorted(launches)]
 
 
-def convert(raw, objects, path, generator):
+def verify_stream(directory, index, agent, queue):
+    """Check the HIP stream ordinal against the queues observed by ROCr."""
+    with (directory/'queue_order.csv').open(newline='') as f:
+        order = [tuple(row) for row in csv.reader(f)]
+    if (index not in (2, 4) or len(order) != 8 or len(set(order)) != 8 or
+            any(len(row) != 2 or row[0] != agent or not row[1].isdigit() for row in order) or
+            order[index-1] != (agent, queue)):
+        raise ValueError(f'expected stream {index} in eight ordered queues, got {agent}/{queue} in {order}')
+
+
+def convert(raw, objects, path, generator, stream_index=None):
     traces = [summaries(p) for p in raw.glob('*.trace')]
     if not (os.getenv('GPUBENCH_CLOCK_HOST_TRANSFERS') == '1' and len(traces) == 1):
         traces = [events for events in traces if events]
@@ -157,6 +167,8 @@ def convert(raw, objects, path, generator):
                 info = images[sha]
                 name = names.get(info['kernel'], info['kernel'])
                 queue = tuple(row[1:3])
+                if stream_index is not None:
+                    verify_stream(path.parent, stream_index, *queue)
                 if not 0 < begin < end or min(map(int, row[3:9])) < 1:
                     raise ValueError('invalid clock interval or geometry')
                 marker = name.split('(')[0]
@@ -212,8 +224,15 @@ def collect(dest, command):
         # that placement before HIP initializes so it uses the corresponding
         # packet and kernarg publication ordering. Keep kernarg policy intact.
         env['DEBUG_CLR_AQL_DEV_QUEUE'] = '0'
+        env.pop('GPUBENCH_CLOCK_QUEUE_ORDER', None)
+        stream_index = env.get('BENCH_PARAM_stream_index')
+        if stream_index is not None:
+            order = dest/'queue_order.csv'
+            order.touch(exist_ok=False)
+            env['GPUBENCH_CLOCK_QUEUE_ORDER'] = str(order.resolve())
+            stream_index = int(stream_index)
         subprocess.run(command, env=env, check=True)
-        convert(Path(tmp), objects, trace, generator)
+        convert(Path(tmp), objects, trace, generator, stream_index)
 
 
 def main():

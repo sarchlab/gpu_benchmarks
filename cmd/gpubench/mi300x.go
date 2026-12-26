@@ -15,8 +15,8 @@ import (
 var mi300xDeferred []byte
 
 type dispatchSelection struct {
-	compact, cacheLines, planOnly bool
-	caseIDs                       []int
+	compact, cacheLines, planOnly, emptyStreams bool
+	caseIDs                                     []int
 }
 
 type deferredCases struct {
@@ -142,6 +142,21 @@ func dispatchPlan(selected []*BenchmarkParams, warmer string, selection dispatch
 			if err != nil {
 				return nil, err
 			}
+		}
+		if selection.emptyStreams && b.Benchmark == "empty_kernel" {
+			if warmer != "false" {
+				return nil, fmt.Errorf("MI300X empty_kernel stream calibration requires --vector-add-warmup false")
+			}
+			// Pair each geometry before assigning case IDs (including --case-ids).
+			var paired []configPair
+			for _, cfg := range configs {
+				for _, index := range []int{2, 4} {
+					params := maps.Clone(cfg.NSDict)
+					params["stream_index"] = index
+					paired = append(paired, configPair{ScalingValue: cfg.ScalingValue, NSDict: params})
+				}
+			}
+			configs = paired
 		}
 		for _, cfg := range configs {
 			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict, 0})

@@ -1,4 +1,4 @@
-"""Offline AMDGPU checks for dispatch variants and an optional sparse kernel."""
+"""Offline AMDGPU checks for dispatch variants and optional sparse and tight layouts."""
 import hashlib
 import io
 import os
@@ -94,6 +94,74 @@ def sparse_case(path, arch, directory):
     assert sum(op.startswith('s_memrealtime') for op in ops.values()) == 2
     assert sum(op.startswith('global_store_dwordx4') for op in ops.values()) == 1
     assert sum(op == 's_endpgm' for op in ops.values()) == 1
+
+
+def tight_case(path, arch, directory):
+    """Exercise each entry when the descriptor segment ends exactly at .text."""
+    data = path.read_bytes()
+    original = ELFFile(io.BytesIO(data))
+    text = original.get_section_by_name('.text')
+    assert any(p['p_type'] == 'PT_LOAD' and p['p_vaddr'] + p['p_memsz'] == text['sh_addr']
+               for p in original.iter_segments())
+    entries = metadata(original)[1]['amdhsa.kernels']
+    assert len(entries) == 6
+    for item in entries:
+        name = item['.name']
+        descriptor = symbol(original, item['.symbol'])
+        image, info = rewrite(path, descriptor, arch)
+        new = ELFFile(io.BytesIO(image))
+        assert info['kernel'] == name and info['exits'] == 1
+        assert info['copy_size'] == 16 and info['kernarg_size'] == 48
+        entry = symbol(original, name)
+        for other in entries:
+            kd = symbol(new, other['.symbol'])
+            assert kd == symbol(original, other['.symbol'])
+            offset, = struct.unpack_from('<q', image, next(new.address_offsets(kd))+16)
+            expected = symbol(original, other['.name'])
+            if expected > entry:
+                expected += 256
+            assert kd+offset == symbol(new, other['.name']) == expected
+        # Replay reads exactly this symbol. All its branches must stay inside it.
+        size = original.get_section_by_name('.dynsym').get_symbol_by_name(name)[0]['st_size']
+        length = new.get_section_by_name('.dynsym').get_symbol_by_name(name)[0]['st_size']
+        assert length == size+256
+        before = next(original.address_offsets(entry))
+        after = next(new.address_offsets(entry+256))
+        assert image[after:after+size-4] == data[before:before+size-4]
+        output = directory/(name+'.hsaco')
+        output.write_bytes(image)
+        ops = decode(output, arch, entry, entry+length)
+        assert sum(op.startswith('s_memrealtime') for op in ops.values()) == 2
+        assert sum(op == 's_endpgm' for op in ops.values()) == 1
+        assert ops[entry+length-4].startswith('s_branch')
+
+    def reject(modified, reason):
+        source = directory/'unsupported.hsaco'
+        source.write_bytes(modified)
+        try:
+            rewrite(source, descriptor, arch)
+        except ValueError as exc:
+            assert reason in str(exc), str(exc)
+            return
+        raise AssertionError('unsafe tight layout accepted')
+
+    # Replace a single-word instruction with an observation of the original PC.
+    modified = bytearray(data)
+    modified[before+size-8:before+size-4] = instrument.assemble(arch, 's_getpc_b64 s[6:7]')
+    reject(modified, 'position-dependent code')
+    # Claim the padding before the descriptor table as additional read-only data.
+    modified = bytearray(data)
+    ro = original.get_section_by_name('.rodata')
+    at = original.header.e_shoff + original.get_section_index('.rodata')*64
+    struct.pack_into('<QQQ', modified, at+16, ro['sh_addr']-4, ro['sh_offset']-4, ro['sh_size']+4)
+    reject(modified, 'descriptor-only rodata')
+    # Simulate a following load segment with no room for a shifted body.
+    modified = bytearray(data)
+    idx = next(i for i, p in enumerate(original.iter_segments())
+               if p['p_type'] == 'PT_LOAD' and p['p_vaddr'] > text['sh_addr'])
+    struct.pack_into('<Q', modified, original.header.e_phoff + idx*56 + 16,
+                     text['sh_addr'] + text['sh_size'])
+    reject(modified, 'no virtual space for probes')
 
 
 def pressure_case(directory, arch, case):
@@ -273,6 +341,8 @@ if __name__ == '__main__':
         check(Path(sys.argv[1]), sys.argv[2], Path(tmp))
         if len(sys.argv) > 3:
             sparse_case(Path(sys.argv[3]), sys.argv[2], Path(tmp))
+        if len(sys.argv) > 4:
+            tight_case(Path(sys.argv[4]), sys.argv[2], Path(tmp))
         for name in ('short', 'lanes', 'far', 'far-multi', 'boundary', 'library', 'bad-library',
                      'agpr', 'multi', 'y-z',
                      'constants', 'shrink', 'indexed', 'far-library', 'data-library', 'bss-library'):

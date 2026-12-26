@@ -4,6 +4,7 @@ on:
     paths: &inputs
       - 'tier1/dispatch_variants/hip/**'
       - 'tier1/instruction_fetch_interference/hip/**'
+      - 'tier1/mfma_issue/hip/**'
       - 'tier2/shoc_stencil2d/hip/cpu_reference.h'
       - 'common_hip/**'
       - 'tests/dispatch_variants_isa.py'
@@ -46,6 +47,8 @@ jobs:
             make -C tier1/dispatch_variants/hip clean
             make -C tier1/dispatch_variants/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" all
             make -B -C tier1/instruction_fetch_interference/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" instruction_fetch_interference.hsaco
+            make -B -C tier1/mfma_issue/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" mfma_issue.hsaco
             python3 tests/amd_wave_clock_isa.py tier1/dispatch_variants/hip/dispatch_variants.hsaco "$arch" \
-              tier1/instruction_fetch_interference/hip/instruction_fetch_interference.hsaco
+              tier1/instruction_fetch_interference/hip/instruction_fetch_interference.hsaco \
+              tier1/mfma_issue/hip/mfma_issue.hsaco
           done

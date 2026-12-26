@@ -55,6 +55,7 @@ def check(path, arch, directory):
         ops = decode(output, arch, entry+skip, entry+length)
         assert sum(s.startswith('s_memrealtime') for s in ops.values()) == 2
         assert sum(s.startswith('global_store_dwordx4') for s in ops.values()) == 1
+        assert 's_xor_b32 s15, s15, s23' in ops.values()
         assert sum(s == 's_endpgm' for s in ops.values()) == 1
     try:
         rewrite(path, descriptor, 'gfx950' if arch == 'gfx942' else 'gfx942')
@@ -314,12 +315,14 @@ public_data:
         assert instrument.constant_ranges(new) == info['constant_ranges']
     if case == 'lanes':
         assert sum(op.startswith('v_writelane_b32 v24,') for op in ops.values()) == 8
+        assert 's_xor_b32 s15, s15, s23' in ops.values()
         assert sum(op.startswith('v_readlane_b32') and ', v24,' in op for op in ops.values()) == 8
         assert register_count({0: 'v_mov_b32 v[12:23], 1'}, 'v') == 24
         assert register_count({0: 'v_accvgpr_write_b32 a3, v1'}, 'a') == 4
     if case == 'short':
         assert next(pc for pc, op in ops.items() if op == 's_endpgm') < body
         assert any(op.startswith('s_memrealtime s[98:99]') for op in ops.values())
+        assert 's_xor_b32 s99, s99, s55' in ops.values()
         assert any(op.startswith('s_add_u32 s96,') for op in ops.values())
         assert all('writelane' not in op for op in ops.values())
     if case == 'far':

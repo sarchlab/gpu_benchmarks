@@ -6,6 +6,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <tuple>
 #if defined(__x86_64__)
@@ -39,6 +40,7 @@ struct State {
     std::atomic<uint64_t> generation{0};
     std::atomic<uint64_t> claimed{0};
     std::atomic<uint64_t> sequence{0};
+    const uint32_t stamp_seed = std::random_device{}();
     std::mutex output;
     bool stopping = false;
     bool completed = false;
@@ -127,20 +129,20 @@ Placement placement(const void *address, size_t length, hsa_agent_t gpu) {
     return where;
 }
 
-void publish_device_args(unsigned char *ptr, size_t bytes) {
-    // Match ROCclr's DeviceKernelArgsReadback ordering on PCIe. The
-    // last byte is in our zero-filled trailer padding.
+void publish_device_args(unsigned char *ptr, size_t bytes, unsigned char last) {
+    // Match ROCclr's DeviceKernelArgsReadback ordering on PCIe.
+    // The final byte now contains the high byte of the stamp.
     volatile unsigned char *sentinel = ptr + bytes - 1;
 #if defined(__x86_64__)
     _mm_sfence();
-    *sentinel = 0;
+    *sentinel = last;
     _mm_mfence();
 #else
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    *sentinel = 0;
+    *sentinel = last;
     std::atomic_thread_fence(std::memory_order_seq_cst);
 #endif
-    require(*sentinel == 0, "kernarg readback failed");
+    require(*sentinel == last, "kernarg readback failed");
 }
 
 using SlotKey = std::tuple<uint64_t, uint32_t, size_t>;
@@ -178,6 +180,7 @@ struct Record {
     string sha;
     string location;
     size_t waves;
+    uint32_t stamp;
 };
 
 struct Pending {
@@ -268,12 +271,7 @@ struct Queue {
         require(info.size >= sizeof(info) && info.agentOwner.handle == agent.handle &&
                 info.global_flags == vram.flags && info.agentBaseAddress == storage.memory &&
                 info.sizeInBytes >= bytes, "wrong wave log allocation");
-        // Clear even recycled records. ROCr selects the transfer mechanism
-        // for hsa_memory_copy, which may contend with active dispatches.
-        std::memset(staging.memory, 0, window);
-        auto *base = static_cast<unsigned char *>(storage.memory);
-        for (size_t i = 0; i < bytes; i += window)
-            HSA(hsa_memory_copy, base + i, staging.memory, std::min(window, bytes - i));
+        // No initialization copy. Every wave writes a launch-stamped pair.
         blocks.push_back({storage, {capacity, 0, {}}});
     }
 
@@ -316,9 +314,10 @@ struct Queue {
         require(!packet.kernarg_address || source.label() == dest.label(),
                 "kernarg memory placement changed");
         batch.last = ++state->sequence;
+        args.stamp = launch_stamp(batch.last, state->stamp_seed);
         batch.arguments.push_back(arguments);
         auto &block = blocks.back();
-        auto offset = block.log.append({batch.last, packet, kernel->digest, dest.label(), waves});
+        auto offset = block.log.append({batch.last, packet, kernel->digest, dest.label(), waves, args.stamp});
         args.output = reinterpret_cast<uintptr_t>(block.storage.memory) + offset * sizeof(Pair);
         auto *ptr = dest.host;
         require(reinterpret_cast<uintptr_t>(arguments.memory) % kernel->alignment == 0,
@@ -326,7 +325,7 @@ struct Queue {
         std::memset(ptr, 0, kernel->size);
         if (kernel->copied) std::memcpy(ptr, source.host, kernel->copied);
         std::memcpy(ptr+kernel->offset, &args, sizeof(args));
-        if (dest.device) publish_device_args(ptr, kernel->size);
+        if (dest.device) publish_device_args(ptr, kernel->size, args.stamp >> 24);
         packet.kernarg_address = arguments.memory;
         packet.kernel_object = kernel->object;
     }

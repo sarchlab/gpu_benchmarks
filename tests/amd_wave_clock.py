@@ -31,7 +31,7 @@ class WaveClock(unittest.TestCase):
                          GPUBENCH_ARCH='gfx942', GPUBENCH_CLOCK_HOST_TRANSFERS='0')
         env.start()
         self.addCleanup(env.stop)
-        self.generator = 'b'*64
+        self.generator = collect.digest(TOOL/'instrument.py')
 
     def image(self, name, body):
         sha = hashlib.sha256(body).hexdigest()
@@ -66,6 +66,15 @@ class WaveClock(unittest.TestCase):
             runs.append(dict(case=1, rep=rep, status='ok', trace_dir=str(rep), traces=[path.name]))
         (self.root/'runs.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in runs))
         return path
+
+    def test_refuse_previous_generator(self):
+        self.generator = 'b'*64
+        sha = self.image('step', b'old')
+        self.campaign('foo', lambda rep: [(10, 40, sha)])
+        with self.assertRaises(ValueError):
+            collect.verified_object(self.objects, sha)
+        with self.assertRaises(ValueError):
+            reduce(self.root)
 
     def test_repeated_names_and_export(self):
         a, b = self.image('step', b'one'), self.image('step', b'two')

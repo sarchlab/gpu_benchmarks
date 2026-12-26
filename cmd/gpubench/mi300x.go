@@ -16,6 +16,7 @@ var mi300xDeferred []byte
 
 type dispatchSelection struct {
 	compact, cacheLines, planOnly bool
+	caseIDs                       []int
 }
 
 type deferredCases struct {
@@ -143,7 +144,7 @@ func dispatchPlan(selected []*BenchmarkParams, warmer string, selection dispatch
 			}
 		}
 		for _, cfg := range configs {
-			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict})
+			cases = append(cases, dispatchCase{len(cases) + 1, b.Benchmark, b.Tier, b.ScalingParam.Name, cfg.ScalingValue, cfg.NSDict, 0})
 		}
 	}
 	return cases, nil

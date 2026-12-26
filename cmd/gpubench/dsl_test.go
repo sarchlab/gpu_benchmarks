@@ -62,6 +62,7 @@ func TestDSLSweep(t *testing.T) {
 }
 
 func TestDSLSelfProfile(t *testing.T) {
+	t.Setenv("GPUBENCH_TIMER", "rocprofv3")
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("DSL_BUNDLE", "")
@@ -86,7 +87,7 @@ print(json.dumps(dict(type="summary",total_time_ms=1)))
 	if err := os.WriteFile(filepath.Join(dir, "bench.py"), []byte(src), 0644); err != nil {
 		t.Fatal(err)
 	}
-	paths, err := profileDispatch(b, dispatchCase{Axis: "size", X: 1024}, filepath.Join(dir, "out"), 10, "on")
+	paths, err := profileDispatch(b, dispatchCase{Axis: "size", X: 1024}, filepath.Join(dir, "out"), 10, "on", dir, dir)
 	if err != nil || len(paths) != 1 {
 		t.Fatal(paths, err)
 	}

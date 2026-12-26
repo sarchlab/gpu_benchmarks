@@ -1,6 +1,7 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= rocm
 HIPCC ?= hipcc
-HIPFLAGS ?= -O3 --offload-arch=gfx942
+HIPFLAGS ?= -O3 --offload-arch=$(GPUBENCH_ARCH)
 
 .PHONY: all clean
 ifeq ($(PLATFORM),cuda)

@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -15,8 +16,8 @@ extern "C" __global__ void vector_pointer_chase_kernel(
     const uint32_t *chain, uint32_t offset, uint32_t accesses, uint32_t *result)
 {
 #if defined(__HIP_DEVICE_COMPILE__)
-#if !defined(__gfx942__)
-#error "vector_pointer_chase_kernel requires gfx942"
+#if !defined(__gfx942__) && !defined(__gfx950__)
+#error "vector_pointer_chase_kernel requires gfx942 or gfx950"
 #endif
     asm volatile(
         "1:\n\t"
@@ -84,8 +85,8 @@ int main(int argc, char **argv)
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, device));
     if (strcspn(prop.gcnArchName, ":") != strlen("gfx942") ||
-        strncmp(prop.gcnArchName, "gfx942", strlen("gfx942"))) {
-        fprintf(stderr, "pointer_chasing_vector requires gfx942, found %s\n", prop.gcnArchName);
+        !bench_cdna_arch(prop.gcnArchName)) {
+        fprintf(stderr, "pointer_chasing_vector requires gfx942 or gfx950, found %s\n", prop.gcnArchName);
         return EXIT_FAILURE;
     }
 

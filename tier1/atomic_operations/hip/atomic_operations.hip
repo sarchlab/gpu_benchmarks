@@ -2,6 +2,7 @@
 #include "../../../common_hip/bench_timing.h"
 #include "atomic_sweep.h"
 #ifdef ATOMIC_GFX942
+#include "../../../common_hip/cdna_arch.h"
 extern "C" const unsigned char _binary_atomic_operations_hsaco_start[];
 
 static int run_atomic_sweep(const atomic_bench::Sweep& s) {
@@ -12,8 +13,8 @@ static int run_atomic_sweep(const atomic_bench::Sweep& s) {
     hipDeviceProp_t prop;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, device));
-    if (std::string(prop.gcnArchName).substr(0, 6) != "gfx942")
-        throw std::runtime_error("the extended atomic_operations sweep requires gfx942");
+    if (!bench_cdna_arch(prop.gcnArchName))
+        throw std::runtime_error("the extended atomic_operations sweep requires gfx942 or gfx950");
 
     hipModule_t module;
     hipFunction_t kernel;

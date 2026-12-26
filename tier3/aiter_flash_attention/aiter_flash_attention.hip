@@ -1,13 +1,17 @@
 #include "../aiter_common/attention.h"
 using namespace attention;
 
-// MI300 batch-mode causal specialization from csrc/cpp_itfs/mha_fwd.cu.
+// Batch-mode causal specialization from csrc/cpp_itfs/mha_fwd.cu.
 // Keep only the slots in this object's 512-byte ELF kernarg segment.
 struct FlashAttention {
     static constexpr auto name = "aiter_flash_attention";
     static constexpr auto scale = "tokens";
     static constexpr auto axis = "kv_heads";
+#ifdef GPUBENCH_GFX950
+    static constexpr auto symbol = "_ZN5aiter26fmha_fwd_hd128_bf16_causalE";
+#else
     static constexpr auto symbol = "_ZN5aiter31fmha_fwd_hd128_bf16_causal_rtneE";
+#endif
     static constexpr int block = 512;
     static Shape shape(Case c) { return {c.length, 1, c.extent, false}; }
     static dim3 grid(const Shape& s) { return dim3((s.tokens+511)/512, heads, s.batch); }

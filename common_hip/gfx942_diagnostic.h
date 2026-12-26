@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cdna_arch.h"
 #include "bench_timing.h"
 #include <algorithm>
 #include <charconv>
@@ -102,8 +103,8 @@ inline int run(int argc, char **argv, const unsigned char *image,
     if (batch) input.open(argv[2]);
     hipDeviceProp_t prop{};
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, 0));
-    if (std::strncmp(prop.gcnArchName, "gfx942", 6) || prop.warpSize != 64)
-        fail("expected gfx942 with 64 lanes");
+    if (!bench_cdna_arch(prop.gcnArchName) || prop.warpSize != 64)
+        fail("expected gfx942 or gfx950 with 64 lanes");
     hipModule_t module;
     BENCH_TIMING_CHECK(hipModuleLoadData(&module, image));
     std::string line;

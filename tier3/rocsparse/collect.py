@@ -56,7 +56,7 @@ if __name__ == "__main__":
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--runtime", type=Path, help="separate runtime copy dispatches (JSONL)")
     parser.add_argument("--gaps", type=Path, help="CSV of warmer end to first enclosed dispatch in ns")
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     try:
         for row in collect(args.trace, args.stdout, read_plan(args.plan), args.repeats,

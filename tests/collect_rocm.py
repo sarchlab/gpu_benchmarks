@@ -100,7 +100,9 @@ class ClockTest(unittest.TestCase):
                 ("MI300X", ["--vector-add-warmup", "true"], "off", "true", True),
                 ("MI300X", ["--include-cache-lines"], "off", "false", True),
                 ("MI300X", ["--full"], "off", "false", False),
-                ("AMD Instinct MI355X", [], "off", "false", False),
+                ("AMD Instinct MI355X", [], "off", "false", True),
+                ("MI355X", ["--include-cache-lines"], "off", "false", True),
+                ("MI355X", ["--full"], "off", "false", False),
                 ("MI300A", [], "off", "false", False)):
             with self.subTest(gpu=gpu, options=options), tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
                 mocks.enter_context(patch.object(sys, "argv", ["collect_rocm.py", "--output", directory, *options]))
@@ -113,6 +115,9 @@ class ClockTest(unittest.TestCase):
                 process = mocks.enter_context(patch.object(collector, "collect_process", return_value=0))
                 self.assertEqual(collector.main(), 0)
                 command = process.call_args.args[0]
+                self.assertEqual(command[command.index("--reps")+1], "5")
+                self.assertEqual(process.call_args.args[1]["GPUBENCH_ARCH"],
+                                 "gfx950" if "MI355X" in gpu else "gfx942")
                 self.assertEqual("--mi300x-compact" in command, compact)
                 self.assertEqual("--include-cache-lines" in command, "--include-cache-lines" in options)
                 self.assertEqual(command[command.index("--cpu-verify") + 1], expected)

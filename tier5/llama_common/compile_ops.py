@@ -9,6 +9,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import HERE, cases, selection
 from graph import Ptr, calls
 
@@ -34,11 +37,11 @@ def unpack(data):
             pos += 24
             name = data[pos:pos+length]
             pos += length
-            if b"gfx942" in name:
+            if amd.target().encode() in name:
                 data = data[off:off+size]
                 break
-    if not data.startswith(b"\x7fELF") or data[0x30] != 0x4c:
-        raise ValueError("expected gfx942 ELF")
+    if not data.startswith(b"\x7fELF") or data[0x30] != {"gfx942": 0x4c, "gfx950": 0x4f}[amd.target()]:
+        raise ValueError(f"expected {amd.target()} ELF")
     return data
 
 
@@ -62,7 +65,7 @@ def norm(dtype):
     with tempfile.TemporaryDirectory() as tmp:
         result = Path(tmp)/"norm.co"
         flags = ["-DBF16"] if dtype == "bf16" else []
-        subprocess.run(["hipcc", "--genco", "--offload-arch=gfx942", "-O3", "-std=c++20",
+        subprocess.run(["hipcc", "--genco", f"--offload-arch={amd.target()}", "-O3", "-std=c++20",
                         *flags, "-I"+str(aiter/".aiter"), str(HERE/"rmsnorm.hip"), "-o", str(result)],
                        check=True)
         return unpack(result.read_bytes()), 0
@@ -81,7 +84,7 @@ def triton_image(call):
         raise ValueError(f"wrong constexpr arguments for {fn}")
     signature = dict(zip(fn.arg_names, types + ["constexpr"]*len(call.constants)))
     src = ASTSource(fn, signature=signature, constexprs=call.constants, attrs={})
-    kernel = triton.compile(src, target=GPUTarget("hip", "gfx942", 64),
+    kernel = triton.compile(src, target=GPUTarget("hip", amd.target(), 64),
                             options={"num_warps": 4, "num_stages": 1})
     meta = kernel.metadata
     if meta.num_warps != 4 or meta.global_scratch_size or meta.profile_scratch_size:

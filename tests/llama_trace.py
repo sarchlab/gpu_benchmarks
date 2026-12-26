@@ -20,7 +20,7 @@ from plan import bind, bind_lt
 class TestLlama(unittest.TestCase):
     def test_profiler_warmup(self):
         def simulate(cmd, **kwargs):
-            if cmd[0] == "rocprofv3":
+            if "--kernel-trace" in cmd:
                 (Path(cmd[cmd.index("-d") + 1]) / "kernel_trace.csv").touch()
 
         for mode in (False, True):

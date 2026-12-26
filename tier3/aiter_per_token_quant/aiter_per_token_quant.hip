@@ -35,7 +35,7 @@ struct Quant {
         uint8_t table[35];
         for (int i=0; i<35; ++i) table[i] = reference::quantized(i-17, fp8);
         for (int r=0; r<rows; ++r) {
-            const float expected = 17*reference::unit(r)/(fp8 ? 240 : 127);
+            const float expected = 17*reference::unit(r)/(fp8 ? reference::fp8_max : 127);
             if (!(std::abs(factors[r]-expected) <= 1e-6f*expected))
                 throw std::runtime_error("wrong scale at row " + std::to_string(r) +
                                          ": got " + std::to_string(factors[r]));

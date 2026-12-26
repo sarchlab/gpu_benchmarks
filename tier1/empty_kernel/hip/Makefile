@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 # Makefile for empty_kernel launch-overhead microbenchmark
 #
 # Measures kernel launch / dispatch / grid-scheduling overhead (empty kernel)
@@ -62,7 +63,7 @@ $(TARGET): $(SRC) $(AQL_HEADER) ../../../common_hip/bench_timing.h ../../../comm
 
 ifeq ($(PLATFORM),rocm)
 $(AQL_OBJECT): empty_kernel_aql.c
-	$(ROCM_LLVM)/clang --target=amdgcn-amd-amdhsa -mcpu=gfx942 -nogpulib -O3 -shared $< -o $@
+	$(ROCM_LLVM)/clang --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -nogpulib -O3 -shared $< -o $@
 endif
 
 clean:

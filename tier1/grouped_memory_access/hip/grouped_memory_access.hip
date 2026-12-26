@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 
 #include <cstdint>
@@ -59,8 +60,8 @@ int main()
     hipDeviceProp_t properties;
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&properties, device));
     const char *arch = properties.gcnArchName;
-    if (strncmp(arch, "gfx942", 6) != 0 || (arch[6] && arch[6] != ':'))
-        fail("grouped_memory_access requires gfx942");
+    if (!bench_cdna_arch(arch))
+        fail("grouped_memory_access requires gfx942 or gfx950");
 
     const std::string kernel_name = "vmem_" + operation + "_k" + std::to_string(k);
     hipModule_t module;

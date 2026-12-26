@@ -7,12 +7,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 import signal
 import subprocess
 import tempfile
 import time
 
-from collect_rocm import add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import configure_clock, add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "tier1/xcd_line_handoff/hip"
@@ -48,20 +52,20 @@ def dispatches(trace, case, rep, raw, warmup=False):
         raise ValueError(f"{raw}: expected one agent and queue")
     first, second = targets
     if int(first["Dispatch_Id"]) >= int(second["Dispatch_Id"]) or (
-            int(first["End_Timestamp"]) > int(second["Start_Timestamp"])):
+            amd.order(first)[1] > amd.order(second)[0]):
         raise ValueError(f"{raw}: invalid dispatch order")
     warm = [r for r in rows if r["Kernel_Name"].partition("(")[0] == "bench_warmer_kernel"]
     if bool(warm) != warmup or any(r["Agent_Id"] != first["Agent_Id"] or
-                                  int(r["End_Timestamp"]) > int(first["Start_Timestamp"]) for r in warm):
+                                  amd.order(r)[1] > amd.order(first)[0] for r in warm):
         raise ValueError(f"{raw}: unexpected, missing or late vector-add warmer")
     result = []
     for role, row in zip(ROLES, targets):
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
-        if not 0 < start < end or [int(row[k]) for k in DIMS] != [blocks * 64, 1, 1, 64, 1, 1]:
+        start, end = amd.order(row)
+        if not start < end or (isinstance(start, int) and start <= 0) or [int(row[k]) for k in DIMS] != [blocks * 64, 1, 1, 64, 1, 1]:
             raise ValueError(f"{raw}: invalid timestamps or geometry")
-        result.append(dict(case, vector_add_warmup=warmup, repetition=rep, kernel=role, kernel_symbol=row["Kernel_Name"].partition("(")[0],
+        result.append(dict(case, vector_add_warmup=warmup, repetition=rep, kernel=role, **({} if "Duration_ns" in row else {"kernel_symbol": row["Kernel_Name"].partition("(")[0]}),
                            num_blocks=blocks, threads_per_block=64, queue_id=row["Queue_Id"], agent_id=row["Agent_Id"],
-                           dispatch_id=row["Dispatch_Id"], start_ns=start, end_ns=end, duration_ns=end-start,
+                           dispatch_id=row["Dispatch_Id"], **amd.timing(row, True),
                            raw_dir=raw))
     return result
 
@@ -99,7 +103,7 @@ def run_binary(tmp, env, diagnostic):
         return subprocess.check_output([binary], text=True, env=env)
     # Capture only the application protocol. Profiler chatter is independent.
     stdout = Path(tmp) / "benchmark.jsonl"
-    subprocess.run(["rocprofv3", "--kernel-trace", "--output-format", "csv",
+    subprocess.run([amd.profiler(), "--kernel-trace", "--output-format", "csv",
                     "--output-directory", tmp, "--output-file", "trace", "--",
                     "sh", "-c", 'exec "$1" >"$2"', "handoff", binary, str(stdout)],
                    env=env, stdout=subprocess.DEVNULL, check=True)
@@ -141,6 +145,7 @@ def collect_one(index, case, rep, gpu, output, diagnostic, warmup):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_warmup_argument(parser)
+    parser.add_argument("--clock-mhz", type=int, default=1680)
     parser.add_argument("--gpu", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--plan", action="store_true")
@@ -161,12 +166,13 @@ def main():
     if not args.output:
         parser.error("--output is required for collection")
     gpu, bdf, name = select_gpu(args.gpu)
-    if "MI300X" not in name.upper():
-        parser.error("expected MI300X")
+    if not any(m in name.upper() for m in ("MI300X", "MI355X")):
+        parser.error("expected MI300X or MI355X")
     output = args.output.resolve()
+    configure_clock(output, name)
     output.mkdir(parents=True, exist_ok=True)
     obj = "xcd_block_handoff_diag.hsaco" if args.diagnostic else "xcd_block_handoff.hsaco"
-    metadata = dict(vector_add_warmup=warmup, diagnostic=args.diagnostic, gpu=name, pci=bdf, clock_mhz=1680,
+    metadata = dict(timer=amd.timer(), vector_add_warmup=warmup, diagnostic=args.diagnostic, gpu=name, pci=bdf, clock_mhz=args.clock_mhz,
                     object_sha256=hashlib.sha256((BENCH / obj).read_bytes()).hexdigest(),
                     binary_sha256=hashlib.sha256((BENCH / "xcd_line_handoff").read_bytes()).hexdigest())
 
@@ -178,20 +184,32 @@ def main():
         target = output / (csv_name + ".csv")
         temp = target.with_suffix(".tmp")
         writer = None
+        samples = []
+        checked = {}
         with temp.open("w", newline="") as dest:
             for i in range(args.start, args.stop):
-                for rep in range(1, 2 if args.diagnostic else 8):
+                for rep in range(1, 2 if args.diagnostic else 6):
                     rows = collect_one(i, matrix[i], rep, gpu, output, args.diagnostic, warmup)
+                    if not args.diagnostic:
+                        amd.check_records(rows, checked, output)
                     if writer is None:
                         writer = csv.DictWriter(dest, list(rows[0]))
                         writer.writeheader()
                     writer.writerows(rows)
+                    if not args.diagnostic and amd.timer() == "wave-clock":
+                        if any("object_sha256" not in r for r in rows):
+                            raise ValueError("legacy trace in hardware-clock campaign")
+                        samples.extend(dict(r, case=i, launch=j) for j, r in enumerate(rows, 1))
                     if time.monotonic() - last >= 5:
                         sample()
                         last = time.monotonic()
                 dest.flush()
                 print(f"{i+1}/{args.stop}", flush=True)
         sample()
+        if samples:
+            with (output / (csv_name + "-medians.jsonl")).open("w") as out:
+                for event in amd.medians(samples, ("case", "launch"), 5):
+                    print(json.dumps(event), file=out)
         temp.replace(target)
 
     def interrupt(signum, frame):
@@ -202,12 +220,12 @@ def main():
 
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, interrupt)
-    with campaign_clock_log(output, bdf, name, 1680) as log:
+    with campaign_clock_log(output, bdf, name, args.clock_mhz) as log:
         path = output / "metadata.json"
         if path.exists() and json.loads(path.read_text()) != metadata:
             raise ValueError("resume requires the original binary, object, and mode")
         path.write_text(json.dumps(metadata, indent=2) + "\n")
-        run_clamped(bdf, name, 1680, log, collect)
+        run_clamped(bdf, name, args.clock_mhz, log, collect)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 
 def read_plan(path, fields, rows):
     allowed = {"\t".join(map(str, row)): dict(zip(fields, row)) for row in rows}
@@ -48,7 +51,7 @@ def groups(trace, *, warmup=False, allow_overlap=False):
     for row in records:
         kernel = row["Kernel_Name"]
         name = kernel.split("(")[0]
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         dispatch = int(row["Dispatch_Id"])
         if not kernel or start >= end or (last is not None and dispatch == last):
             raise ValueError(f"invalid dispatch {dispatch}")
@@ -76,14 +79,14 @@ def groups(trace, *, warmup=False, allow_overlap=False):
             if name == "lt_end":
                 if not launches:
                     raise ValueError("no dispatch inside markers")
-                yield launches, (launches[0]["start_ns"] - warm[1] if warmup else None)
+                yield launches, (launches[0]["start_ns"] - warm[1] if warmup and "start_ns" in launches[0] else None)
                 marker = warm = None
             else:
                 dims = [int(row[f"{axis}_Size_{xyz}"]) for axis in ("Grid", "Workgroup")
                         for xyz in "XYZ"]
                 if min(dims) <= 0:
                     raise ValueError(f"invalid geometry at {dispatch}")
-                launches.append(dict(kernel=kernel, start_ns=start, end_ns=end,
+                launches.append(dict(kernel=kernel, **amd.timing(row),
                                      grid=dims[:3], workgroup=dims[3:]))
         elif name == "lt_end":
             raise ValueError("orphan end marker")
@@ -110,7 +113,7 @@ def collect(trace, stdout, plan, repeats, gaps_path=None, *, fields, api, covera
             sample, gap = sample
             if warmup:
                 gaps.append(dict(case, repetition=rep, gap_ns=gap))
-            current = [(s["kernel"], s["grid"], s["workgroup"]) for s in sample]
+            current = [(s["kernel"], s["grid"], s["workgroup"], amd.identity(s)) for s in sample]
             if signature is not None and current != signature:
                 raise ValueError(f"dispatch sequence changed for {case}")
             signature = current
@@ -132,7 +135,7 @@ def cli(read_plan, collect):
     parser.add_argument("--stdout", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--gaps", type=Path, help="CSV of warmer end to first target start in ns")
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     try:
         for record in collect(args.trace, args.stdout, read_plan(args.plan), args.repeats, args.gaps):

@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   override PLATFORM := $(if $(wildcard /opt/rocm),rocm,cuda)
@@ -23,7 +24,7 @@ case_parameters.h: generate_kernels.py params.json
 	python3 $^ $@ --header
 
 $(TARGET).o: $(TARGET).S
-	$(ROCM_LLVM)/clang -x assembler --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $@
+	$(ROCM_LLVM)/clang -x assembler --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -c $< -o $@
 
 $(HSACOS): $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $< -o $@
@@ -32,13 +33,13 @@ $(BLOBS): $(HSACOS)
 	ld -r -b binary -z noexecstack $< -o $@
 
 $(TARGET): $(TARGET).hip $(BLOBS) case_parameters.h chase_runner.h $(wildcard $(COMMON)/*.h)
-	$(HIPCC) -O3 -std=c++14 --offload-arch=gfx942 $< -Wl,$(BLOBS) -o $@
+	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $< -Wl,$(BLOBS) -o $@
 
 check-isa: $(HSACOS)
 	python3 ../../../tests/instruction_pointer_chase_isa.py $(ROCM_LLVM)/llvm-objdump $< params.json
 else
 all:
-	@echo "$(TARGET) requires ROCm and gfx942"
+	@echo "$(TARGET) requires ROCm and gfx942 or gfx950"
 endif
 
 clean:

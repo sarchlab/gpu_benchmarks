@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -28,7 +29,7 @@ $(TARGET)_page.hsaco $(TARGET)_page_nt.hsaco: ADDRESSING := -DPAGE_LOAD
 $(TARGET)_tile.hsaco: ADDRESSING := -DTILE
 $(TARGET)_tile_interleave.hsaco: ADDRESSING := -DTILE -DTILE_INTERLEAVE
 $(HSACOS): $(TARGET).S $(COMMON)/strided_tile.inc
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 $(POLICY) $(ADDRESSING) -c $< -o $(@:.hsaco=.o)
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) $(POLICY) $(ADDRESSING) -c $< -o $(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $(@:.hsaco=.o) -o $@
 
 %_blob.o: %.hsaco

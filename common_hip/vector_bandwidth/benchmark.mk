@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -25,7 +26,7 @@ HSACOS := $(foreach op,read write,$(foreach v,$(VARIANTS),$(FAMILY)_$(op)_$(v).h
 HOST_BINARIES := $(TARGET).bin
 define build_object
 $(FAMILY)_$(1)_$(2).hsaco: $(TARGET).S $(SHARED)/kernel_metadata.inc
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 \
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) \
 	  -DSYMBOL=$(FAMILY)_$(1)_$(2) $(if $(filter wide,$(FAMILY)),-DWIDTH=$(if $(filter 2x4,$(2)),8,$(patsubst x%,%,$(2))),-DBURST=$(patsubst k%,%,$(2))) \
 	  $(if $(filter write,$(1)),-DSTORE) -c $$< -o $$(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $$(@:.hsaco=.o) -o $$@
@@ -39,7 +40,7 @@ $(TARGET): $(SHARED)/trace.py $(HOST_BINARIES) $(HSACOS)
 	cp $< $@
 	chmod +x $@
 $(HOST_BINARIES): $(SHARED)/runner.hip $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	$(HIPCC) -O3 -std=c++17 --offload-arch=gfx942 -x hip $< -o $@
+	$(HIPCC) -O3 -std=c++17 --offload-arch=$(GPUBENCH_ARCH) -x hip $< -o $@
 check-isa: $(HSACOS)
 	python3 ../../../tests/vector_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else

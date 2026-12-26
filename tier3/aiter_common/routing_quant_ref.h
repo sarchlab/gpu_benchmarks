@@ -11,14 +11,20 @@ namespace reference {
 inline int level(int row, int col) { return (13*col + 7*row)%35 - 17; }
 inline float unit(int row) { return (1 << (row%4)) / 16.0f; }
 
+#ifdef GPUBENCH_GFX950
+constexpr int fp8_max = 448, fp8_bias = 7; // OCP E4M3
+#else
+constexpr int fp8_max = 240, fp8_bias = 8; // E4M3 FNUZ
+#endif
+
 inline uint8_t quantized(int x, bool fp8) {
     if (!fp8) return static_cast<uint8_t>(x*127/17); // AITER truncates toward zero.
     if (!x) return 0;
-    const double magnitude = std::abs(x)*240.0/17;
+    const double magnitude = std::abs(x)*double(fp8_max)/17;
     const int exponent = std::ilogb(magnitude);
     const int significand = int(std::round(std::ldexp(magnitude, 3-exponent)));
-    // E4M3 FNUZ exponent bias 8. A rounded significand of 16 carries.
-    return (x < 0 ? 128 : 0) + (exponent+8)*8 + significand-8;
+    // A rounded significand of 16 carries.
+    return (x < 0 ? 128 : 0) + (exponent+fp8_bias)*8 + significand-8;
 }
 
 inline float logit(int row, int expert, int count) {

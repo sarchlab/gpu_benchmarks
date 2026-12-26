@@ -1,0 +1,176 @@
+#pragma once
+
+#include "measure.hpp"
+#include <hsa/hsa_api_trace.h>
+#include <hsa/hsa_ven_amd_loader.h>
+#include <openssl/sha.h>
+
+#include <cerrno>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <spawn.h>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+namespace wave_clock {
+
+namespace fs = std::filesystem;
+using std::string;
+using Loader = hsa_ven_amd_loader_1_01_pfn_t;
+using Packet = hsa_kernel_dispatch_packet_t;
+
+inline void check(hsa_status_t status, const char *where) {
+    if (status != HSA_STATUS_SUCCESS)
+        throw std::runtime_error(string(where) + ": HSA status " + std::to_string(status));
+}
+#define HSA(func, ...) check((func)(__VA_ARGS__), #func)
+
+inline string env(const char *key) {
+    auto value = std::getenv(key);
+    require(value && *value, "missing clock collector environment");
+    return value;
+}
+
+inline string sha(const string &bytes) {
+    static constexpr char hex[] = "0123456789abcdef";
+    unsigned char buf[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const unsigned char *>(bytes.data()), bytes.size(), buf);
+    string out;
+    for (unsigned char c : buf) {
+        out += hex[c >> 4];
+        out += hex[c & 15];
+    }
+    return out;
+}
+
+// Query the selected object at first submission. ROCr keeps the original
+// reader and its backing storage live until executable destruction.
+struct Source {
+    Loader *loader;
+    uint64_t object;
+    string bytes;
+    uint64_t descriptor = 0;
+
+    static hsa_status_t locate(hsa_executable_t, hsa_loaded_code_object_t co, void *data) {
+        auto &src = *static_cast<Source *>(data);
+        auto info = src.loader->hsa_ven_amd_loader_loaded_code_object_get_info;
+        uint64_t base = 0, length = 0;
+        int64_t delta = 0;
+        uint32_t storage = 0;
+        if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_BASE, &base) ||
+            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_SIZE, &length))
+            return HSA_STATUS_ERROR;
+        if (src.object < base || src.object-base >= length) return HSA_STATUS_SUCCESS;
+        if (!src.bytes.empty() ||
+            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_LOAD_DELTA, &delta) ||
+            info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_TYPE, &storage))
+            return HSA_STATUS_ERROR;
+        src.descriptor = src.object - delta;
+        if (storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_MEMORY) {
+            if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_BASE, &base) ||
+                info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_MEMORY_SIZE, &length) ||
+                !base || !length) return HSA_STATUS_ERROR;
+            src.bytes.assign(reinterpret_cast<const char *>(base), length);
+        } else if (storage == HSA_VEN_AMD_LOADER_CODE_OBJECT_STORAGE_TYPE_FILE) {
+            int fd = -1;
+            if (info(co, HSA_VEN_AMD_LOADER_LOADED_CODE_OBJECT_INFO_CODE_OBJECT_STORAGE_FILE, &fd))
+                return HSA_STATUS_ERROR;
+            char chunk[65536];
+            while (true) {
+                auto n = pread(fd, chunk, sizeof(chunk), src.bytes.size());
+                if (n < 0) return HSA_STATUS_ERROR;
+                if (!n) break;
+                src.bytes.append(chunk, n);
+            }
+        }
+        return src.bytes.empty() ? HSA_STATUS_ERROR : HSA_STATUS_SUCCESS;
+    }
+
+    void read() {
+        hsa_executable_t exe{};
+        HSA(loader->hsa_ven_amd_loader_query_executable,
+            reinterpret_cast<void *>(object), &exe);
+        HSA(loader->hsa_ven_amd_loader_executable_iterate_loaded_code_objects,
+            exe, locate, this);
+        require(!bytes.empty(), "kernel descriptor outside loaded objects");
+    }
+
+    fs::path prepare(const string &source, const string &arch, const fs::path &dir) {
+        auto id = std::to_string(descriptor);
+        auto index = dir / (source + "-" + id + "-" + env("GPUBENCH_CLOCK_GENERATOR") + ".idx");
+        if (fs::exists(index)) return index;
+        static std::mutex stage;
+        std::lock_guard<std::mutex> lock(stage);
+        if (fs::exists(index)) return index;
+        string path = env("GPUBENCH_CLOCK_TMP") + "/" + source + ".co";
+        std::ofstream out(path, std::ios::binary);
+        out.write(bytes.data(), bytes.size());
+        out.close();
+        require(out.good(), "cannot stage input code object");
+        string py = env("GPUBENCH_CLOCK_PYTHON"), script = env("GPUBENCH_CLOCK_SCRIPT");
+        const char *args[] = {py.c_str(), script.c_str(), path.c_str(), id.c_str(),
+                              arch.c_str(), dir.c_str(), nullptr};
+        pid_t pid;
+        require(posix_spawn(&pid, py.c_str(), nullptr, nullptr,
+                            const_cast<char **>(args), environ) == 0, "instrumentation spawn failed");
+        int status = 0;
+        pid_t result;
+        do { result = waitpid(pid, &status, 0); } while (result < 0 && errno == EINTR);
+        fs::remove(path);
+        require(result == pid && WIFEXITED(status) && !WEXITSTATUS(status),
+                "clock instrumentation failed");
+        return index;
+    }
+};
+
+struct Kernel {
+    string binary, digest, symbol;
+    uint32_t copied = 0, original = 0, offset = 0, size = 0, alignment = 0;
+    uint64_t object = 0;
+    hsa_executable_t exe{};
+    hsa_code_object_reader_t reader{};
+
+    void load(Source src, const string &arch, hsa_agent_t agent) {
+        src.read();
+        fs::path dir(env("GPUBENCH_CLOCK_OBJECTS"));
+        auto source = sha(src.bytes);
+        std::ifstream index(src.prepare(source, arch, dir));
+        string saved_source, saved_arch, generator;
+        uint64_t descriptor;
+        index >> saved_source >> descriptor >> saved_arch >> generator >> digest
+              >> copied >> original >> offset >> size >> alignment >> symbol;
+        require(index && saved_source == source && descriptor == src.descriptor &&
+                saved_arch == arch && generator == env("GPUBENCH_CLOCK_GENERATOR") &&
+                digest.size() == 64 && digest.find_first_not_of("0123456789abcdef") == string::npos &&
+                copied <= original && original < (1u << 20) && offset == ((original+15u) & ~15u) &&
+                size == offset+sizeof(Trailer) && alignment >= 16 && alignment <= 4096 &&
+                !(alignment & (alignment-1)), "bad clock object index");
+        std::ifstream stream(dir / (digest+".hsaco"), std::ios::binary);
+        binary.assign(std::istreambuf_iterator<char>(stream), {});
+        require(!binary.empty() && sha(binary) == digest, "clock object checksum mismatch");
+        HSA(hsa_code_object_reader_create_from_memory, binary.data(), binary.size(), &reader);
+        HSA(hsa_executable_create_alt, HSA_PROFILE_BASE,
+            HSA_DEFAULT_FLOAT_ROUNDING_MODE_DEFAULT, nullptr, &exe);
+        HSA(hsa_executable_load_agent_code_object, exe, agent, reader, nullptr, nullptr);
+        HSA(hsa_executable_freeze, exe, nullptr);
+        hsa_executable_symbol_t sym{};
+        HSA(hsa_executable_get_symbol_by_name, exe, symbol.c_str(), &agent, &sym);
+        HSA(hsa_executable_symbol_get_info, sym, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_OBJECT, &object);
+        uint32_t actual = 0;
+        HSA(hsa_executable_symbol_get_info, sym, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_KERNARG_SEGMENT_SIZE, &actual);
+        require(object && actual == size, "loaded kernel descriptor mismatch");
+    }
+
+    void release(decltype(hsa_executable_destroy) *destroy) {
+        HSA(destroy, exe);
+        HSA(hsa_code_object_reader_destroy, reader);
+    }
+};
+}  // namespace wave_clock

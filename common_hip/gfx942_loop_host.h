@@ -14,6 +14,7 @@
 #ifndef GFX942_LOOP_HOST_H
 #define GFX942_LOOP_HOST_H
 
+#include "cdna_arch.h"
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -233,7 +234,7 @@ static LkLaunch lk_launch_params()
 static bool lk_is_kernel_arch(const char *arch_name)
 {
     const size_t length = strlen(LK_KERNEL_ARCH);
-    return strncmp(arch_name, LK_KERNEL_ARCH, length) == 0 &&
+    return bench_cdna_arch(arch_name) &&
            (arch_name[length] == '\0' || arch_name[length] == ':');
 }
 

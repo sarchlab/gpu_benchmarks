@@ -10,8 +10,11 @@ from statistics import median
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
+
 from collect_empty_kernel_relaunch import BENCH, SAMPLE_FIELDS, checksum, dispatches, write_csv, write_json
-from collect_rocm import add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
+from collect_rocm import configure_clock, add_warmup_argument, campaign_clock_log, run_clamped, select_gpu
 
 SCOPES = {"none": 0, "agent": 1, "system": 2}
 RELEASE_SHIFT = 11
@@ -49,33 +52,36 @@ def read_sample(path, case, rep, warmup=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_warmup_argument(parser)
+    parser.add_argument("--clock-mhz", type=int, default=1680)
     parser.add_argument("--gpu", type=int, choices=[0],
                         help="the host must expose exactly one GPU (index 0)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
-    parser.add_argument("--reps", type=int, default=7)
+    parser.add_argument("--reps", type=int, default=5)
     args = parser.parse_args()
     warmup = args.vector_add_warmup == "true"
-    if args.reps < 1:
-        parser.error("--reps must be positive")
+    if args.reps < 1 or (amd.timer() == "wave-clock" and args.reps % 2 == 0):
+        parser.error("--reps must be positive and odd with wave-clock")
     cases = [dict(num_blocks=1, block_size=128, launch_count=3, sync_mode=mode, release_fence=scope)
              for mode, scope in itertools.product(("each", "end"), SCOPES)]
     try:
         index, bdf, name = select_gpu(None)
     except ValueError as exc:
         parser.error(f"the direct AQL sweep requires one visible GPU: {exc}")
-    if "MI300X" not in name.upper():
-        parser.error("the raw AQL fence sweep is defined for MI300X")
+    if not any(m in name.upper() for m in ("MI300X", "MI355X")):
+        parser.error("the raw AQL fence sweep is defined for MI300X or MI355X")
     output = args.output.resolve()
+    configure_clock(output, name)
     binary = args.binary.resolve(strict=True)
     object_file = binary.with_name("empty_kernel_aql.hsaco")
     output.mkdir(exist_ok=True)
     metadata = {
+        "timer": amd.timer(),
         "gpu": name, "pci": bdf, "cases": cases, "repetitions": args.reps,
-        "gfx_limits_mhz": [1680, 1680], "vector_add_warmup": warmup,
+        "gfx_limits_mhz": [args.clock_mhz, args.clock_mhz], "vector_add_warmup": warmup,
         "acquire_fence": "system", "packet_barrier": True,
         "binary_sha256": checksum(binary), "code_object_sha256": checksum(object_file),
-        "rocprofv3": subprocess.check_output(["rocprofv3", "--version"], text=True).strip(),
+        "rocprofv3": subprocess.check_output([amd.profiler(), "--version"], text=True).strip(),
     }
 
     def collect(sample):
@@ -100,7 +106,7 @@ def main():
                 sample()
                 with (path / "command.log").open("w") as log:
                     subprocess.run(
-                        ["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                        [amd.profiler(), "--kernel-trace", "--output-format", "csv",
                          "--output-directory", str(path), "--output-file", "trace",
                          "--", str(binary)], env=env, check=True, timeout=120,
                         stdout=log, stderr=subprocess.STDOUT)
@@ -117,12 +123,13 @@ def main():
 
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupt)
-    with campaign_clock_log(output, bdf, name, 1680) as clock_log:
+    with campaign_clock_log(output, bdf, name, args.clock_mhz) as clock_log:
         path = output / "metadata.json"
         if path.exists() and json.loads(path.read_text()) != metadata:
             raise ValueError("output already contains a different campaign")
         write_json(path, metadata)
-        rows = run_clamped(bdf, name, 1680, clock_log, collect)
+        rows = run_clamped(bdf, name, args.clock_mhz, clock_log, collect)
+        amd.check_records(rows, {}, output)
         write_csv(output / "hardware-samples.csv", SCOPE_FIELDS, rows)
         summary = []
         for case in cases:
@@ -131,8 +138,8 @@ def main():
                 group = [r for r in rows if (r["sync_mode"], r["release_fence"], r["launch"]) ==
                          (mode, scope, ordinal)]
                 summary.append(dict(sync_mode=mode, release_fence=scope, launch=ordinal, vector_add_warmup=warmup,
-                                    median_ns=median(r["duration_ns"] for r in group),
-                                    median_gap_ns=median(r["gap_ns"] for r in group) if ordinal>1 else None))
+                                    **amd.identity(group[0]), median_ns=amd.checked_median(group, args.reps),
+                                    median_gap_ns=median(r["gap_ns"] for r in group) if ordinal>1 and group[0]["gap_ns"] is not None else None))
         write_csv(output / "hardware.csv",
                   ("sync_mode", "release_fence", "launch", "median_ns", "median_gap_ns", "vector_add_warmup"), summary)
 

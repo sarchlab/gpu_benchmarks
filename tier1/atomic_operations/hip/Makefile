@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 # Makefile for tier1/atomic_operations — Atomic throughput benchmark
 #
 # Supported platforms:
@@ -37,11 +38,11 @@ else ifeq ($(PLATFORM),rocm)
   ROCM_PATH ?= /opt/rocm
   ROCM_LLVM ?= $(ROCM_PATH)/lib/llvm/bin
   CC     := $(ROCM_PATH)/bin/hipcc
-  OFFLOAD_ARCH ?= gfx942
-  ifeq ($(OFFLOAD_ARCH),gfx942)
+  OFFLOAD_ARCH ?= $(GPUBENCH_ARCH)
+  ifneq ($(filter gfx942 gfx950,$(OFFLOAD_ARCH)),)
     HSACOS := $(TARGET).hsaco
     BLOBS := $(TARGET)_blob.o
-    ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=gfx942 -Wl,$(TARGET)_blob.o
+    ROCM_FLAGS := -DATOMIC_GFX942 --offload-arch=$(OFFLOAD_ARCH) -Wl,$(TARGET)_blob.o
   else
     ROCM_FLAGS := --offload-arch=$(OFFLOAD_ARCH)
   endif
@@ -64,7 +65,7 @@ $(TARGET): $(SRC) $(HSACOS) $(BLOBS) atomic_sweep.h atomic_reference.h ../../../
 
 ifneq ($(HSACOS),)
 $(TARGET).hsaco: $(TARGET).S
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 -c $< -o $(TARGET).o
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(OFFLOAD_ARCH) -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@
 
 $(TARGET)_blob.o: $(TARGET).hsaco

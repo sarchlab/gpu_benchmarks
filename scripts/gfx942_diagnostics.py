@@ -9,6 +9,10 @@ import os
 from pathlib import Path
 import random
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 
 if __package__:
     from .mi300x_selection import select_cases
@@ -78,7 +82,7 @@ def paired(folder, planned, rep, digest, warmup=False):
 
     for case, record, i in zip(planned, records, hits):
         row = rows[i]
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         dims = [int(row[f"{name}_Size_{a}"]) for name in ("Grid", "Workgroup") for a in "XYZ"]
         if (record["name"] != case["kernel"] or
                 record["params"] != dict(case["params"], verification="full_cpu_v1") or
@@ -87,11 +91,11 @@ def paired(folder, planned, rep, digest, warmup=False):
             raise ValueError(f"{folder}: parameter, verification, kernel, geometry or time mismatch at {i}")
         previous = rows[i - 1] if i else None
         if warmup and (not previous or previous["Kernel_Name"].partition("(")[0] != "bench_warmer_kernel"
-                or previous["Agent_Id"] != row["Agent_Id"] or int(previous["End_Timestamp"]) > start):
+                or previous["Agent_Id"] != row["Agent_Id"] or amd.order(previous)[1] > start):
             raise ValueError(f"{folder}: missing or overlapping clock warmer at {i}")
         yield dict(benchmark=case["benchmark"], args=" ".join(case["args"]), rep=rep,
                    kernel=case["kernel"], grid_x=case["grid_x"], group_x=case["group_x"],
-                   start_ns=start, end_ns=end, sha256=digest, vector_add_warmup=warmup)
+                   **amd.timing(row), sha256=digest, vector_add_warmup=warmup)
 
 
 PLACEMENT_FIELDS = ("hw_id", "xcc_id", "end_hw_id", "end_xcc_id", "begin_tick", "end_tick")
@@ -132,7 +136,8 @@ def profile(exe, planned, folder, rep, digest, observe, warmup):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
     env.update(BENCH_PARAM_vector_add_warmup=str(warmup).lower(), BENCH_PARAM_verify="true")
-    command = ["rocprofv3", "--kernel-trace", "--output-format", "csv", "--output-directory",
+    env.setdefault("GPUBENCH_CLOCK_OBJECTS", str(folder.parent / "objects"))
+    command = [amd.profiler(), "--kernel-trace", "--output-format", "csv", "--output-directory",
                str(folder), "--output-file", "trace", "--", str(exe)]
     if observe:
         command.append("--observe")
@@ -157,8 +162,12 @@ def collect(plan, output, repetitions, observe=False, warmup=False):
                 for c in plan if c["params"]["mode"] == "group"]
     output.mkdir(parents=True)
     (output / "manifest.json").write_text(json.dumps(plan, indent=2) + "\n")
-    (output / "metadata.json").write_text(json.dumps(dict(vector_add_warmup=warmup)) + "\n")
+    (output / "metadata.json").write_text(json.dumps(dict(timer=amd.timer(), vector_add_warmup=warmup, repetitions=repetitions)) + "\n")
     fields = "benchmark args rep kernel grid_x group_x start_ns end_ns sha256 vector_add_warmup".split()
+    clock = amd.timer() == "wave-clock"
+    if clock:
+        fields = [k for k in fields if k not in ("start_ns", "end_ns")]
+        fields += ["duration_ns", *amd.IDENTITY]
     if observe:
         fields += [f"wg{i}_{k}" for i in range(2) for k in PLACEMENT_FIELDS]
         fields += ["stable_cus", "distinct_cus", "overlap_ticks"]
@@ -173,15 +182,26 @@ def collect(plan, output, repetitions, observe=False, warmup=False):
                 raise ValueError(f"Code object differs from the image linked into {exe}")
             digest = hashlib.sha256(image).hexdigest()
             planned = list(rows)
+            samples = []
             for rep in range(1, repetitions + 1):
                 random.Random(942 + rep).shuffle(planned)
                 # Only fetch interference relies on a cold instruction path.
                 batches = [[c] for c in planned] if benchmark == FETCH else [planned]
                 for i, batch in enumerate(batches):
                     folder = output / f"{benchmark}-{rep}-{i}"
-                    writer.writerows(profile(exe, batch, folder, rep, digest, observe, warmup))
+                    measured = profile(exe, batch, folder, rep, digest, observe, warmup)
+                    if clock and any(r.get("source_sha256") != digest for r in measured):
+                        raise ValueError("measured object differs from linked diagnostic")
+                    writer.writerows(measured)
+                    if clock and not observe:
+                        samples.extend(dict(r, repetition=r["rep"]) for r in measured)
                     f.flush()
                 print(benchmark, rep, len(planned), "verified", flush=True)
+            if samples:
+                with (output / (benchmark + "-medians.jsonl")).open("w") as med:
+                    for event in amd.medians(samples, ("benchmark", "args"), repetitions):
+                        event.pop("rep")
+                        print(json.dumps(event), file=med)
 
 
 def main():
@@ -197,7 +217,7 @@ def main():
     for mode in (run, placement):
         mode.add_argument("output", type=Path)
         mode.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
-        mode.add_argument("--repetitions", type=int, default=7)
+        mode.add_argument("--repetitions", type=int, default=5)
     args = parser.parse_args()
     specs = (args.benchmark,) if args.benchmark else BENCHMARKS
     rows = list(select_cases((c for name in specs for c in cases(name)), full=args.full))

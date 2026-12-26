@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
 import tempfile
 
 from cases import HERE, cases, selection
@@ -25,7 +28,7 @@ def samples_by_dispatch(trace, warmup):
         source = (row["Agent_Id"], row["Queue_Id"])
         symbol = row["Kernel_Name"]
         name = symbol.split("(")[0]
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         if not symbol or not all(source) or dispatch == last_id or end <= start:
             raise ValueError(f"invalid dispatch {dispatch}")
         last_id = dispatch
@@ -42,7 +45,7 @@ def samples_by_dispatch(trace, warmup):
         elif name == "lt_end":
             if source != queue or not launches or start < latest_end:
                 raise ValueError(f"bad end marker at {dispatch}")
-            yield launches, (launches[0]["start_ns"] - warmer[1] if warmup else None)
+            yield launches, (launches[0]["start_ns"] - warmer[1] if warmup and "start_ns" in launches[0] else None)
             warmer = queue = None
         elif queue is not None:
             if source != queue or start < begin_end:
@@ -52,7 +55,7 @@ def samples_by_dispatch(trace, warmup):
                     for xyz in "XYZ"]
             if min(dims) < 1:
                 raise ValueError(f"invalid geometry at {dispatch}")
-            launches.append(dict(kernel=symbol, start_ns=start, end_ns=end,
+            launches.append(dict(kernel=symbol, **amd.timing(row),
                                  grid=dims[:3], workgroup=dims[3:]))
         else:
             # Initialization and transfers may issue kernels outside markers.
@@ -94,6 +97,7 @@ def pair(trace, reports, plans, repeats, expected, *, warmup=False):
                 raise ValueError(f"wrong dispatch count for {plan['id']}")
             measured, gap = sample
             for i, (op, event) in enumerate(zip(plan["launches"], measured), 1):
+                amd.same_binary(event, op)
                 if (not matches(op, event["kernel"]) or event["grid"] != op["grid"] or
                         event["workgroup"] != op["workgroup"]):
                     raise ValueError(f"launch {i} for {plan['id']} expected {op['trace']} got {event}")
@@ -107,8 +111,10 @@ def pair(trace, reports, plans, repeats, expected, *, warmup=False):
 def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
     if repeats < 1 or chunk < 1:
         raise ValueError("positive repeats and chunk required")
+    if amd.timer() == "wave-clock" and repeats % 2 == 0:
+        raise ValueError("wave-clock requires odd repeats")
     out.mkdir(parents=True, exist_ok=True)
-    run = dict(vector_add_warmup=warmup, repeats=repeats, plans={}, sources={})
+    run = dict(timer=amd.timer(), arch=amd.target(), vector_add_warmup=warmup, repeats=repeats, plans={}, sources={})
     for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py"):
         run["sources"][filename] = sha256((HERE/filename).read_bytes()).hexdigest()
     for case in selected:
@@ -118,7 +124,7 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
     with (out/"run.json").open("x") as f:
         json.dump(run, f, sort_keys=True)
     lib = out/"generate.so"
-    subprocess.run(["hipcc", "-O3", "--offload-arch=gfx942", "-std=c++17", "-shared",
+    subprocess.run(["hipcc", "-O3", f"--offload-arch={amd.target()}", "-std=c++17", "-shared",
                     "-fPIC", str(HERE/"generate.hip"), "-o", str(lib)], check=True)
     expected = out/"expected"
     expected.mkdir(exist_ok=True)
@@ -130,11 +136,11 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
             folder.mkdir()
             print("profiling", ids, file=sys.stderr, flush=True)
             reports = folder/"runs.jsonl"
-            cmd = ["rocprofv3", "--kernel-trace", "--output-format", "csv", "-d", str(folder),
+            cmd = [amd.profiler(), "--kernel-trace", "--output-format", "csv", "-d", str(folder),
                    "--", sys.executable, str(HERE/"worker.py"), str(lib), str(bundle),
                    str(reports), str(repeats), *ids]
             with (folder/"profile.log").open("w") as log:
-                subprocess.run(cmd, env={**os.environ, "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
+                subprocess.run(cmd, env={**os.environ, "GPUBENCH_CLOCK_OBJECTS": str(amd.objects(out)), "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
                                check=True, stdout=log, stderr=log)
             trace, = folder.rglob("*kernel_trace.csv")
             plans = []
@@ -145,7 +151,7 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
                 plans.append(json.loads(raw))
             answers = {}
             rows = list(pair(trace, reports, plans, repeats, answers, warmup=warmup))
-            for row in rows:
+            for row in amd.medians(rows, ("id", "launch"), repeats) if amd.timer() == "wave-clock" else rows:
                 print(json.dumps(row, separators=(",", ":")), file=measurements)
             measurements.flush()
             for index, answer in answers.items():
@@ -154,6 +160,8 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
 
 def single(benchmark):
     from os import getenv
+    if "GPUBENCH_ROCPROF_OUTPUT" not in os.environ:
+        os.environ["GPUBENCH_TIMER"] = "rocprofv3"
     folder = getenv("LLAMA_BUNDLE")
     warmup = getenv("BENCH_PARAM_vector_add_warmup", "false")
     if not folder or warmup not in ("true", "false"):
@@ -169,7 +177,7 @@ def single(benchmark):
         out = Path(getenv("GPUBENCH_ROCPROF_OUTPUT", tmp)).resolve()
         collect(Path(folder).resolve(), out, [case], 1, 1, warmup=warmup == "true")
         rows = [json.loads(line) for line in (out/"measurements.jsonl").read_text().splitlines()]
-    ms = sum(r["end_ns"]-r["start_ns"] for r in rows)/1e6
+    ms = sum(amd.duration(r) for r in rows)/1e6
     print(json.dumps(dict(type="kernel", name="generate", time_ms=ms,
                           params=dict(params, vector_add_warmup=warmup == "true"))))
     print(json.dumps(dict(type="summary", total_time_ms=ms, metrics=[])))
@@ -180,7 +188,7 @@ if __name__ == "__main__":
     ap.add_argument("--bundle", type=Path, required=True)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--ids", type=int, nargs="+")
-    ap.add_argument("--repeats", type=int, default=7)
+    ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--chunk", type=int, default=4)
     ap.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
     args = ap.parse_args()

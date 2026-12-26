@@ -4,10 +4,15 @@ import base64
 import ml_dtypes
 import numpy as np
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import dimensions
 
 DTYPES = {"fp32": np.float32, "fp16": np.float16, "bf16": ml_dtypes.bfloat16,
-          "fp8": ml_dtypes.float8_e4m3fnuz, "i32": np.int32}
+          "fp8": amd.fp8_dtype(), "i32": np.int32}
 
 
 def mix(x):

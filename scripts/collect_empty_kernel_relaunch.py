@@ -13,9 +13,12 @@ import time
 from statistics import median
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common_python"))
+import amd_dispatch as amd
 import tempfile
 
-from collect_rocm import add_warmup_argument, campaign_clock_log, limits, run_clamped, select_gpu
+from collect_rocm import configure_clock, add_warmup_argument, campaign_clock_log, limits, run_clamped, select_gpu
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,28 +96,27 @@ def dispatches(paths, case, repetition, warmup=False):
     ids = [int(r["Dispatch_Id"]) for _, r in targets]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate empty dispatch IDs")
-    first_start = min(int(r["Start_Timestamp"]) for _, r in targets)
+    first_start = min(amd.order(r)[0] for _, r in targets)
     if not warmup and warmers:
         raise ValueError("unexpected vector-add warmer")
     if warmup and not any(path == trace and row["Agent_Id"] == agent and
-                          int(row["End_Timestamp"]) <= first_start for path, row in warmers):
+                          amd.order(row)[1] <= first_start for path, row in warmers):
         raise ValueError("no completed same-GPU vector-add warmer")
     if any(path == trace and row["Agent_Id"] == agent and
-           int(row["End_Timestamp"]) > first_start for path, row in warmers):
+           amd.order(row)[1] > first_start for path, row in warmers):
         raise ValueError("vector-add warmer overlaps or follows the empty dispatches")
 
     block = case["block_size"]
     geometry = [case["num_blocks"] * block, 1, 1, block, 1, 1]
     samples, previous_end = [], None
     for launch, (_, row) in enumerate(targets, 1):
-        start, end = int(row["Start_Timestamp"]), int(row["End_Timestamp"])
+        start, end = amd.order(row)
         if end <= start or [int(row[k]) for k in DIMS] != geometry:
             raise ValueError("invalid timestamp or geometry in empty dispatch")
         samples.append(dict(**case, repetition=repetition, launch=launch, vector_add_warmup=warmup,
                             dispatch_id=int(row["Dispatch_Id"]), agent_id=agent,
-                            queue_id=queue, start_ns=start, end_ns=end,
-                            duration_ns=end - start,
-                            gap_ns=None if previous_end is None else start - previous_end))
+                            queue_id=queue, **amd.timing(row, True),
+                            gap_ns=None if previous_end is None or "Duration_ns" in row else start - previous_end))
         if "launch_sequence" in case:
             samples[-1]["kernel"] = {"A": "empty_kernel", "B": "empty_kernel_b"}[observed[launch - 1]]
         previous_end = end
@@ -122,6 +124,9 @@ def dispatches(paths, case, repetition, warmup=False):
 
 
 def write_csv(path, fields, rows):
+    if rows and "object_sha256" in rows[0]:
+        fields = tuple(k for k in fields if k not in ("start_ns", "end_ns", "gap_ns", "median_gap_ns")) + amd.IDENTITY
+        rows = [{k: v for k, v in r.items() if k in fields} for r in rows]
     temp = path.with_suffix(".tmp")
     with temp.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fields)
@@ -134,7 +139,7 @@ def validate_donors(donors, metadata, output):
     """Qualify donor campaigns and preserve their clock logs and metadata."""
     for index, donor in enumerate(donors):
         supplied = json.loads((donor / "metadata.json").read_text())
-        for key in ("gpu", "pci", "gfx_limits_mhz", "vector_add_warmup", "binary_sha256"):
+        for key in ("timer", "gpu", "pci", "gfx_limits_mhz", "vector_add_warmup", "binary_sha256"):
             if supplied.get(key) != metadata[key]:
                 raise ValueError(f"{donor}: incompatible donor {key}")
         clock_path = donor / "clocks.jsonl"
@@ -142,7 +147,7 @@ def validate_donors(donors, metadata, output):
         samples = [record for record in logs if record["event"] == "sample"]
         if (not samples or logs[-1]["event"] != "restored" or
             any(set(r["domains"]) != {f"GFX_{i}" for i in range(8)} or
-                limits(r["domains"]) != (1680, 1680) for r in samples)):
+                limits(r["domains"]) != tuple(metadata["gfx_limits_mhz"]) for r in samples)):
             raise ValueError(f"{donor}: incomplete or mixed donor clock readback")
         destination = output / "donors" / str(index)
         destination.mkdir(parents=True, exist_ok=True)
@@ -209,8 +214,8 @@ def publish(output, rows, lineage, repetitions, sequence_campaign=False):
         groups.setdefault(key, []).append(row)
     summary = [
         dict(zip(group_fields, key),
-             median_ns=median(row["duration_ns"] for row in group),
-             median_gap_ns=median(row["gap_ns"] for row in group) if key[3] > 1 else None)
+             **amd.identity(group[0]), median_ns=amd.checked_median(group, repetitions),
+             median_gap_ns=median(row["gap_ns"] for row in group) if key[3] > 1 and group[0]["gap_ns"] is not None else None)
         for key, group in sorted(groups.items()) if len(group) == repetitions
     ]
     write_csv(output / "hardware.csv", summary_fields, summary)
@@ -260,7 +265,7 @@ def verify_scopes(binary, index, output, scopes, sample, warmup):
                 sample()
                 with log.open("w") as stream:
                     subprocess.run(
-                        ["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                        [amd.profiler(), "--kernel-trace", "--output-format", "csv",
                          "--output-directory", str(diagnostic_trace), "--output-file", "trace",
                          "--", str(binary)], env=env, check=True, timeout=120,
                         stdout=stream, stderr=subprocess.STDOUT)
@@ -276,10 +281,11 @@ def verify_scopes(binary, index, output, scopes, sample, warmup):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_warmup_argument(parser)
+    parser.add_argument("--clock-mhz", type=int, default=1680)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
-    parser.add_argument("--reps", type=int, default=7)
+    parser.add_argument("--reps", type=int, default=5)
     parser.add_argument("--reuse-five", type=Path, action="append", default=[],
                         help="validated previous five-launch campaign to reuse by prefix")
     parser.add_argument("--launch-sequences", action="store_true",
@@ -290,8 +296,8 @@ def main():
                         help="verify HIP packet scopes without recording timed dispatches")
     args = parser.parse_args()
     warmup = args.vector_add_warmup == "true"
-    if args.reps < 1:
-        parser.error("--reps must be positive")
+    if args.reps < 1 or (amd.timer() == "wave-clock" and args.reps % 2 == 0):
+        parser.error("--reps must be positive and odd with wave-clock")
     if args.scope_check_only and not args.launch_sequences:
         parser.error("--scope-check-only requires --launch-sequences")
     if args.launch_sequences and args.reuse_five:
@@ -301,15 +307,17 @@ def main():
     if args.launch_sequences:
         cases = sequence_cases(cases, scopes)
     index, bdf, name = select_gpu(args.gpu)
-    if "MI300X" not in name.upper():
-        parser.error("the relaunch calibration is defined for MI300X")
+    if not any(m in name.upper() for m in ("MI300X", "MI355X")):
+        parser.error("the relaunch calibration is defined for MI300X or MI355X")
     output, binary = args.output.resolve(), args.binary.resolve(strict=True)
+    configure_clock(output, name)
     output.mkdir(parents=True, exist_ok=True)
     metadata = {
+        "timer": amd.timer(),
         "gpu": name, "pci": bdf, "cases": cases, "repetitions": args.reps,
-        "gfx_limits_mhz": [1680, 1680], "vector_add_warmup": warmup,
+        "gfx_limits_mhz": [args.clock_mhz, args.clock_mhz], "vector_add_warmup": warmup,
         "binary_sha256": checksum(binary),
-        "rocprofv3": subprocess.check_output(["rocprofv3", "--version"], text=True).strip(),
+        "rocprofv3": subprocess.check_output([amd.profiler(), "--version"], text=True).strip(),
         "donors": [str(path.resolve()) for path in args.reuse_five],
     }
 
@@ -319,6 +327,7 @@ def main():
         if args.scope_check_only:
             return
         rows, lineage = [], []
+        checked = {}
         reused = fresh = 0
         for repetition in range(1, args.reps + 1):
             for case in cases:
@@ -339,7 +348,7 @@ def main():
                         sample()
                         with (destination / "command.log").open("w") as log:
                             subprocess.run(
-                                ["rocprofv3", "--kernel-trace", "--output-format", "csv",
+                                [amd.profiler(), "--kernel-trace", "--output-format", "csv",
                                  "--output-directory", str(destination), "--output-file", "trace",
                                  "--", str(binary)], env=env, check=True, timeout=120,
                                 stdout=log, stderr=subprocess.STDOUT)
@@ -357,6 +366,7 @@ def main():
                         receipt.update(donor_index=donor_index, donor_sample=original.name)
                     write_json(destination / "receipt.json", receipt)
                     stored, receipt = stored_sample(destination, output, case, repetition, warmup)
+                amd.check_records(stored, checked, output)
                 rows.extend(stored)
                 lineage.append(dict(**case, repetition=repetition,
                                     **{field: receipt[field] for field in LINEAGE_FIELDS if field in receipt}))
@@ -376,13 +386,13 @@ def main():
 
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupt)
-    with campaign_clock_log(output, bdf, name, 1680) as log:
+    with campaign_clock_log(output, bdf, name, args.clock_mhz) as log:
         path = output / "metadata.json"
         if path.exists() and json.loads(path.read_text()) != metadata:
             raise ValueError("output already contains a different campaign")
         write_json(path, metadata)
         donors = list(validate_donors([p.resolve() for p in args.reuse_five], metadata, output))
-        run_clamped(bdf, name, 1680, log, collect)
+        run_clamped(bdf, name, args.clock_mhz, log, collect)
 
 
 if __name__ == "__main__":

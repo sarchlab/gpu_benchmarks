@@ -10,6 +10,10 @@ from urllib.request import urlopen
 import ml_dtypes
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import HERE, MODELS, selection
 
 TINY = "https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/"
@@ -125,11 +129,11 @@ def pack(dest, model, precision, weights):
             if precision != "fp8":
                 write(name, w)
                 return
-            # Per-output-channel symmetric E4M3 FNUZ, max finite magnitude 240.
+            # Per-output-channel symmetric E4M3 at the target format’s finite limit.
             w = w.astype(np.float32)
-            scale = np.maximum(np.abs(w).max(axis=1), np.float32(1e-12)) / np.float32(240)
+            scale = np.maximum(np.abs(w).max(axis=1), np.float32(1e-12)) / np.float32(amd.fp8_max())
             write(name + ".scale", scale, np.float32)
-            write(name, w / scale[:, None], ml_dtypes.float8_e4m3fnuz)
+            write(name, w / scale[:, None], amd.fp8_dtype())
 
         def rotary(x):
             if model.benchmark == "tinystories_inference":

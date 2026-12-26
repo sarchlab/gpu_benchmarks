@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -28,7 +29,7 @@ all: $(TARGET)
 
 define build_object
 $(TARGET)_$(1)_k$(2)_$(3).hsaco: $(TARGET).S
-	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=gfx942 \
+	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) \
 	  -DKERNEL=$(TARGET)_$(1)_k$(2)_$(3) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
 	  -DVGPRS=$(call vgprs,$(1),$(2)) $(if $(filter write,$(1)),-DSTORE) \
 	  $(if $(filter device_scope,$(3)),-DDEVICE_SCOPE) -c $$< -o $$(@:.hsaco=.o)
@@ -40,7 +41,7 @@ $(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(eval $(c
 	ld -r -b binary -z noexecstack $< -o $@
 
 $(TARGET): $(TARGET).hip $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
-	$(HIPCC) -O3 -std=c++17 --offload-arch=gfx942 $< $(BLOBS:%=-Wl,%) -o $@
+	$(HIPCC) -O3 -std=c++17 --offload-arch=$(GPUBENCH_ARCH) $< $(BLOBS:%=-Wl,%) -o $@
 check-isa: $(HSACOS)
 	python3 ../../../tests/memory_level_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else

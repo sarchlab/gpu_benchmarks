@@ -94,33 +94,38 @@ Each benchmark declares its parameters in `params.json`; the sweep is structured
 ### Notes for MI300X data collection
 
 **Collect the ROCm Tier 1 and Tier 2 calibration suite.** From a checkout on a Linux
-ROCm host with the [build prerequisites](#prerequisites), Go 1.24+, Python 3,
-`rocprofv3`, `amd-smi`, and access to set and restore the GPU clock, run:
+ROCm host with the [build prerequisites](#prerequisites), Go 1.24+, Python 3.10+,
+the [wave-clock dependencies](docs/amd_wave_clock.md#running), `amd-smi`,
+and access to set and restore the GPU clock, run:
 
 ```sh
 python3 scripts/collect_rocm.py --output dispatch-collection
 ```
 
-On MI300X the [compact calibration set](docs/mi300x_selection.md) selects
+On MI300X and MI355X the [compact calibration set](docs/mi300x_selection.md) selects
 34,468 of 40,885 Tier 1 and 2 configurations. Pass `--full` for all declared
 configurations. Add `--include-cache-lines` for the separate cache-line stride
-sweeps. Other GPUs retain the full declared set.
+sweeps.
 
-The script builds the benchmarks and runs **seven independent processes per configuration** under
-`rocprofv3 --kernel-trace`. Calibration skips the independent 768 MiB
+The script builds the benchmarks and runs **five independent processes per
+configuration**. The [AMD hardware-clock protocol](docs/amd_wave_clock.md)
+pairs physical launches by position and takes their median duration. Each
+duration spans the earliest wave start to the latest wave end. Save the
+clocked code objects with the result for replay. To use the legacy profiler
+in a separate campaign, set `GPUBENCH_TIMER=rocprofv3`.
+Calibration skips the independent 768 MiB
 vector-add warmer so it does not disturb the state left by input setup. No
 target workload is replayed for clock warmup. The scalar/vector pointer chases retain
 their intentional chain primers. All algorithm stages and the original trace
 CSVs, including repeated launches, primers and any scratch warmers, are preserved.
-The wide and sustained bandwidth wrappers keep their own profiler trace.
-Timing uses dispatch timestamps without performance counters or ATT.
+The wide and sustained bandwidth wrappers use the selected timer.
+Individual wave timestamps are discarded after reduction.
 Full ROCm calibration skips the CPU reference and result comparison by default.
 Pass `--cpu-verify on` to run them. Direct benchmark runs still verify by
 default. Both modes retain the GPU workload, required host computations, HIP
 error checks, and trace validation. The collection records the selected mode
 in `collection/collection.json`. Resume with the same mode and benchmark
-sources. For an interrupted v1.3.1 campaign, finish on that checkout, or use
-a new output directory for a v1.3.2 timing campaign.
+sources. Use a new output directory when changing timing methods.
 
 On a multi-GPU host, supply `--gpu HIP_INDEX` with device visibility masks
 unset. The script resolves that index to its PCI address, exposes only that
@@ -143,7 +148,8 @@ and CPU verification mode to match.
 Use a different output directory to repeat a campaign from scratch. Individual failures are retained in the run log; remaining cases
 continue and the command exits nonzero if any repetition failed. Send the whole
 **dispatch-collection/** directory, including the clock log and the `collection/`
-subdirectory with `collection.json`, `plan.json`, `runs.jsonl` and `dispatch/`.
+subdirectory with `collection.json`, `plan.json`, `runs.jsonl`, `dispatch/`,
+`medians.jsonl` and the `objects/` directory.
 
 For separate collection across any of the five ROCm tiers, use
 `go run ./cmd/gpubench collect-dispatches --output all-tier-dispatches`.
@@ -221,7 +227,7 @@ Observed on AMD Developer Cloud "AMD Instinct MI300X VF" instances (ROCm 10.2.0)
 
 - **Cap and record the GPU core clock.** The v1.1 reference timings were taken at about 1680 MHz, while these instances run at 2100 MHz by default; compute-bound kernels are 1.25 times faster at 2100 MHz and memory-bound kernels about the same. Before collecting, run `amd-smi set -L sclk max 1680` and check that every `GFX_n` in `amd-smi metric --clock` shows that limit. Afterwards run `amd-smi set -L sclk max 2100` and write `auto` back to `/sys/class/drm/card*/device/power_dpm_force_performance_level`. Keep the cap value and a clock log (`amd-smi metric --clock`, or `freq1_input` under the card's `hwmon` directory) with the data.
 - **Without a cap the clock depends on load:** about 130 MHz idle, 2100 MHz with one wavefront, about 1930 MHz with the whole GPU busy at its 750 W power cap, and the kernel that follows the warmer is slower for roughly its first millisecond.
-- **Not every dispatch is the measurement.** Time kernels with `rocprofv3 --kernel-trace`. `pointer_chasing_scalar` launches `pointer_chase_kernel` twice, and `pointer_chasing_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
+- **Only selected dispatches are measured.** The following describes historical profiler traces. `pointer_chasing_scalar` launches `pointer_chase_kernel` twice, and `pointer_chasing_vector` launches `vector_pointer_chase_kernel` twice. For either benchmark the first dispatch primes the chain and the second is timed. `bench_warmer_kernel` and `__amd_rocclr_fillBufferUnAligned` are never the measurement.
 - **Clear stray `BENCH_PARAM_*` variables** from the shell first; a benchmark reads all of them, including parameters the sweep does not set.
 
 ---

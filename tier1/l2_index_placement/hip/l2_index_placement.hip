@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 #include "placement.h"
 
@@ -232,8 +233,7 @@ int main(int argc, char **argv) {
     hipDeviceProp_t prop;
     CHECK(hipGetDevice(&device));
     CHECK(hipGetDeviceProperties(&prop, device));
-    if (std::strncmp(prop.gcnArchName, "gfx942", 6) ||
-        (prop.gcnArchName[6] && prop.gcnArchName[6] != ':')) fail("requires gfx942");
+    if (!bench_cdna_arch(prop.gcnArchName)) fail("requires gfx942 or gfx950");
 
     Run run(device, layout, warm == "true");
     std::mt19937 random(seed);

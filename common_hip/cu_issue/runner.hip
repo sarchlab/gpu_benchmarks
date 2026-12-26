@@ -1,3 +1,4 @@
+#include "../cdna_arch.h"
 #include "../bench_timing.h"
 #include "layout.h"
 
@@ -63,9 +64,8 @@ static int run(Case c)
     hipDeviceProp_t prop;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, device));
-    if (std::strncmp(prop.gcnArchName, "gfx942", 6) != 0 ||
-        (prop.gcnArchName[6] != 0 && prop.gcnArchName[6] != ':'))
-        throw std::runtime_error("CU issue benchmarks require gfx942");
+    if (!bench_cdna_arch(prop.gcnArchName))
+        throw std::runtime_error("CU issue benchmarks require gfx942 or gfx950");
     hipModule_t module;
     hipFunction_t kernel;
     const auto symbol = c.symbol();

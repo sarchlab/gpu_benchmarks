@@ -9,6 +9,10 @@ import struct
 import subprocess
 import tempfile
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import HERE
 from compile_ops import unpack
 
@@ -47,7 +51,7 @@ def extract(library, folder, solutions):
 
     needed = {sol["kernel"] for sol in solutions.values()}
     objects = {}
-    for path in sorted(library.glob("TensileLibrary_*_Alik_Bljk_Cijk_Dijk_gfx942.co")):
+    for path in sorted(library.glob(f"TensileLibrary_*_Alik_Bljk_Cijk_Dijk_{amd.target()}.co")):
         if not needed:
             break
         if not path.name.startswith(("TensileLibrary_HH_HH_", "TensileLibrary_BB_BB_")):
@@ -74,7 +78,7 @@ def select(bundle):
     archive = bundle/"lt.tsv"
     with tempfile.TemporaryDirectory() as tmp:
         tool = Path(tmp)/"select_lt"
-        subprocess.run(["hipcc", "--offload-arch=gfx942", "-std=c++17", "-O2",
+        subprocess.run(["hipcc", f"--offload-arch={amd.target()}", "-std=c++17", "-O2",
                         str(HERE/"select_lt.hip"), "-Wl,--export-dynamic",
                         "-lhipblaslt", "-lrocprofiler-sdk", "-o", str(tool)], check=True)
         with shapes.open() as source, archive.open("w") as out:
@@ -92,7 +96,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bundle", type=Path, required=True)
     ap.add_argument("--from-tsv", action="store_true", help="reuse the bundle's unmodified Lt selection log")
-    ap.add_argument("--library", type=Path, default=Path("/opt/rocm/lib/hipblaslt/library/gfx942"))
+    ap.add_argument("--library", type=Path, default=Path("/opt/rocm/lib/hipblaslt/library") / amd.target())
     args = ap.parse_args()
     if not args.from_tsv:
         select(args.bundle)

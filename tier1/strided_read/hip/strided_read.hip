@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 #include "../../../common_hip/strided_lines.h"
 #include "../../../common_hip/strided_page.h"
@@ -134,9 +135,9 @@ int main()
     hipDeviceProp_t properties;
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&properties, device));
     const char *arch = properties.gcnArchName;
-    if (strncmp(arch, "gfx942", 6) != 0 || (arch[6] != '\0' && arch[6] != ':')) {
+    if (!bench_cdna_arch(arch)) {
         fprintf(stderr, "Detected architecture %s\n", arch);
-        fail("strided_read requires gfx942");
+        fail("strided_read requires gfx942 or gfx950");
     }
 
     hipModule_t module;

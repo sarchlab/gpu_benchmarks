@@ -6,6 +6,7 @@ on:
       - 'tier2/shoc_stencil2d/hip/cpu_reference.h'
       - 'common_hip/**'
       - 'tests/dispatch_variants_isa.py'
+      - 'tests/amd_wave_clock_isa.py'
       - '.github/workflows/dispatch-variants-gfx942.yml'
   push:
     branches: [main]
@@ -27,4 +28,18 @@ jobs:
               exit 1
             fi
             grep -Fx "dispatch_variants: BENCH_PARAM_${setting%=*}" /tmp/rejected
+          done
+      - name: Build the ROCr tool and check clock probes on CDNA3 and CDNA4
+        env:
+          GPUBENCH_LLVM: /opt/rocm/lib/llvm/bin
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libssl-dev python3-pyelftools python3-msgpack
+          g++ -std=c++17 -fPIC -shared -pthread -Wl,-z,defs -Wall -Wextra \
+            -I/opt/rocm/include common_hip/wave_clock/tool.cpp \
+            -L/opt/rocm/lib -lhsa-runtime64 -lcrypto -o /tmp/wave-clock.so
+          for arch in gfx942 gfx950; do
+            make -C tier1/dispatch_variants/hip clean
+            make -C tier1/dispatch_variants/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" all
+            python3 tests/amd_wave_clock_isa.py tier1/dispatch_variants/hip/dispatch_variants.hsaco "$arch"
           done

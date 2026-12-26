@@ -1,0 +1,152 @@
+"""CPU protocol tests. No ROCm installation or GPU is needed."""
+import csv
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT/'common_hip/wave_clock'
+sys.path[:0] = [str(TOOL), str(ROOT/'scripts')]
+import collect
+from reduce import reduce
+from export_dispatch_reference import export
+import amd_dispatch as amd
+
+
+class WaveClock(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.objects = self.root/'objects'
+        self.objects.mkdir()
+        env = patch.dict(os.environ, GPUBENCH_CLOCK_OBJECTS=str(self.objects),
+                         GPUBENCH_ARCH='gfx942', GPUBENCH_CLOCK_HOST_TRANSFERS='0')
+        env.start()
+        self.addCleanup(env.stop)
+        self.generator = 'b'*64
+
+    def image(self, name, body):
+        sha = hashlib.sha256(body).hexdigest()
+        info = dict(generator=self.generator, descriptor=64, arch='gfx942', kernel=name,
+                    symbol=name+'.kd', abi='wave-clock-v1', sha256=sha, original_size=20,
+                    trailer_offset=32, kernarg_size=64, copy_size=20, alignment=16,
+                    storage='cpu-fine-grained-kernarg', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
+        (self.objects / (sha+'.hsaco')).write_bytes(body)
+        (self.objects / (sha+'.json')).write_text(json.dumps(info))
+        source = info['source_sha256']
+        (self.objects / f'{source}-64-{self.generator}.idx').write_text(
+            f'{source} 64 gfx942 {self.generator} {sha} 20 20 32 64 16 {name}.kd\n')
+        return sha
+
+    def convert(self, directory, events):
+        lines = [f'{i} 2 3 64 1 1 64 1 1 {start} {end} {sha} 0 512'
+                 for i, (start, end, sha) in enumerate(events, 1)]
+        (directory/'kernel.trace').write_text('\n'.join([*reversed(lines), f'complete {len(lines)}']))
+        path = directory/'clock_kernel_trace.csv'
+        collect.convert(directory, self.objects, path, self.root, self.generator)
+        return path
+
+    def campaign(self, name, series):
+        plan = [dict(case=1, benchmark=name, axis='n', x=3, parameters=dict(vector_add_warmup='false'))]
+        (self.root/'plan.json').write_text(json.dumps(plan))
+        (self.root/'collection.json').write_text(json.dumps(dict(schema_version=1, timer='wave-clock', repetitions=5)))
+        runs = []
+        for rep in range(1, 6):
+            dest = self.root / str(rep)
+            dest.mkdir()
+            path = self.convert(dest, series(rep))
+            runs.append(dict(case=1, rep=rep, status='ok', trace_dir=str(rep), traces=[path.name]))
+        (self.root/'runs.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in runs))
+        return path
+
+    def test_repeated_names_and_export(self):
+        a, b = self.image('step', b'one'), self.image('step', b'two')
+        sig = ['step', 64, 1, 1, 64, 1, 1]
+        template = self.root/'template.json.gz'
+        series = [dict(benchmark='foo', sample='foo', kind='full', axis='n', parameters={},
+                       cases=[dict(case=5, x=3, args=[], launches=[[*sig, 0], [*sig, 0]])])]
+        template.write_bytes(gzip.compress(json.dumps(dict(series=series)).encode()))
+        path = self.campaign('foo', lambda rep: [(1, 1+rep, a), (100, 200-rep, b)])
+        reduce(self.root)
+        output = [json.loads(line) for line in (self.root/'medians.jsonl').read_text().splitlines()]
+        self.assertEqual([(r['launch'], r['duration_ns']) for r in output], [(1, 30), (2, 970)])
+        result = export(self.root, [template])['series'][0]['cases'][0]
+        self.assertEqual(result['launches'], [[*sig, 30], [*sig, 970]])
+        self.assertEqual([r['object_sha256'] for r in result['replay']], [a, b])
+        self.assertEqual(result['replay'][0]['source_sha256'], hashlib.sha256(b'oneorig').hexdigest())
+        self.assertEqual(result['replay'][1]['group_segment_size'], 512)
+        with path.open() as f:
+            row = next(csv.DictReader(f))
+        self.assertNotIn('Start_Timestamp', row)
+        with self.assertRaises(ValueError):
+            amd.timing(dict(row, End_Timestamp='10'))
+        original = path.read_text()
+        for invalid in [original.replace(a, b), original.replace('step', 'wrong'),
+                        original.replace(row['Source_SHA256'], '0'*64),
+                        original.replace('Duration_ns', 'Start_Timestamp')]:
+            path.write_text(invalid)
+            with self.assertRaises(ValueError):
+                export(self.root, [template])
+            with self.assertRaises(ValueError):
+                reduce(self.root)
+        path.write_text(original)
+        (self.objects / (a+'.hsaco')).write_bytes(b'corrupt')
+        with self.assertRaises(ValueError):
+            reduce(self.root)
+
+    def test_dma(self):
+        with self.assertRaises(ValueError):
+            self.convert(self.root, [])
+        os.environ['GPUBENCH_CLOCK_HOST_TRANSFERS'] = '1'
+        self.campaign('pcie_bandwidth', lambda rep: [])
+        for i in range(1, 6):
+            event = dict(type='kernel', name='memcpy_bidir', time_ms=i*.001)
+            (self.root / str(i) / 'benchmark.jsonl').write_text(json.dumps(event))
+        reduce(self.root)
+        row = json.loads((self.root/'medians.jsonl').read_text())
+        self.assertEqual((row['timer'], row['duration_ns']), ('transfer', 3000))
+
+    def test_runtime_copy_is_a_kernel(self):
+        image = self.image('__amd_rocclr_copyBuffer', b'copy')
+        self.campaign('memory_bandwidth', lambda rep: [(10, 14+rep, image)])
+        reduce(self.root)
+        row = json.loads((self.root/'medians.jsonl').read_text())
+        self.assertEqual((row['timer'], row['duration_ns'], row['object_sha256']),
+                         ('wave-clock', 70, image))
+
+    def test_marker_order(self):
+        start = self.image('lt_begin', b'begin')
+        target = self.image('kernel', b'kernel')
+        end = self.image('lt_end', b'end')
+        self.convert(self.root, [(10, 14, start), (14, 20, target), (25, 30, end)])
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            self.convert(self.root, [(10, 14, start), (13, 20, target), (25, 30, end)])
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            self.convert(self.root, [(10, 14, start), (14, 26, target), (25, 30, end)])
+        with self.assertRaisesRegex(ValueError, 'incomplete'):
+            self.convert(self.root, [(10, 14, start)])
+
+    def test_protocol(self):
+        dispatches = [dict(benchmark=k, case=4, launch=1, episode=1, repetition=r, duration_ns=i*100+r)
+                      for i, k in enumerate(('a', 'b')) for r in range(1, 6)]
+        keys = ('benchmark', 'case', 'launch')
+        self.assertEqual([g['duration_ns'] for g in amd.medians(dispatches, keys, 5)], [3, 103])
+        with self.assertRaises(ValueError):
+            list(amd.medians(dispatches[:-1], keys, 5))
+
+    def test_measure(self):
+        exe = self.root/'measure'
+        subprocess.run(['c++', '-std=c++17', '-I', TOOL, ROOT/'tests/amd_wave_clock.cpp', '-o', exe], check=True)
+        subprocess.run([exe], check=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

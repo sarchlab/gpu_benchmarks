@@ -15,6 +15,7 @@ from export_dispatch_reference import key
 
 
 class BlockTest(unittest.TestCase):
+    @patch.dict("os.environ", {"GPUBENCH_TIMER": "rocprofv3"})
     def test_profiler_stdout_is_not_benchmark_stdout(self):
         with tempfile.TemporaryDirectory() as tmp, patch("collect_block_handoff.BENCH", Path(tmp)):
             for name, script in (

@@ -1,3 +1,4 @@
+#include "../../../common_hip/cdna_arch.h"
 #include "../../../common_hip/bench_timing.h"
 
 #include <cstdint>
@@ -60,9 +61,8 @@ int main()
     hipDeviceProp_t props;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&props, device));
-    if (strncmp(props.gcnArchName, "gfx942", 6) != 0 ||
-        (props.gcnArchName[6] && props.gcnArchName[6] != ':'))
-        fail("xcd_line_handoff requires gfx942");
+    if (!bench_cdna_arch(props.gcnArchName))
+        fail("xcd_line_handoff requires gfx942 or gfx950");
 
     hipModule_t module;
     hipFunction_t produce, consume;

@@ -46,9 +46,8 @@ static int block_handoff()
     hipDeviceProp_t props;
     BENCH_TIMING_CHECK(hipGetDevice(&device));
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&props, device));
-    if (std::string(props.gcnArchName).substr(0, 6) != "gfx942" ||
-        (props.gcnArchName[6] && props.gcnArchName[6] != ':'))
-        fail("block_handoff requires gfx942");
+    if (!bench_cdna_arch(props.gcnArchName))
+        fail("block_handoff requires gfx942 or gfx950");
 
     const std::string suffix = diagnostic ? "_diag" : "";
     const std::string first = std::string("xcd_block_producer_") + producer_op + suffix;

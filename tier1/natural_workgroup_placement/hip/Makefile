@@ -1,3 +1,4 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= auto
 ifeq ($(PLATFORM),auto)
   ifneq ($(wildcard /opt/rocm),)
@@ -11,7 +12,7 @@ TARGET := natural_workgroup_placement
 COMMON := ../../../common_hip
 ROCM_PATH ?= /opt/rocm
 HIPCC ?= $(ROCM_PATH)/bin/hipcc
-FLAGS := -O3 --offload-arch=gfx942 -I$(COMMON)
+FLAGS := -O3 --offload-arch=$(GPUBENCH_ARCH) -I$(COMMON)
 HEADERS := $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 
 .PHONY: all clean

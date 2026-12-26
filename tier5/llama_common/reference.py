@@ -6,6 +6,10 @@ from pathlib import Path
 import ml_dtypes
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
+import amd_dispatch as amd
+
 from cases import MODELS, selection
 
 
@@ -38,9 +42,9 @@ def predict(bundle, case, sequence=0, trace=False):
         key = prefix + name
         shape = (n, x.shape[1])
         if fp8:
-            scale = np.maximum(np.abs(x).max(axis=1, keepdims=True), np.float32(1e-12)) / 240
-            quantized = (x/scale).astype(ml_dtypes.float8_e4m3fnuz).astype(np.float32)
-            weight = read(key, shape, ml_dtypes.float8_e4m3fnuz)
+            scale = np.maximum(np.abs(x).max(axis=1, keepdims=True), np.float32(1e-12)) / amd.fp8_max()
+            quantized = (x/scale).astype(amd.fp8_dtype()).astype(np.float32)
+            weight = read(key, shape, amd.fp8_dtype())
             return store((quantized @ weight.T) * (scale * read(key+".scale", (n,), np.float32)), name)
         return store(x @ read(key, shape).T, name)
 

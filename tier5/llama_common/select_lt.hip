@@ -1,6 +1,7 @@
 // Build-only MI300X selector. The ROCprofiler SDK reports the module launch
 // performed by this process's own hipblasLtMatmul. Measure separately with
 // generate.hip, without API tracing, allocation or library heuristics.
+#include "../../common_hip/cdna_arch.h"
 #include <hip/hip_runtime.h>
 #include <hipblaslt/hipblaslt.h>
 #include <rocprofiler-sdk/rocprofiler.h>
@@ -180,7 +181,7 @@ int main() try {
     if (!initialized) CHECK(rocprofiler_force_configure(rocprofiler_configure));
     hipDeviceProp_t gpu{};
     CHECK(hipGetDeviceProperties(&gpu, 0));
-    if (std::strncmp(gpu.gcnArchName, "gfx942", 6)) throw std::runtime_error("requires gfx942");
+    if (!bench_cdna_arch(gpu.gcnArchName)) throw std::runtime_error("requires gfx942 or gfx950");
     hipblasLtHandle_t handle{};
     CHECK(hipblasLtCreate(&handle));
     std::string dt;

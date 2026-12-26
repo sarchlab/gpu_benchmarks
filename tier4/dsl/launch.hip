@@ -1,4 +1,5 @@
 // The measured kernels are loaded from the compiler artifacts, never recompiled here.
+#include "../../common_hip/cdna_arch.h"
 #include "../../common_hip/bench_warmup.h"
 #include <cstring>
 
@@ -9,8 +10,8 @@ extern "C" {
 void check_device() {
     hipDeviceProp_t props{};
     BENCH_WARMUP_CHECK(hipGetDeviceProperties(&props, 0));
-    if (std::strncmp(props.gcnArchName, "gfx942", 6) != 0 || props.warpSize != 64) {
-        std::fputs("Requires gfx942 wave64\n", stderr);
+    if (!bench_cdna_arch(props.gcnArchName) || props.warpSize != 64) {
+        std::fputs("Requires gfx942 or gfx950 wave64\n", stderr);
         std::exit(EXIT_FAILURE);
     }
     if (bench_vector_add_warmup()) bench_warmer_init();

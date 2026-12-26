@@ -1,6 +1,10 @@
+GPUBENCH_ARCH ?= gfx942
 PLATFORM ?= rocm
 HIPCC ?= hipcc
-HIPFLAGS ?= -O3 --offload-arch=gfx942
+HIPFLAGS ?= -O3 --offload-arch=$(GPUBENCH_ARCH)
+ifeq ($(GPUBENCH_ARCH),gfx950)
+  HIPFLAGS += -DGPUBENCH_GFX950
+endif
 COMMON := ../aiter_common
 .PHONY: all clean object
 ifeq ($(PLATFORM),cuda)

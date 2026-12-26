@@ -71,7 +71,12 @@ class TestLlama(unittest.TestCase):
                 (folder / "example.json").write_text(json.dumps(weights))
                 (folder / "plans" / "0.json").write_text(json.dumps(dict(buffers=[weights])))
                 out = folder / "output"
-                collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
+                with patch("collect.subprocess.check_output", return_value="clock-tool-version\n"):
+                    collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
+                provenance = json.loads((out / "run.json").read_text())
+                self.assertEqual(provenance["profiler"], "clock-tool-version")
+                self.assertIn("plan.py", provenance["sources"])
+                self.assertIn("../../common_python/amd_dispatch.py", provenance["sources"])
                 self.assertIs(json.loads((out / "run.json").read_text())["vector_add_warmup"], mode)
                 self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
                 self.assertIs(paired.call_args.kwargs["warmup"], mode)

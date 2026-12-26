@@ -48,7 +48,7 @@ all: $(TARGET)
 # it in a host object, and link it into the host program, which loads it with
 # hipModuleLoadData. The object goes straight to the linker (-Wl) because
 # hipcc treats every input file as HIP source.
-$(TARGET): $(SRC) loop_wait_host.h $(KERNELS).S $(KERNELS).h $(COMMON)/gfx942_loop_kernels.h $(COMMON)/gfx942_loop_host.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(SRC) loop_wait_host.h $(KERNELS).S $(KERNELS).h $(COMMON)/gfx942_loop_kernels.h $(COMMON)/gfx942_loop_host.h $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(ROCM_LLVM)/clang -x assembler-with-cpp --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -c $(KERNELS).S -o $(KERNELS).o
 	$(ROCM_LLVM)/ld.lld -shared $(KERNELS).o -o $(KERNELS).hsaco
 	ld -r -b binary -z noexecstack $(KERNELS).hsaco -o $(KERNELS)_blob.o

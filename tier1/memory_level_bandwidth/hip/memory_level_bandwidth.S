@@ -4,6 +4,11 @@
 // at the range end. BURST instructions form a tile followed by s_waitcnt
 // vmcnt(0). With DEVICE_SCOPE the payload accesses carry sc1 (device scope):
 // loads then miss the CU's vector L1, and stores write through L2.
+#ifdef GPUBENCH_GFX950
+#define LDS_BYTES 163840
+#else
+#define LDS_BYTES 65536
+#endif
 #ifdef DEVICE_SCOPE
 #define POLICY sc1
 #else
@@ -118,8 +123,8 @@ KERNEL:
     .section .rodata,"a",@progbits
     .p2align 6
     .amdhsa_kernel KERNEL
-        // The full 64 KiB LDS allocation limits each CU to one workgroup.
-        .amdhsa_group_segment_fixed_size 65536
+        // Reserving all LDS limits each CU to one workgroup.
+        .amdhsa_group_segment_fixed_size LDS_BYTES
         .amdhsa_private_segment_fixed_size 0
         .amdhsa_kernarg_size 32
         .amdhsa_user_sgpr_kernarg_segment_ptr 1
@@ -145,7 +150,7 @@ amdhsa.kernels:
       - { .name: unused, .offset: 28, .size: 4, .value_kind: by_value }
     .kernarg_segment_size: 32
     .kernarg_segment_align: 8
-    .group_segment_fixed_size: 65536
+    .group_segment_fixed_size: LDS_BYTES
     .private_segment_fixed_size: 0
     .sgpr_count: 32
     .vgpr_count: VGPRS

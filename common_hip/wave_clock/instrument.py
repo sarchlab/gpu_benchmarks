@@ -152,6 +152,9 @@ def probes(arch, kernel, desc, ins, trailer_offset):
         compact_regs = sg
         sg = 24
     elif sg + 8 > 102:
+        # Indexed VGPR operands can reach beyond the last named register.
+        check(not any(op.startswith(('v_movrel', 's_set_gpr_idx_')) for op in ins.values()),
+              'indexed VGPR access prevents lane save')
         vg = max(vg, register_count(ins, 'v'))
         check(vg < 256 and not kernel.get('.agpr_count') and
               not register_count(ins, 'a'), 'no spare probe registers')
@@ -342,6 +345,8 @@ def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, t
           'unsupported assembly kernel name')
     check(not any(s['sh_size'] and s['sh_type'] in ('SHT_REL', 'SHT_RELA')
                   for s in elf.iter_sections()), 'assembly entry depends on relocations')
+    check(not any(s['sh_size'] and s.name in ('.data', '.bss')
+                  for s in elf.iter_sections()), 'assembly image contains mutable storage')
     ds = elf.get_section_by_name('.dynsym')
     check(elf.get_section_by_name('.rodata')['sh_size'] ==
           64 * sum(1 for s in ds.iter_symbols() if s.name.endswith('.kd')),
@@ -410,7 +415,7 @@ def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, t
 
 
 def constant_ranges(elf):
-    """ELF offsets eligible for the benchmark's synchronous ToSymbol updates."""
+    """ELF virtual addresses (st_value) eligible for the benchmark's synchronous ToSymbol updates."""
     section = elf.get_section_by_name('.rodata')
     index = elf.get_section_index('.rodata')
     if section is None or not section['sh_flags'] & 2:  # SHF_ALLOC

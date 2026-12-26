@@ -99,6 +99,10 @@ the Tier 3 helper. Keep the generated images and compiler version record.
 python3 compile_ops.py --bundle "$BUNDLE"
 ```
 
+Existing v1.4 gfx942 plans can be replayed directly with matching inputs.
+Before regenerating plans for an older FP8 bundle, rerun `compile_ops.py`
+as above. The FP8 operator signature now records the target format.
+
 For a nonempty `shapes.txt`, run the following selection step on the target GPU
 with matching hipBLASLt, hipcc and ROCprofiler SDK development files
 and Python zstandard and pyelftools. The selector subscribes to HIP module-launch

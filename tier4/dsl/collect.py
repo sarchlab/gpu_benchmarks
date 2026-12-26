@@ -1,4 +1,4 @@
-"""Resume complete groups of validated MI300X kernel-trace samples."""
+"""Resume complete groups of validated AMD kernel samples."""
 import argparse
 import json
 import os

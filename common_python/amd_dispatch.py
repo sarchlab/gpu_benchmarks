@@ -14,9 +14,13 @@ IDENTITY = ('object_sha256', 'source_sha256', 'kernel_symbol', 'gpu_arch',
 
 
 def timer():
-    name = os.getenv('GPUBENCH_TIMER', 'wave-clock')
+    name = os.getenv('GPUBENCH_TIMER') or 'wave-clock'
     if name not in ('wave-clock', 'rocprofv3'):
         raise ValueError('GPUBENCH_TIMER must be wave-clock or rocprofv3')
+    if name == 'wave-clock':
+        archive = os.getenv('GPUBENCH_CLOCK_OBJECTS')
+        if archive and not Path(archive).is_absolute():
+            raise ValueError('GPUBENCH_CLOCK_OBJECTS must be an absolute path')
     return name
 
 
@@ -32,7 +36,7 @@ def target():
 
 
 def objects(output):
-    return Path(os.getenv('GPUBENCH_CLOCK_OBJECTS', output / 'objects')).resolve()
+    return Path(os.getenv('GPUBENCH_CLOCK_OBJECTS') or output / 'objects').resolve()
 
 
 def order(row):

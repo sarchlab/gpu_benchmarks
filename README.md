@@ -208,8 +208,11 @@ python3 scripts/export_dispatch_reference.py dispatch-collection/collection \
 ```
 
 Use the resulting file with the release calibration workflow script's
-`--reference` option. The exporter computes each launch ordinal’s median of
-the independent `End_Timestamp - Start_Timestamp` values in nanoseconds. It
+`--reference` option. For each launch ordinal the exporter takes the median
+of `Duration_ns` in a wave-clock campaign, or of
+`End_Timestamp - Start_Timestamp` in a legacy profiler campaign. Keep
+the [object archive](docs/amd_wave_clock.md#replay-and-files) with the
+clocked reference so the simulator can replay the same binary. The exporter
 checks launch names, geometry and order, retains separate same-name launches,
 and excludes the first (primer) launch for scalar/vector pointer chasing.
 Each exported case records whether the raw trace showed a vector-add warmer

@@ -39,7 +39,7 @@ $(HSACOS): $(TARGET).S $(COMMON)/strided_tile.inc
 	ld -r -b binary -z noexecstack $< -o $@
 
 # hipcc treats every input file as HIP source, so the blobs go to the linker.
-$(TARGET): $(TARGET).hip store_layout.h $(BLOBS) $(COMMON)/strided_lines.h $(COMMON)/strided_page.h $(COMMON)/strided_tile.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(TARGET).hip store_layout.h $(BLOBS) $(COMMON)/strided_lines.h $(COMMON)/strided_page.h $(COMMON)/strided_tile.h $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $(TARGET).hip $(BLOBS:%=-Wl,%) -o $@
 
 check-isa: $(HSACOS) $(TARGET)

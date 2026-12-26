@@ -27,7 +27,7 @@ $(HSACOS): $(SUITE)/build_asm.py $(SUITE)/kernels.S params.json
 $(BLOBS): $(HSACOS)
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(SUITE)/runner.hip $(SUITE)/layout.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(SUITE)/runner.hip $(SUITE)/layout.h $(BLOBS) $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) -DFAMILY='"$(TARGET)"' -DBLOB=_binary_$(TARGET)_hsaco_start $< -Wl,$(BLOBS) -o $@
 
 check-isa: $(HSACOS)

@@ -221,6 +221,14 @@ func TestClockedDispatchPlan(t *testing.T) {
 			t.Errorf("accepted invalid subset %v", bad)
 		}
 	}
+	t.Setenv("GPUBENCH_CLOCK_OBJECTS", "relative")
+	if _, _, err := dispatchProfiler("repo"); err == nil {
+		t.Fatal("relative object archive accepted")
+	}
+	t.Setenv("GPUBENCH_CLOCK_OBJECTS", t.TempDir())
+	if _, _, err := dispatchProfiler("repo"); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GPUBENCH_TIMER", "unknown")
 	if _, _, err := dispatchProfiler("repo"); err == nil {
 		t.Fatal("unknown timer did not fail")

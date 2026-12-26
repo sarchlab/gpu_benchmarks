@@ -9,7 +9,7 @@ BLOBS := $(TARGET)_blob.o
 .PHONY: all clean check-isa
 ifeq ($(PLATFORM),rocm)
 all: $(TARGET)
-$(TARGET): $(TARGET).hip $(BLOBS) $(COMMON)/gfx942_diagnostic.h $(COMMON)/bench_timing.h \
+$(TARGET): $(TARGET).hip $(BLOBS) $(COMMON)/gfx942_diagnostic.h $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h \
            $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	hipcc -std=c++17 -O3 --offload-arch=$(GPUBENCH_ARCH) $< -Wl,$(BLOBS) -o $@
 $(BLOBS): $(HSACOS)

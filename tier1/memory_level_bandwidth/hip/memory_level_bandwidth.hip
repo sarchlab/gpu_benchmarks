@@ -65,7 +65,7 @@ int main()
     const std::string op = setting("operation", "read", {"read", "write"});
     const std::string policy = setting("cache_policy", "default", {"default", "device_scope"});
     const uint32_t groups = std::stoul(setting("workgroups", "8",
-        {"1", "8", "32", "64", "96", "128", "160", "224", "304"}));
+        {"1", "8", "32", "64", "96", "128", "160", "224", "256", "304"}));
     const uint32_t mib = std::stoul(setting("working_set_mib", "24",
         {"2", "4", "8", "16", "24", "32", "48", "64", "96", "128", "192", "256", "320", "384", "512"}));
     const uint32_t burst = std::stoul(setting("burst", "8", {"8", "32"}));
@@ -86,6 +86,8 @@ int main()
     BENCH_TIMING_CHECK(hipGetDeviceProperties(&prop, device));
     if (!bench_cdna_arch(prop.gcnArchName))
         fail("memory_level_bandwidth requires gfx942 or gfx950");
+    if (groups == 256 && std::strncmp(prop.gcnArchName, "gfx950", 6))
+        fail("workgroups=256 is the gfx950 full-CU endpoint");
     if (static_cast<uint32_t>(prop.multiProcessorCount) < groups)
         fail("memory_level_bandwidth needs one CU per workgroup");
 

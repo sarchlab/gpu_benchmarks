@@ -30,7 +30,7 @@ all: $(TARGET)
 define build_object
 $(TARGET)_$(1)_k$(2)_$(3).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) \
-	  -DKERNEL=$(TARGET)_$(1)_k$(2)_$(3) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
+	  $(if $(filter gfx950,$(GPUBENCH_ARCH)),-DGPUBENCH_GFX950) -DKERNEL=$(TARGET)_$(1)_k$(2)_$(3) -DBURST=$(2) -DLOG2_BURST=$(call log2,$(2)) \
 	  -DVGPRS=$(call vgprs,$(1),$(2)) $(if $(filter write,$(1)),-DSTORE) \
 	  $(if $(filter device_scope,$(3)),-DDEVICE_SCOPE) -c $$< -o $$(@:.hsaco=.o)
 	$(ROCM_LLVM)/ld.lld -shared $$(@:.hsaco=.o) -o $$@
@@ -40,10 +40,10 @@ $(foreach op,read write,$(foreach k,$(BURSTS),$(foreach p,$(POLICIES),$(eval $(c
 %_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(TARGET).hip $(BLOBS) $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++17 --offload-arch=$(GPUBENCH_ARCH) $< $(BLOBS:%=-Wl,%) -o $@
 check-isa: $(HSACOS)
-	python3 ../../../tests/memory_level_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
+	python3 ../../../tests/memory_level_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(ROCM_LLVM)/llvm-readobj $(GPUBENCH_ARCH) $(HSACOS)
 else
 all $(TARGET) check-isa:
 	@echo "$(TARGET): requires gfx942 or gfx950; skipping PLATFORM=$(PLATFORM)"

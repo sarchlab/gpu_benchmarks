@@ -34,7 +34,7 @@ $(HSACOS): %.hsaco:
 %_blob.o: %.hsaco
 	ld -r -b binary -z noexecstack $< -o $@
 
-$(TARGET): $(TARGET).hip block_handoff.h $(BLOBS) $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(TARGET).hip block_handoff.h $(BLOBS) $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $< $(BLOBS:%=-Wl,%) -o $@
 check-isa: $(HSACOS)
 	python3 ../../../tests/xcd_line_handoff_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)

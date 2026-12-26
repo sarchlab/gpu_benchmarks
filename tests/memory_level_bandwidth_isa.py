@@ -8,12 +8,19 @@ from pathlib import Path
 ADVANCE = ["s_add_u32", "s_addc_u32", "s_cmp_eq_u64", "s_cselect_b64"]
 
 
-def verify(objdump, path):
+def verify(objdump, readobj, arch, path):
     name = path.stem
     match = re.fullmatch(r"memory_level_bandwidth_(read|write)_k(\d+)_(default|device_scope)", name)
     operation, burst, policy = match[1], int(match[2]), match[3]
     opcode = "global_load_dwordx4" if operation == "read" else "global_store_dwordx4"
-    text = subprocess.check_output([objdump, "-d", "--mcpu=gfx942", str(path)], text=True)
+    # These single-entry images start .rodata with the 64-byte KD.
+    info = subprocess.check_output([readobj, "--hex-dump=.rodata", "--notes", str(path)], text=True)
+    expected = {"gfx942":65536, "gfx950":163840}[arch]
+    desc = re.search(r"Hex dump of section '.rodata':\s*0x[0-9a-f]+\s+([0-9a-f]{8})", info, re.I)
+    note = re.findall(r"\.group_segment_fixed_size:\s+(\d+)", info)
+    if not desc or int.from_bytes(bytes.fromhex(desc[1]), "little") != expected or note != [str(expected)]:
+        raise ValueError(f"{name}: expected {expected} bytes of LDS in both descriptor and metadata")
+    text = subprocess.check_output([objdump, "-d", "--mcpu="+arch, str(path)], text=True)
     entry = int(re.search(r"^([a-f\d]+) <" + name + r">:", text, re.M)[1], 16)
     body = text.split(f"<{name}>:", 1)[1].split("s_endpgm", 1)[0]
     found = re.findall(r"^\s*([a-z]\w*)([^/\n]*?)\s*//\s*([a-fA-F\d]+):[^<\n]*(?:<[^>+]*\+0x([a-f\d]+)>)?",
@@ -66,6 +73,8 @@ def verify(objdump, path):
 
 
 if __name__ == "__main__":
-    for filename in sys.argv[2:]:
-        verify(sys.argv[1], Path(filename))
-    print(f"Verified {len(sys.argv) - 2} memory_level_bandwidth code objects")
+    if len(sys.argv) < 5:
+        sys.exit("usage: memory_level_bandwidth_isa.py objdump readobj arch image...")
+    for filename in sys.argv[4:]:
+        verify(*sys.argv[1:4], Path(filename))
+    print(f"Verified {len(sys.argv) - 4} memory_level_bandwidth code objects")

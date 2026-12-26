@@ -136,7 +136,7 @@ def profile(exe, planned, folder, rep, digest, observe, warmup):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
     env.update(BENCH_PARAM_vector_add_warmup=str(warmup).lower(), BENCH_PARAM_verify="true")
-    env.setdefault("GPUBENCH_CLOCK_OBJECTS", str(folder.parent / "objects"))
+    env["GPUBENCH_CLOCK_OBJECTS"] = str(amd.objects(folder.parent))
     command = [amd.profiler(), "--kernel-trace", "--output-format", "csv", "--output-directory",
                str(folder), "--output-file", "trace", "--", str(exe)]
     if observe:

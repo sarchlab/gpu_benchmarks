@@ -176,6 +176,9 @@ def main():
                     object_sha256=hashlib.sha256((BENCH / obj).read_bytes()).hexdigest(),
                     binary_sha256=hashlib.sha256((BENCH / "xcd_line_handoff").read_bytes()).hexdigest())
 
+    if not args.diagnostic:
+        metadata["profiler"] = subprocess.check_output([amd.profiler(), "--version"], text=True).strip()
+
     def collect(sample):
         last = time.monotonic()
         csv_name = "placement" if args.diagnostic else "dispatches"
@@ -223,7 +226,7 @@ def main():
     with campaign_clock_log(output, bdf, name, args.clock_mhz) as log:
         path = output / "metadata.json"
         if path.exists() and json.loads(path.read_text()) != metadata:
-            raise ValueError("resume requires the original binary, object, and mode")
+            raise ValueError("resume requires the original binary, object, profiler and mode")
         path.write_text(json.dumps(metadata, indent=2) + "\n")
         run_clamped(bdf, name, args.clock_mhz, log, collect)
 

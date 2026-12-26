@@ -116,6 +116,8 @@ jobs:
           /tmp/attention-reference
           c++ -std=c++17 tests/aiter_routing_quant_reference.cpp -o /tmp/routing-quant-reference
           /tmp/routing-quant-reference
+          c++ -std=c++17 -DGPUBENCH_GFX950 tests/aiter_routing_quant_reference.cpp -o /tmp/routing-quant-ocp
+          /tmp/routing-quant-ocp
           python3 tests/collect_empty_kernel_fence.py
 
       - name: Check loop-head layout sweep

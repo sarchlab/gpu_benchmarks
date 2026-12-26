@@ -127,6 +127,9 @@ func caseSubset(plan []dispatchCase, ids []int) ([]dispatchCase, error) {
 func dispatchProfiler(root string) (string, string, error) {
 	switch os.Getenv("GPUBENCH_TIMER") {
 	case "", "wave-clock":
+		if objects := os.Getenv("GPUBENCH_CLOCK_OBJECTS"); objects != "" && !filepath.IsAbs(objects) {
+			return "", "", errors.New("GPUBENCH_CLOCK_OBJECTS must be an absolute path")
+		}
 		return filepath.Join(root, "common_hip", "wave_clock", "collect.py"), "wave-clock", nil
 	case "rocprofv3":
 		return "rocprofv3", "rocprofv3 --kernel-trace", nil
@@ -182,6 +185,15 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 		cases, err = caseSubset(cases, selection.caseIDs)
 		if err != nil {
 			return err
+		}
+	}
+	if calibration && os.Getenv("GPUBENCH_ARCH") == "gfx950" {
+		// Apply the full-CU endpoint after the canonical compact exclusions
+		// and case subset so both architectures keep identical case IDs.
+		for _, c := range cases {
+			if c.Benchmark == "memory_level_bandwidth" && formatValue(c.Params["workgroups"]) == "304" {
+				c.Params["workgroups"] = 256
+			}
 		}
 	}
 	if selection.planOnly {

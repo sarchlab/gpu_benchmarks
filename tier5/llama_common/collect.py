@@ -1,4 +1,4 @@
-"""Run independent generation sequences under rocprofv3."""
+"""Run independent generation sequences with the selected AMD timer."""
 import argparse
 import csv
 from hashlib import sha256
@@ -116,7 +116,9 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
         raise ValueError("wave-clock requires odd repeats")
     out.mkdir(parents=True, exist_ok=True)
     run = dict(timer=amd.timer(), arch=amd.target(), vector_add_warmup=warmup, repeats=repeats, plans={}, sources={})
-    for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py"):
+    run["profiler"] = subprocess.check_output([amd.profiler(), "--version"], text=True).strip()
+    for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py",
+                     "plan.py", "../../common_python/amd_dispatch.py"):
         run["sources"][filename] = sha256((HERE/filename).read_bytes()).hexdigest()
     for case in selected:
         key = str(case["id"])

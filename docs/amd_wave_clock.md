@@ -112,7 +112,7 @@ Avoid loading additional HSA tools into clocked runs.
 
 Archive the results together with the **entire object directory**. It
 defaults to `objects/` under the collection unless `GPUBENCH_CLOCK_OBJECTS`
-selects a shared absolute path. Only share an object directory within one
+selects a shared absolute path. Relative overrides are rejected. Only share an object directory within one
 trusted collection and tool version. Treat it as executable content.
 For `collect_rocm.py --output campaign/native`, the default directory is
 `campaign/native/collection/objects`. Other dedicated collectors put it
@@ -140,7 +140,9 @@ those steps.
   Verify the hashes and layout before using a result. Only the selected
   symbol in each output image is intended for replay. If present, the
   trailing index pairs match `constant_ranges` in the JSON and specify
-  eligible read-only symbol offsets in the ELF image and sizes in bytes.
+  the ELF virtual addresses (`st_value`) of eligible read-only symbols
+  relative to the image load base, and their sizes in bytes. Add the
+  load base for each executable when reproducing symbol updates.
 
 Reproduce the workload's synchronous `hipMemcpyToSymbol` writes before the
 corresponding launches. This includes the CFD far-field variables, CUTCP
@@ -184,9 +186,12 @@ selected kernel with its original relative call offsets. Unsupported resource
 layouts, branch ranges, unrecognized images and nonuniform grids fail closed.
 Partial final waves in uniform workgroups are supported. Only one descriptor
 per generated image is valid for dispatch. Other functions may move as the
-instrumenter opens space for the probe. A zero-sized assembly entry must
-be self-contained with only zero words or NOPs after its last exit before
-the next function. When a compiler metadata integer grows, the rewriter can
+instrumenter opens space for the probe. Standalone relinking is limited to known
+self-contained assembly entries with zero symbol size. All PC-relative
+calls must stay inside the copied body. The tool preserves relative offsets
+but cannot prove the targets of arbitrary indirect calls. Nonempty `.data`
+and `.bss` sections are rejected. Only zero words or NOPs may follow the
+last exit before the next function. When a compiler metadata integer grows, the rewriter can
 drop optional annotations for zero spills or `.uniform_work_group_size` to
 fit the original note space. These annotations do not change the launch.
 

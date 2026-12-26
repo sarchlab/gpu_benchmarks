@@ -120,6 +120,16 @@ class WaveClock(unittest.TestCase):
             reduce(self.root)
         self.assertFalse((self.root/'medians.jsonl').exists())
 
+    def test_collector_environment(self):
+        with patch.dict(os.environ, GPUBENCH_TIMER='', GPUBENCH_CLOCK_OBJECTS=''):
+            self.assertEqual(amd.timer(), 'wave-clock')
+            self.assertEqual(amd.objects(self.root), self.objects.resolve())
+        with patch.dict(os.environ, GPUBENCH_TIMER='wave-clock', GPUBENCH_CLOCK_OBJECTS='relative'):
+            with self.assertRaisesRegex(ValueError, 'absolute'):
+                amd.timer()
+            with self.assertRaisesRegex(ValueError, 'absolute'):
+                collect.collect(self.root, ['unused'])
+
     def test_sdma_required(self):
         with patch.dict(os.environ, HSA_ENABLE_SDMA='0'), patch.object(collect, 'build') as build:
             with self.assertRaisesRegex(ValueError, 'HSA_ENABLE_SDMA'):

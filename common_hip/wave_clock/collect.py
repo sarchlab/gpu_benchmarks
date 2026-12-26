@@ -178,7 +178,10 @@ def convert(raw, objects, path, llvm, generator):
 
 def collect(dest, command):
     root = Path(os.getenv('ROCM_PATH', '/opt/rocm')).resolve()
-    objects = Path(os.getenv('GPUBENCH_CLOCK_OBJECTS', dest/'objects')).resolve()
+    archive = os.getenv('GPUBENCH_CLOCK_OBJECTS')
+    if archive and not Path(archive).is_absolute():
+        raise ValueError('GPUBENCH_CLOCK_OBJECTS must be an absolute path')
+    objects = Path(archive or dest/'objects').resolve()
     dest.mkdir(parents=True, exist_ok=True)
     trace = dest / 'clock_kernel_trace.csv'
     if any(dest.glob('*kernel_trace.csv')):

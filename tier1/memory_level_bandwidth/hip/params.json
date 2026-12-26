@@ -13,7 +13,7 @@
   "non_scaling_params": [
     {"name": "operation", "description": "Global dwordx4 loads or stores.", "type": "enum", "default": "read", "values": ["read", "write"]},
     {"name": "cache_policy", "description": "default: payload accesses without cache bits; loads may hit the CU's vector L1. device_scope: payload accesses with sc1; loads miss the vector L1 and stores write through L2.", "type": "enum", "default": "default", "values": ["default", "device_scope"]},
-    {"name": "workgroups", "description": "Workgroups launched, one per CU at most because of the 64 KiB LDS allocation; the number of CUs offered work.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
+    {"name": "workgroups", "description": "Workgroups launched, one per CU at most because each group reserves all LDS. The largest calibration grid is 304 on gfx942 and 256 on gfx950.", "type": "int", "default": 8, "values": [1, 8, 32, 64, 96, 128, 160, 224, 304]},
     {"name": "working_set_mib", "description": "Total bytes swept by all waves, in 1 KiB slabs; each wave owns q or q+1 contiguous slabs.", "type": "int", "default": 24, "values": [2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512]},
     {"name": "burst", "description": "dwordx4 instructions issued between vmcnt(0) waits.", "type": "int", "default": 8, "values": [8, 32]},
     {"name": "vector_add_warmup", "description": "Use the suite vector-add clock and cache warmer before the timed dispatch.", "type": "enum", "default": "false", "values": ["true", "false"]}

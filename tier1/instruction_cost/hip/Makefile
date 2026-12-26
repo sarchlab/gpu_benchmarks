@@ -50,7 +50,7 @@ all: $(TARGET)
 # it in a host object, and link the objects into the host program, which loads
 # one of them with hipModuleLoadData. The objects go straight to the linker
 # (-Wl) because hipcc treats every input file as HIP source.
-$(TARGET): $(SRC) $(KERNELS:=.S) instruction_cost_kernels.h $(COMMON)/gfx942_loop_kernels.h $(COMMON)/gfx942_loop_host.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
+$(TARGET): $(SRC) $(KERNELS:=.S) instruction_cost_kernels.h $(COMMON)/gfx942_loop_kernels.h $(COMMON)/gfx942_loop_host.h $(COMMON)/cdna_arch.h $(COMMON)/bench_timing.h $(COMMON)/bench_warmup.h $(COMMON)/hip_cuda_compat.h
 	set -e; for k in $(KERNELS); do \
 		$(ROCM_LLVM)/clang -x assembler-with-cpp --target=amdgcn-amd-amdhsa -mcpu=$(GPUBENCH_ARCH) -c $$k.S -o $$k.o; \
 		$(ROCM_LLVM)/ld.lld -shared $$k.o -o $$k.hsaco; \

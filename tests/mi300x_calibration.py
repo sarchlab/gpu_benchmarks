@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "gpubench"
@@ -66,6 +67,22 @@ class Selection(unittest.TestCase):
         self.assertEqual(counts["memory_level_bandwidth"], 2636)
         self.assertEqual(counts["shared_mem_bandwidth"], 64)
         self.assertEqual(counts["parboil_cutcp"], 111)
+
+    def test_full_cu_endpoint(self):
+        for args, count in (([], 3240), (["--mi300x-compact"], 2636)):
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx942"):
+                expected = plan("--benchmark", "memory_level_bandwidth", *args)
+            self.assertEqual(len(expected), count)
+            affected = [r for r in expected if r["parameters"]["workgroups"] == 304]
+            self.assertTrue(affected)
+            for row in affected:
+                row["parameters"]["workgroups"] = 256
+            with patch.dict("os.environ", GPUBENCH_ARCH="gfx950"):
+                self.assertEqual(plan("--benchmark", "memory_level_bandwidth", *args), expected)
+                last = affected[-1]
+                subset = plan("--benchmark", "memory_level_bandwidth", *args,
+                              "--case-ids", str(last["case"]))
+                self.assertEqual(subset, [dict(last, case=1, source_case=last["case"])])
 
     def test_dispatch_variants(self):
         variants = ("bare", "unused_args", "same_end", "cp_end", "one_read", "arg_only", "stencil2d_kernel")

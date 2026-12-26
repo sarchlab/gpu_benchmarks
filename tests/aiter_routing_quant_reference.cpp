@@ -5,18 +5,25 @@
 #include <numeric>
 #include <vector>
 
-// Decode the complete positive FNUZ range and search it for the closest value.
+// Decode the full positive finite range independently of the encoder.
+#ifdef GPUBENCH_GFX950
+constexpr int bias = 7, last = 126, max_value = 448;  // OCP 0x7f is NaN
+#else
+constexpr int bias = 8, last = 127, max_value = 240;  // FNUZ
+#endif
 static double decode(int code) {
     const int exponent = code / 8;
-    if (!exponent) return std::ldexp(double(code), -10);
-    return std::ldexp(1.0 + (code%8)/8.0, exponent-8);
+    if (!exponent) return std::ldexp(double(code), -2-bias);
+    return std::ldexp(1.0 + (code%8)/8.0, exponent-bias);
 }
 
 int main() {
+    assert(decode(last) == max_value);
+    assert(reference::fp8_max == max_value);
     for (int x=-17; x<=17; ++x) {
-        const double target = std::abs(x)*240.0/17;
+        const double target = std::abs(x)*double(max_value)/17;
         int closest = 0;
-        for (int i=1; i<128; ++i)
+        for (int i=1; i<=last; ++i)
             if (std::abs(target-decode(i)) < std::abs(target-decode(closest))) closest = i;
         assert(reference::quantized(x, true) == (closest | (x<0 ? 128 : 0)));
         assert(reference::quantized(x, false) == uint8_t(int(x*127.0/17)));

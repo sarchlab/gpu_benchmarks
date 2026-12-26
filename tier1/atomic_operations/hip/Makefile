@@ -64,6 +64,7 @@ $(TARGET): $(SRC) $(HSACOS) $(BLOBS) atomic_sweep.h atomic_reference.h ../../../
 	$(CC) $(CFLAGS) $< $(ROCM_FLAGS) -o $@
 
 ifneq ($(HSACOS),)
+$(TARGET): ../../../common_hip/cdna_arch.h
 $(TARGET).hsaco: $(TARGET).S
 	$(ROCM_LLVM)/clang -x assembler-with-cpp -nogpulib --target=amdgcn-amd-amdhsa -mcpu=$(OFFLOAD_ARCH) -c $< -o $(TARGET).o
 	$(ROCM_LLVM)/ld.lld -shared $(TARGET).o -o $@

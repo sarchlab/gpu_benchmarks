@@ -11,6 +11,13 @@ when the plan changes. The collector checks the plan before resuming.
 | Declared sweeps | 34,468 | 40,885 |
 | Including the cache-line panel | 42,705 | 60,885 |
 
+These counts apply to both targets. The Memory Level Bandwidth sweep
+offers one workgroup per CU at its largest grid. For `GPUBENCH_ARCH=gfx950`
+the calibration plan uses 256 workgroups at that point instead of the
+MI300X value of 304. The substitution follows compact selection and case
+filtering. The benchmark keeps 2,636 compact or 3,240 full configurations
+and the same case numbers. The parameters record the actual group count.
+
 These counts cover the hardware collector at this revision. The MGPUSim
 release catalog also includes other collectors, page and tile panels,
 Tier 3–5 and repeated plotting positions. Its configuration count differs.
@@ -20,7 +27,8 @@ when comparing campaigns. Some reference builders require the full sweep.
 
 ## Preview or collect
 
-Preview the exact compact plan offline from the repository root. The generic
+Preview the exact compact plan offline from the repository root.
+Set `GPUBENCH_ARCH=gfx950` for MI355X. The default is gfx942. The generic
 Go command only selects this profile with `--calibration --mi300x-compact`.
 Remove `--mi300x-compact` for the full plan. Use `--benchmark NAME` to inspect
 one benchmark or append `--include-cache-lines` to include that panel.

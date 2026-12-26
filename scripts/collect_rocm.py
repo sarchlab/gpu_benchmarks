@@ -189,7 +189,7 @@ def configure_clock(output, gpu):
         arch = "gfx950" if "MI355X" in gpu.upper() else "gfx942"
         if os.environ.setdefault("GPUBENCH_ARCH", arch) != arch:
             raise ValueError("GPUBENCH_ARCH does not match the selected GPU")
-        os.environ.setdefault("GPUBENCH_CLOCK_OBJECTS", str(output / "objects"))
+        os.environ["GPUBENCH_CLOCK_OBJECTS"] = str(amd.objects(output))
 
 
 def main():

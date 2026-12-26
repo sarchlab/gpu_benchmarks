@@ -111,9 +111,20 @@ amdhsa.kernels:
 .end_amdgpu_metadata
 """
     # Deliberately understate .vgpr_count. No save can alias v23.
-    source = (source.replace('@SGPR@', {'lanes':'101', 'agpr':'101', 'short':'95'}.get(case, '4'))
-              .replace('@PADDING@', '32768' if case == 'far' else '0')
-              .replace('@SIZE@', '' if case in ('library', 'bad-library') else '.size pressure, .-pressure'))
+    source = (source.replace('@SGPR@', {'lanes':'101', 'agpr':'101', 'indexed':'101', 'short':'95'}.get(case, '4'))
+              .replace('@PADDING@', '32768' if case in ('far', 'far-library') else '0')
+              .replace('@SIZE@', '' if case in ('library', 'bad-library', 'far-library', 'data-library', 'bss-library') else '.size pressure, .-pressure'))
+    if case == 'shrink':
+        source = (source.replace('.amdhsa_kernarg_size 0', '.amdhsa_kernarg_size 120')
+                  .replace('.kernarg_segment_size: 0',
+                           '.kernarg_segment_size: 120\n    .uniform_work_group_size: 1'))
+    if case == 'far-library':
+        source = source.replace('    .rept', '    s_cbranch_scc0 .Lbody\n    s_endpgm\n.Lbody:\n    .rept')
+    if case == 'indexed':
+        source = source.replace('    v_mov_b32',
+                                '    s_set_gpr_idx_on s0, gpr_idx(SRC0)\n    v_mov_b32')
+    if case in ('data-library', 'bss-library'):
+        source += '\n.' + case.split('-')[0] + '\n.zero 8\n'
     if case == 'bad-library':
         source = source.replace('    s_endpgm', '    s_endpgm\n    s_mov_b32 s3, 1')
     if case == 'agpr':
@@ -148,7 +159,9 @@ public_data:
     original = ELFFile(io.BytesIO(path.read_bytes()))
     descriptor = symbol(original, 'pressure.kd')
     body = symbol(original, 'pressure')
-    reject = {'bad-library': 'non-padding bytes', 'agpr': 'no spare probe registers'}
+    reject = {'bad-library': 'non-padding bytes', 'agpr': 'no spare probe registers',
+              'indexed': 'indexed VGPR access', 'data-library': 'mutable storage',
+              'bss-library': 'mutable storage'}
     if case in reject:
         try:
             rewrite(path, descriptor, arch)
@@ -163,6 +176,23 @@ public_data:
     instrumented = directory/(case+'.hsaco')
     instrumented.write_bytes(image)
     ops = decode(instrumented, arch, entry, entry+length)
+    if case == 'shrink':
+        item, = metadata(new)[1]['amdhsa.kernels']
+        assert item['.kernarg_segment_size'] == 160
+        assert '.uniform_work_group_size' not in item
+        n = new.get_section_by_name('.note')['sh_size']
+        assert n < original.get_section_by_name('.note')['sh_size']
+        segment, = (s for s in new.iter_segments() if s['p_type'] == 'PT_NOTE')
+        assert n == segment['p_filesz'] == segment['p_memsz']
+    if case == 'far-library':
+        assert info['exits'] == 2
+        # The first unconditional branch skips the front tail at entry.
+        skip, early, late = (pc for pc, op in ops.items() if op.startswith('s_branch'))
+        def target(pc):
+            disp, = struct.unpack_from('<h', image, next(new.address_offsets(pc)))
+            return pc + 4 + 4*disp
+        assert skip < target(early) < early < late < target(late)
+        assert sum(op == 's_endpgm' for op in ops.values()) == 2
     if case == 'multi':
         assert info['exits'] == 2
         assert sum(op == 's_endpgm' for op in ops.values()) == 1
@@ -200,5 +230,6 @@ public_data:
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]), sys.argv[2], Path(tmp))
-        for name in ('short', 'lanes', 'far', 'library', 'bad-library', 'agpr', 'multi', 'y-z', 'constants'):
+        for name in ('short', 'lanes', 'far', 'library', 'bad-library', 'agpr', 'multi', 'y-z',
+                     'constants', 'shrink', 'indexed', 'far-library', 'data-library', 'bss-library'):
             pressure_case(Path(tmp), sys.argv[2], name)

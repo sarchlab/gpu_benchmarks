@@ -1,4 +1,4 @@
-# rocSPARSE CSR products on MI300X
+# rocSPARSE CSR products on MI300X and MI355X
 
 The [manifest](params.json) defines eight series and 88 configurations.
 All operands use FP32 values. Sparse indices and row offsets are zero-based
@@ -57,6 +57,26 @@ The suite command is `gpubench run --platform rocm --benchmark rocsparse --sweep
 
 ## Collect kernel traces
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py rocsparse --output campaign-rocsparse
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+In clock mode `medians.jsonl` includes the runtime copy at its physical
+launch position. `measurements.jsonl` and `runtime.jsonl` retain separate
+operator and copy samples.
+
+### Manual legacy profiler workflow
+
 Use a fresh profile directory and record the GPU, clocks, ROCm and
 rocSPARSE versions. The reference GFX clock target is 1,680 MHz.
 To profile a subset, retain the TSV header and select complete rows.
@@ -65,8 +85,8 @@ To profile a subset, retain the TSV header and select complete rows.
 python3 cases.py > cases.tsv
 BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
-  ./rocsparse --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  ./rocsparse --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
   --runtime runtime.jsonl --gaps gaps.csv > measurements.jsonl
 ```
@@ -86,7 +106,7 @@ with its timestamps and geometry. It rejects any unexpected runtime
 dispatch. The original trace and sidecar retain the transfer cost that
 a compute-only simulation omits.
 
-Use the median of seven device durations (`end_ns - start_ns`) per
+Use the median of five device durations (`end_ns - start_ns`) per
 configuration and one-based **operator** launch index in
 `measurements.jsonl`. The numeric result excludes the group-size
 transfer and host synchronization delay. With warmup enabled, the optional gaps file measures

@@ -7,10 +7,11 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
+from collect_empty_kernel_relaunch import main, BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
 
 
 class TraceTest(unittest.TestCase):
@@ -29,6 +30,15 @@ class TraceTest(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
             return dispatches([path], self.case if case is None else case, 1, warmup)
+
+    def test_no_legacy_donor_for_wave_clock(self):
+        with TemporaryDirectory() as tmp, patch.dict("os.environ", GPUBENCH_TIMER="wave-clock"):
+            args = ["relaunch", "--reuse-five", "legacy", "--output", tmp]
+            with patch.object(sys, "argv", args), patch("collect_empty_kernel_relaunch.select_gpu") as select:
+                with self.assertRaises(SystemExit):
+                    main()
+                select.assert_not_called()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_warmer_must_match_mode(self):
         rows = [self.row("empty_kernel()", i, i*10, i*10+4) for i in (2, 3)]

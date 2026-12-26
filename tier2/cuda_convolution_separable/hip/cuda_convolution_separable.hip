@@ -22,6 +22,7 @@
 // time_ms and params.
 // Output (stderr): human-readable results
 
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include <cstdio>
 #include <cstdlib>
@@ -282,7 +283,7 @@ int main(int argc, char** argv) {
     }
 
     // Copy kernel to constant memory (setup — outside all timed brackets)
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(c_kernel), h_kernel.data(),
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(c_kernel), h_kernel.data(),
                                  klen * sizeof(float)));
 
     // Host allocation + initialization

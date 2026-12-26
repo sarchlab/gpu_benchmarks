@@ -1,4 +1,4 @@
-# hipBLASLt GEMM on MI300X
+# hipBLASLt GEMM on MI300X and MI355X
 
 The ROCm program requests one heuristic solution per configuration with a
 32 MiB workspace limit. It calls `hipblasLtMatmul` with FP32 accumulation,
@@ -35,8 +35,8 @@ S is `size` in elements. [params.json](params.json) defines a single set of
 - The attention products use batch counts of 1, 8 and 32, FP16 and BF16,
   with NT for QK and NN for PV. Each batch has independent data.
 - The square and four LLM shapes add 98 FP8 cases with logical NT and no bias.
-  FP8 on gfx942 uses E4M3 FNUZ inputs, two FP32 device scales of 1 and FP16
-  output. Other output types match the input type.
+  FP8 uses E4M3 FNUZ inputs on gfx942 or OCP E4M3 on gfx950, two FP32
+  device scales of 1 and FP16 output. Other output types match the input type.
 
 The host fills A, B and bias deterministically in physical storage order with
 seeds 1, 2 and 3. [cases.h](cases.h) defines the integer hash. Values range
@@ -64,6 +64,22 @@ Use kernel traces for calibration to exclude lazy library loading and host gaps.
 
 ## Profile a sweep
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py hipblaslt_gemm --output campaign-hipblaslt_gemm
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
+
 The dedicated sweep command amortizes process and library setup. It reuses
 the same inputs and selected algorithm across repetitions of a case. Each
 sample clears D, optionally runs the vector-add warmer, then runs
@@ -73,8 +89,8 @@ into disjoint chunks. Run these commands for each chunk with fresh output paths.
 ```sh
 python3 cases.py > cases.tsv
 rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
-  ./hipblaslt_gemm --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  ./hipblaslt_gemm --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
   --gaps gaps.csv > measurements.jsonl
 ```
@@ -92,5 +108,5 @@ warmer completion to the first measured dispatch of each sample.
 
 For a calibration reference, retain the software versions, GPU and clock
 settings with the raw files. Group by the six case parameters and launch
-number, then take the median of the seven durations `end_ns - start_ns`.
+number, then take the median of the five durations `end_ns - start_ns`.
 The interval between kernels is excluded.

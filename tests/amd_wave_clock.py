@@ -120,6 +120,24 @@ class WaveClock(unittest.TestCase):
             reduce(self.root)
         self.assertFalse((self.root/'medians.jsonl').exists())
 
+    def test_sdma_required(self):
+        with patch.dict(os.environ, HSA_ENABLE_SDMA='0'), patch.object(collect, 'build') as build:
+            with self.assertRaisesRegex(ValueError, 'HSA_ENABLE_SDMA'):
+                collect.collect(self.root, ['unused'])
+            build.assert_not_called()
+
+    def test_native_cache_uses_rocr_headers(self):
+        keys = set()
+        for prefix in ('a', 'b'):
+            root = self.root/prefix
+            include = root/'include/hsa'
+            include.mkdir(parents=True)
+            (include/'hsa_api_trace.h').touch()
+            for content in ('old', 'new'):
+                (include/'hsa.h').write_text(content)
+                keys.add(collect.build_key(root))
+        self.assertEqual(len(keys), 4)
+
     def test_dma(self):
         with self.assertRaises(ValueError):
             self.convert(self.root, [])

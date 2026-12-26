@@ -1,7 +1,7 @@
-# MI300X hardware calibration selection
+# MI300X and MI355X hardware calibration selection
 
 `scripts/collect_rocm.py` uses the compact set when HIP identifies the selected
-GPU as MI300X. Other GPUs keep their declared sweeps. Use `--full` to run
+GPU as MI300X or MI355X. Use `--full` to run
 all declared configurations, including the longest atomic contention tests.
 The optional cache-line panel extends either mode. Start a new output directory
 when the plan changes. The collector checks the plan before resuming.
@@ -29,7 +29,10 @@ one benchmark or append `--include-cache-lines` to include that panel.
 go run ./cmd/gpubench collect-dispatches --calibration --mi300x-compact --plan > plan.json
 ```
 
-On a clock-controlled MI300X, choose one of the following campaigns.
+On a clock-controlled MI300X or MI355X, choose one of the following campaigns.
+The [AMD calibration protocol](amd_wave_clock.md) uses five repetitions
+and positional medians of `duration_ns`. Keep the instrumented objects for
+replay. MI355X hardware validation is pending.
 
 ```sh
 python3 scripts/collect_rocm.py --gpu 0 --output compact

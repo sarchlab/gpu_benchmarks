@@ -43,7 +43,7 @@ so attempts above this threshold count operations, not counter changes.
 For Min, only the first update to a given counter changes its value.
 
 From the repository root on MI300X, build and inspect the seven loops,
-then collect the sweep with clock limits and seven
+then collect the sweep with clock limits and five
 independent processes per case.
 
 ```sh
@@ -55,9 +55,9 @@ The MI300X command selects 434 configurations. Add `--full` for all 441
 when building a complete reference, including the seven shared-address
 stress cases at 4,096 blocks and 512 operations per thread.
 
-Use the median target dispatch duration from the rocprofv3 kernel traces.
-Exclude warming, copies and setup. The executable embeds the same
-`atomic_operations.hsaco` used by the simulator. Example for one case:
+Use the median target dispatch duration under the
+[AMD clock protocol](../../../docs/amd_wave_clock.md). Exclude warming,
+copies and setup. Replay the clocked image saved by the collector. Example for one case:
 
 ```sh
 BENCH_PARAM_ops_per_thread=64 BENCH_PARAM_num_blocks=512 BENCH_PARAM_threads_per_block=256 \

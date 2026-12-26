@@ -31,7 +31,7 @@ $(TARGET): $(TARGET).hip $(SHARED)/layout.h $(BLOBS) $(COMMON)/bench_timing.h $(
 	$(HIPCC) -O3 -std=c++14 --offload-arch=$(GPUBENCH_ARCH) $< $(BLOBS:%=-Wl,%) -o $@
 else
 all:
-	@echo "$(TARGET) requires gfx942 ROCm"
+	@echo "$(TARGET) requires gfx942 or gfx950 ROCm"
 endif
 
 clean:

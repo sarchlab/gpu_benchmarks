@@ -1,4 +1,4 @@
-# rocPRIM device algorithms on MI300X
+# rocPRIM device algorithms on MI300X and MI355X
 
 Each of the four series runs the same 16 input lengths, for 64
 [configurations](params.json). The lengths range from 32 to 32,768
@@ -29,6 +29,22 @@ The suite command is `gpubench run --platform rocm --benchmark rocprim --sweep-n
 
 ## Collect and verify
 
+Run from the operator directory after a clean build for the selected
+`GPUBENCH_ARCH` (`gfx942` or `gfx950`). Follow the
+[AMD collection protocol](../../docs/amd_wave_clock.md).
+
+```sh
+python3 ../../scripts/collect_tier3.py rocprim --output campaign-rocprim
+```
+
+The default collector verifies five repetitions and writes the positional
+median `duration_ns` for each physical launch to `medians.jsonl`. Keep
+`objects/` (or the shared `GPUBENCH_CLOCK_OBJECTS`) with the results for exact
+binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
+campaign set `GPUBENCH_TIMER=rocprofv3`.
+
+### Manual legacy profiler workflow
+
 The host queries temporary storage before measurement. It allocates
 separate input, output and scratch buffers. Each repetition restores
 the input, fills the output bytes with 0xff and zeros the scratch.
@@ -45,8 +61,8 @@ header retained.
 python3 cases.py > cases.tsv
 BENCH_PARAM_verify=true \
   rocprofv3 --kernel-trace --output-format csv --output-directory profile -- \
-  ./rocprim --sweep cases.tsv --repeats 7 > runs.jsonl
-python3 collect.py --plan cases.tsv --stdout runs.jsonl \
+  ./rocprim --sweep cases.tsv --repeats 5 > runs.jsonl
+python3 collect.py --repeats 5 --plan cases.tsv --stdout runs.jsonl \
   --trace "$(find profile -name '*kernel_trace.csv' -print -quit)" \
   --gaps gaps.csv > measurements.jsonl
 make extract
@@ -58,7 +74,7 @@ ROCm LLVM tools when invoking `make extract`. The raw host log includes
 device addresses for local diagnostics. The collector omits addresses and
 keeps the ordered physical dispatches between synchronized markers. It
 checks host verification, vector warmers, dispatch count, kernel name
-and geometry across repetitions. Use the median of seven device
+and geometry across repetitions. Use the median of five device
 durations (`end_ns - start_ns`) per configuration and launch index.
 
 The [generator and CPU reference](cases.h) use all bits of the unsigned

@@ -1,4 +1,4 @@
-"""Compile (never launch) native kernels for gfx942, materialize reproducible HIP arguments."""
+"""Compile (never launch) native kernels for gfx942 and gfx950, materialize reproducible HIP arguments."""
 import argparse
 import base64
 from functools import lru_cache
@@ -21,7 +21,7 @@ from plan import make_plan
 def compilation_sources():
     root = Path(__file__).resolve().parent
     names = ("cases.py", "plan.py", "params.json", "compile_case.py", "triton_ops.py",
-             "attention.py", "tlx_ops.py", "fly_ops.py")
+             "attention.py", "tlx_ops.py", "fly_ops.py", "../../common_python/amd_dispatch.py")
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
 
 

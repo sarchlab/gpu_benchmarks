@@ -27,8 +27,11 @@ BENCH_PARAM_code_regions=32 BENCH_PARAM_region_spacing_bytes=65536 BENCH_PARAM_p
   rocprofv3 --kernel-trace -f csv -d trace -- ./instruction_page_chase
 ```
 
-Use the matching kernel trace duration from seven independent executions
-per configuration. Plot one-pass time and the slope of time versus passes
+The example above is a legacy profiler check. For
+[AMD calibration](../../../docs/amd_wave_clock.md) use the clocked target
+duration across five independent repetitions.
+
+For the profiler check, use the matching kernel trace duration. Plot one-pass time and the slope of time versus passes
 at each footprint. The first includes launch and cold work. The slope
 estimates the cost of another 64-node traversal, including loop-gate work.
 Differences between them can help isolate effects that do not recur on

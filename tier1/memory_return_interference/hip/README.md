@@ -65,14 +65,15 @@ python3 scripts/gfx942_diagnostics.py collect --benchmark memory_return_interfer
 python3 scripts/gfx942_diagnostics.py placement return-placement
 ```
 
-The collector shuffles cases within each of seven independent processes
+The collector shuffles cases within each of five independent processes
 per pass. Every case resets the input and output before the target.
 Use `--vector-add-warmup true` on either pass to insert the optional warmer. Code can remain resident within one
 process. The host checks all wave checksums, inactive output slots and
 the complete input array. Each checksum includes conditioning reads.
-The timing reference is the median of the seven kernel trace
-`end_ns - start_ns` values for each argument tuple in
-`return-times/results.csv`. The measurement includes conditioning,
+The [AMD clock protocol](../../../docs/amd_wave_clock.md) takes the
+median of five `duration_ns` samples per argument tuple in
+`return-times/results.csv`. It writes
+`return-times/memory_return_interference-medians.jsonl`. The measurement includes conditioning,
 synchronization and result stores.
 
 For one case without a profiler, run the executable directly.

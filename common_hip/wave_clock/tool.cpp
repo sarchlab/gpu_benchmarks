@@ -33,6 +33,7 @@ struct State {
 #endif
     std::mutex lock;
     std::map<hsa_queue_t *, std::unique_ptr<Queue>> queues;
+    Constants constants;
     std::atomic<uint64_t> generation{0};
     std::atomic<uint64_t> claimed{0};
     std::atomic<uint64_t> sequence{0};
@@ -240,6 +241,15 @@ struct Queue {
             kernel = std::make_unique<Kernel>();
             kernel->load({&loader, packet.kernel_object, {}}, arch, agent);
         }
+        state->constants.apply(kernel->original_executable, kernel->src_base,
+            kernel->dst_base, kernel->constants, kernel->seen,
+            [&](uint64_t to, uint64_t from, size_t bytes) {
+                auto dest = reinterpret_cast<void *>(to);
+                hsa_executable_t owner{};
+                HSA(loader.hsa_ven_amd_loader_query_executable, dest, &owner);
+                require(owner.handle == kernel->exe.handle, "wrong constant destination");
+                HSA(hsa_memory_copy, dest, reinterpret_cast<void *>(from), bytes);
+            });
         Trailer args{};
         size_t waves = layout(packet, &args);
         const Placement host{pool};
@@ -402,7 +412,10 @@ hsa_status_t destroy_queue(hsa_queue_t *queue) try {
 
 hsa_status_t destroy_executable(hsa_executable_t exe) {
     auto status = state->unload(exe);
-    if (!status) ++state->generation;
+    if (!status) {
+        state->constants.forget(exe.handle);
+        ++state->generation;
+    }
     return status;
 }
 
@@ -433,6 +446,18 @@ void finish() try {
 } catch (const std::exception &e) { fatal(e.what()); }
 
 }  // namespace wave_clock
+
+// Called only after successful synchronous hipMemcpyToSymbol in a runner.
+extern "C" void GpuBenchConstantWritten(void *address, size_t bytes) try {
+    using namespace wave_clock;
+    require(state, "missing HSA tool for constant update");
+    Loader loader{};
+    HSA(hsa_system_get_major_extension_table, HSA_EXTENSION_AMD_LOADER, 1,
+        sizeof(loader), &loader);
+    hsa_executable_t exe{};
+    HSA(loader.hsa_ven_amd_loader_query_executable, address, &exe);
+    state->constants.written(exe.handle, reinterpret_cast<uintptr_t>(address), bytes);
+} catch (const std::exception &e) { wave_clock::fatal(e.what()); }
 
 extern "C" bool OnLoad(HsaApiTable *api, uint64_t, uint64_t, const char *const *) try {
     using namespace wave_clock;

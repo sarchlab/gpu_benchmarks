@@ -35,6 +35,7 @@ ifeq ($(PLATFORM),cuda)
 
 else ifeq ($(PLATFORM),rocm)
   CC     := hipcc
+  LDLIBS += -ldl
   SRC    := rodinia_kmeans.hip
   CFLAGS := -O3 -std=c++14 -pthread
 
@@ -50,7 +51,7 @@ endif
 all: $(TARGET)
 
 $(TARGET): $(SRC) cpu_reference.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
 clean:
 	rm -f $(TARGET)

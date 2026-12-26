@@ -2,7 +2,7 @@
   "benchmark": "smollm2_inference",
   "tier": 5,
   "suite": "ml_inference",
-  "description": "SmolLM2 base models on gfx942. Prompt prefill and up to eight greedy output tokens using persistent KV.",
+  "description": "SmolLM2 base models on gfx942 and gfx950. Prompt prefill and up to eight greedy output tokens using persistent KV.",
   "language": "python",
   "platforms": ["rocm"],
   "scaling_param": {

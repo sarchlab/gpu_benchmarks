@@ -40,7 +40,7 @@ check-isa: $(HSACOS)
 	python3 ../../../tests/xcd_line_handoff_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else
 all $(TARGET) check-isa:
-	@echo "$(TARGET) requires gfx942 ROCm"
+	@echo "$(TARGET) requires gfx942 or gfx950 ROCm"
 endif
 
 clean:

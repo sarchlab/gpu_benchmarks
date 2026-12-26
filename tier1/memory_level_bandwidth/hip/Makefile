@@ -46,7 +46,7 @@ check-isa: $(HSACOS)
 	python3 ../../../tests/memory_level_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else
 all $(TARGET) check-isa:
-	@echo "$(TARGET): requires gfx942; skipping PLATFORM=$(PLATFORM)"
+	@echo "$(TARGET): requires gfx942 or gfx950; skipping PLATFORM=$(PLATFORM)"
 endif
 
 clean:

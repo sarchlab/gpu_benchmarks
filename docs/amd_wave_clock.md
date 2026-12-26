@@ -39,8 +39,11 @@ The generic ledger includes setup, primers, markers and ROCclr copy kernels.
 The benchmark-specific export selects the measured launches, including the
 second pointer chase after its primer. Replay those primers to establish the
 same cache state. The PCIe host-transfer benchmark uses its original transfer
-timing, tagged `transfer`. Copies implemented by a GPU kernel still appear as
-individual clocked dispatches. Pure DMA has no wave samples.
+timing, tagged `transfer`. Copy kernels such as `__amd_rocclr_copyBuffer`
+on ROCclr application queues appear as individual dispatches. Pure DMA has
+no wave samples. ROCr can use internal blit queues outside the public
+queue API. Those utilities are outside this protocol. Keep SDMA enabled.
+The collector rejects `HSA_ENABLE_SDMA=0`.
 
 ## Running
 
@@ -135,9 +138,14 @@ those steps.
   `<source>-<descriptor>-<generator>.idx` file ties the source descriptor
   and generator digest to the selected object and argument layout.
   Verify the hashes and layout before using a result. Only the selected
-  symbol in each output image is intended for replay.
+  symbol in each output image is intended for replay. If present, the
+  trailing index pairs match `constant_ranges` in the JSON and specify
+  eligible read-only symbol offsets in the ELF image and sizes in bytes.
 
-Prepare the same original kernel arguments from the workload.
+Reproduce the workload's synchronous `hipMemcpyToSymbol` writes before the
+corresponding launches. This includes the CFD far-field variables, CUTCP
+neighbor list and repeated K-means centroid updates. Use the same original
+kernel arguments from the workload.
 Select the per-launch `kernarg_storage` in the measurement. Its first two
 components identify CPU or GPU ownership and fine or coarse grain. The
 optional `-kernarg` and `-extended` suffixes identify extra HSA pool flags.
@@ -174,7 +182,22 @@ and the compatible entry. The normal instrumenter retains the target body
 address. A self-contained assembly library can instead supply a standalone
 selected kernel with its original relative call offsets. Unsupported resource
 layouts, branch ranges, unrecognized images and nonuniform grids fail closed.
-Partial final waves in uniform workgroups are supported.
+Partial final waves in uniform workgroups are supported. Only one descriptor
+per generated image is valid for dispatch. Other functions may move as the
+instrumenter opens space for the probe. A zero-sized assembly entry must
+be self-contained with only zero words or NOPs after its last exit before
+the next function. When a compiler metadata integer grows, the rewriter can
+drop optional annotations for zero spills or `.uniform_work_group_size` to
+fit the original note space. These annotations do not change the launch.
+
+The tool mirrors successful synchronous constant writes from the original
+executable to the selected clone before its first use and after updates.
+The six HIP runners that use this feature notify the tool of the destination
+and byte count. Only initialized prefixes of named `.rodata` objects are
+eligible. Kernel descriptors, relocation slots and other sections are
+excluded. No dynamic addresses or constant values are stored for replay.
+Device-mutated globals shared across kernels, asynchronous symbol writes
+and concurrent modification during a dispatch are unsupported.
 
 The tool relocates kernargs to append the trailer. It checks host access,
 matches the original owner and memory class, and performs device argument
@@ -184,6 +207,9 @@ absolute addresses and can change cache state. On first use in each process
 the host resolves and loads the selected image before submitting the batch.
 This can delay the first submission of each kernel and reduce overlap with
 earlier work. A shared object cache saves rewriting but still requires loading.
+For every launch the host prepares an argument buffer, performs the
+applicable GPU readback and zeroes the entire wave log before submission.
+This work can change gaps, overlap and cache state even on a cache hit.
 
 The tool retains the original application packets' completion signals and
 fence fields. A trailing system-release barrier per intercepted dispatch batch
@@ -192,7 +218,12 @@ The callback only retires completed batches. Queue teardown drains outstanding
 work. This extra barrier can change inter-batch overlap. The per-process
 scratch limit is 2 GiB. Reduce batch size if the outstanding records exceed
 that budget. No wait for deferred submission occurs within the callback.
-Absolute dispatch boundaries are transient and used to check marker order.
+Absolute dispatch boundaries are transient. Clock mode checks that all
+enclosed launches fit between the end of the begin marker and the start of
+the end marker. Within those bounds it validates submission order and allows
+overlapping target intervals. Summed durations may exceed elapsed time.
 Permanent timing fields contain only durations. The empty-kernel relaunch
 and fence sweeps therefore omit gap measurements in clock mode. Use a
 separate `GPUBENCH_TIMER=rocprofv3` campaign to study gaps and fence effects.
+Only this legacy mode accepts `--reuse-five`. The native clocked campaign
+measures three launches directly and archives their own replay objects.

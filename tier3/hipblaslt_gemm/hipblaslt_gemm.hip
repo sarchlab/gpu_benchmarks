@@ -194,7 +194,7 @@ int main(int argc, char** argv) try {
     if (!sweep) plan.push_back(single_case());
     else {
         if (argc!=5 || std::string(argv[1])!="--sweep" || std::string(argv[3])!="--repeats")
-            throw std::runtime_error("expected --sweep cases.tsv --repeats 7");
+            throw std::runtime_error("expected --sweep cases.tsv --repeats N");
         reps = std::stoi(argv[4]);
         if (reps<1 || std::to_string(reps)!=argv[4]) throw std::runtime_error("invalid repeats");
         std::ifstream in(argv[2]);

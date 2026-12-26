@@ -102,7 +102,9 @@ and access to set and restore the GPU clock, run:
 python3 scripts/collect_rocm.py --output dispatch-collection
 ```
 
-On MI300X and MI355X the [compact calibration set](docs/mi300x_selection.md) selects
+Use `GPUBENCH_ARCH=gfx942` for MI300X or `GPUBENCH_ARCH=gfx950` for
+MI355X. Rebuild from scratch for each target. MI355X hardware validation
+is pending. The [compact calibration set](docs/mi300x_selection.md) selects
 34,468 of 40,885 Tier 1 and 2 configurations. Pass `--full` for all declared
 configurations. Add `--include-cache-lines` for the separate cache-line stride
 sweeps.
@@ -580,19 +582,19 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `cublas_sgemm` | cuBLAS | Single-precision GEMM |
 | `cublas_dgemm` | cuBLAS | Double-precision GEMM |
 | `cublas_hgemm` | cuBLAS | Half-precision GEMM |
-| [`aiter_rmsnorm`](tier3/aiter_rmsnorm/) | AITER OPUS (ROCm) | RMS normalization with optional out-of-place residual addition on MI300X |
-| [`aiter_flash_attention`](tier3/aiter_flash_attention/) | AITER (ROCm) | BF16 causal prefill with shared or per-head K/V on MI300X |
-| [`aiter_paged_attention`](tier3/aiter_paged_attention/) | AITER (ROCm) | BF16 GQA8 decode from paged K/V caches on MI300X |
-| [`aiter_moe_topk`](tier3/aiter_moe_topk/) | AITER (ROCm) | BF16 softmax MoE routing to two experts per token on MI300X |
-| [`aiter_per_token_quant`](tier3/aiter_per_token_quant/) | AITER (ROCm) | Dynamic per-token BF16 quantization to FP8 FNUZ or INT8 on MI300X |
-| [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X |
-| [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X |
-| [`miopen`](tier3/miopen/) | MIOpen (ROCm) | FP32 Conv2D, Conv3D and spatial BatchNorm inference on MI300X |
-| [`rocprim`](tier3/rocprim/) | rocPRIM (ROCm) | UInt32 reduction, inclusive scan, radix sort and histogram on MI300X |
-| [`rocsparse`](tier3/rocsparse/) | rocSPARSE (ROCm) | FP32 CSR SpMV, SpMM and numeric SpGEMM on MI300X |
-| [`rocfft`](tier3/rocfft/) | rocFFT (ROCm) | FP32 complex 1D, 2D and 3D forward transforms on MI300X |
-| [`rocblas`](tier3/rocblas/) | rocBLAS (ROCm) | FP32 GEMV, strided batched GEMV and FP64 GEMM on MI300X |
-| [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X |
+| [`aiter_rmsnorm`](tier3/aiter_rmsnorm/) | AITER OPUS (ROCm) | RMS normalization with optional out-of-place residual addition on MI300X and MI355X |
+| [`aiter_flash_attention`](tier3/aiter_flash_attention/) | AITER (ROCm) | BF16 causal prefill with shared or per-head K/V on MI300X and MI355X |
+| [`aiter_paged_attention`](tier3/aiter_paged_attention/) | AITER (ROCm) | BF16 GQA8 decode from paged K/V caches on MI300X and MI355X |
+| [`aiter_moe_topk`](tier3/aiter_moe_topk/) | AITER (ROCm) | BF16 softmax MoE routing to two experts per token on MI300X and MI355X |
+| [`aiter_per_token_quant`](tier3/aiter_per_token_quant/) | AITER (ROCm) | Dynamic per-token BF16 quantization to FP8 (FNUZ on gfx942, OCP on gfx950) or INT8 |
+| [`aiter_rope`](tier3/aiter_rope/) | AITER (ROCm) | Cached NEOX rotary positions on MI300X and MI355X |
+| [`aiter_silu_and_mul`](tier3/aiter_silu_and_mul/) | AITER (ROCm) | SiLU gate times up projection on MI300X and MI355X |
+| [`miopen`](tier3/miopen/) | MIOpen (ROCm) | FP32 Conv2D, Conv3D and spatial BatchNorm inference on MI300X and MI355X |
+| [`rocprim`](tier3/rocprim/) | rocPRIM (ROCm) | UInt32 reduction, inclusive scan, radix sort and histogram on MI300X and MI355X |
+| [`rocsparse`](tier3/rocsparse/) | rocSPARSE (ROCm) | FP32 CSR SpMV, SpMM and numeric SpGEMM on MI300X and MI355X |
+| [`rocfft`](tier3/rocfft/) | rocFFT (ROCm) | FP32 complex 1D, 2D and 3D forward transforms on MI300X and MI355X |
+| [`rocblas`](tier3/rocblas/) | rocBLAS (ROCm) | FP32 GEMV, strided batched GEMV and FP64 GEMM on MI300X and MI355X |
+| [`hipblaslt_gemm`](tier3/hipblaslt_gemm/) | hipBLASLt (ROCm) | GEMM, bias, bias + GELU, and strided batches on MI300X and MI355X |
 | `cublas_gemv` | cuBLAS | Matrix-vector multiplication |
 | `cublas_batched_gemm` | cuBLAS | Batched GEMM |
 | `cudnn_conv` | cuDNN | Convolution (forward + backward) |
@@ -609,7 +611,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | Benchmark | Language/Framework | Description |
 |-----------|-------------------|-------------|
 | `babelstream` | OpenCL/HIP/SYCL | BabelStream memory bandwidth (multi-backend) |
-| [`dsl`](tier4/dsl/) | Triton, TLX, FlyDSL | 13 native gfx942 workloads compiled offline for MI300X |
+| [`dsl`](tier4/dsl/) | Triton, TLX, FlyDSL | 13 native workloads compiled offline for gfx942 and gfx950 |
 | `triton_vector_add` | Triton | Vector addition kernel |
 | `triton_gemm` | Triton | Matrix multiplication kernel |
 | `triton_softmax` | Triton | Fused softmax kernel |
@@ -634,8 +636,8 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `vllm_offline` | vLLM | Offline batch inference with PagedAttention |
 | `llamacpp_bench` | llama.cpp | llama.cpp subprocess inference throughput |
 | `ollama_bench` | Ollama | Ollama HTTP API inference throughput |
-| [`tinystories_inference`](tier5/llama_common/) | Native HIP | TinyLlamas Stories260K to Stories110M, prefill and greedy decode on gfx942 |
-| [`smollm2_inference`](tier5/llama_common/) | Native HIP | SmolLM2 135M and 360M, prefill and greedy decode on gfx942 |
+| [`tinystories_inference`](tier5/llama_common/) | Native HIP | TinyLlamas Stories260K to Stories110M, prefill and greedy decode on gfx942 and gfx950 |
+| [`smollm2_inference`](tier5/llama_common/) | Native HIP | SmolLM2 135M and 360M, prefill and greedy decode on gfx942 and gfx950 |
 | `llama_inference` | PyTorch/Transformers | Llama 3.1 prefill, miniature (dense decoder) |
 | `deepseek_inference` | PyTorch/Transformers | DeepSeek-V4-Flash prefill, miniature (MoE, compressed sparse attention) |
 | `qwen_inference` | PyTorch/Transformers | Qwen4-35B-A3B prefill, miniature (MoE, linear + full attention) |

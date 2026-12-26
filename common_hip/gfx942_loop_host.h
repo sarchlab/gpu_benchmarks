@@ -30,9 +30,6 @@
 
 #define HIP_CHECK(call) BENCH_TIMING_CHECK(call)
 
-/* The processor the kernels are assembled for (-mcpu in the Makefiles). */
-static const char LK_KERNEL_ARCH[] = "gfx942";
-
 static const int LK_DEFAULT_ITERATIONS = 65536;
 /** One wavefront: the per-instruction cost of a wavefront running alone. */
 static const int LK_DEFAULT_THREADS_PER_BLOCK = 64;
@@ -233,9 +230,7 @@ static LkLaunch lk_launch_params()
  */
 static bool lk_is_kernel_arch(const char *arch_name)
 {
-    const size_t length = strlen(LK_KERNEL_ARCH);
-    return bench_cdna_arch(arch_name) &&
-           (arch_name[length] == '\0' || arch_name[length] == ':');
+    return bench_cdna_arch(arch_name);
 }
 
 /**
@@ -258,8 +253,8 @@ static void lk_run(const unsigned char *code_object, const char *kernel_name,
     if (!lk_is_kernel_arch(prop.gcnArchName)) {
         char message[384];
         snprintf(message, sizeof(message),
-                 "The kernels are %s assembly; this device reports architecture %s",
-                 LK_KERNEL_ARCH, prop.gcnArchName);
+                 "Expected gfx942 or gfx950, device reports architecture %s",
+                 prop.gcnArchName);
         lk_fail(message);
     }
     fprintf(stderr, "Device          : %s (id=%d)\n", prop.name, device_id);

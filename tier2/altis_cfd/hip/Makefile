@@ -35,6 +35,7 @@ ifeq ($(PLATFORM),cuda)
 
 else ifeq ($(PLATFORM),rocm)
   CC     := hipcc
+  LDLIBS += -ldl
   SRC    := altis_cfd.hip
   CFLAGS := -O3 -std=c++14 -pthread
 
@@ -50,10 +51,10 @@ endif
 all: $(TARGET)
 
 $(TARGET): $(SRC) cfd_reference.h cfd_kernels.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
 bench_output_test: ../../../tests/cfd_upstream_gpu.hip ../../../tests/fixtures/cfd_upstream.h $(SRC) cfd_reference.h cfd_kernels.h ../../../common_hip/bench_timing.h ../../../common_hip/bench_warmup.h ../../../common_hip/hip_cuda_compat.h
-	$(CC) $(CFLAGS) $< -o $@
+	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
 test: bench_output_test
 	./bench_output_test --size 503

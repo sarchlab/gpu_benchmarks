@@ -92,7 +92,7 @@ record for the single timed launch plus a final summary. Illustrative timings:
 - No external dependencies beyond the GPU runtime (CUDA Toolkit / ROCm); the
   directory is self-contained.
 
-## Consecutive launches on MI300X
+## Consecutive launches on MI300X and MI355X
 
 The default invocation and geometry sweep still time one dispatch. To measure
 relaunches, set `BENCH_PARAM_launch_count` to 3. The three dispatches use the
@@ -101,9 +101,11 @@ warmer runs once before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes 
 dispatch. `BENCH_PARAM_sync_mode=end` enqueues all three on the default stream
 and waits once at the end. Its HIP event record covers the whole sequence.
 
-Use the ROCm kernel trace to read durations by launch ordinal. Keep the gap
-between consecutive dispatches separate from the duration. The timestamps
-can overlap even for ordered dispatches, so retain negative gaps.
+The [AMD clock protocol](../../../docs/amd_wave_clock.md) records launch
+durations by ordinal. Clocked samples contain `duration_ns` and the summary
+contains `median_ns`. They have no gap or timestamp columns. To study gaps,
+use a separate `GPUBENCH_TIMER=rocprofv3` campaign. Its timestamps can
+overlap even for ordered dispatches, so retain negative gaps.
 
 From the repository root on the MI300X:
 
@@ -114,13 +116,13 @@ python3 scripts/collect_empty_kernel_relaunch.py --gpu 0 --output empty-relaunch
 
 The dedicated collector uses the 272 cases in `relaunch_cases.json`. It covers
 both synchronization modes, all 17 block sizes and the eight existing grid
-sizes through 262,144 workgroups. It runs seven independent processes per case. It checks dispatch count,
+sizes through 262,144 workgroups. It runs five independent processes per case. It checks dispatch count,
 geometry, queue, ordering and the selected warmer mode. It saves raw
-rocprofv3 traces, clock readbacks, per-launch samples and medians. The
+traces, clock readbacks, per-launch samples and medians. The
 existing `params.json` keeps the independent geometry sweep unchanged.
 
-Rerun the same command to resume from verified traces. The collector also
-accepts `--reuse-five <prior-output-directory>` for compatible earlier
+Rerun the same command to resume from verified traces. Only the legacy
+profiler mode accepts `--reuse-five <prior-output-directory>` for compatible earlier
 five-launch captures. It verifies the old clock logs, binary identity, and
 all five dispatches before retaining the first three durations. The output
 distinguishes these prefixes from native three-launch sequences. For queued
@@ -129,10 +131,10 @@ synchronization follows a different launch. Each `lineage.csv` row links
 one sample to the complete raw trace and its SHA-256 checksum, and the output
 includes the donor campaign clock logs and metadata.
 
-## AQL release-fence sweep on MI300X
+## AQL release-fence sweep on MI300X and MI355X
 
 The optional direct AQL path uses one workgroup of 128 threads and three
-launches of an empty gfx942 kernel. Set `BENCH_PARAM_release_fence` to
+launches of an empty gfx942 or gfx950 kernel. Set `BENCH_PARAM_release_fence` to
 `none`, `agent`, or `system` to select this path. With the variable unset,
 the executable uses the ordinary HIP launch path. The direct path requires
 ROCm and a host exposing a single HSA GPU. The collector checks the single
@@ -146,7 +148,7 @@ make -C tier1/empty_kernel/hip PLATFORM=rocm
 python3 scripts/collect_empty_kernel_fence.py --output empty-aql-fences
 ```
 
-The collector runs seven fresh processes per case. Both empty-kernel
+The collector runs five fresh processes per case. Both empty-kernel
 collectors skip vector-add warmup unless passed `--vector-add-warmup true`. The packets use system-scope acquire,
 the same barrier bit, and one completion signal per dispatch. Under
 `sync_mode=each`, the host waits on each packet's completion signal. Under
@@ -157,10 +159,10 @@ first word from its application queue before ringing the doorbell. This
 checks the submitted header. The profiler can interpose on the queue, so the
 readback cannot observe the word consumed by the device.
 
-The archive includes the individual ROCprofiler kernel traces, packet
+The archive includes the individual kernel traces, packet
 readbacks, clock settings before and after the experiment, and summary
-medians in ns. A signed interval gap is calculated from the next trace
-start and the previous trace end. Trace windows may overlap, especially
+medians in ns. In legacy profiler mode only, a signed gap is calculated from
+the next trace start and the previous trace end. Trace windows may overlap, especially
 when packets are queued back-to-back.
 
 ## Comparing entry points across launches

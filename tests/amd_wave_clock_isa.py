@@ -111,9 +111,34 @@ amdhsa.kernels:
 .end_amdgpu_metadata
 """
     # Deliberately understate .vgpr_count. No save can alias v23.
-    source = (source.replace('@SGPR@', {'lanes':'101', 'short':'95'}.get(case, '4'))
+    source = (source.replace('@SGPR@', {'lanes':'101', 'agpr':'101', 'short':'95'}.get(case, '4'))
               .replace('@PADDING@', '32768' if case == 'far' else '0')
-              .replace('@SIZE@', '' if case == 'library' else '.size pressure, .-pressure'))
+              .replace('@SIZE@', '' if case in ('library', 'bad-library') else '.size pressure, .-pressure'))
+    if case == 'bad-library':
+        source = source.replace('    s_endpgm', '    s_endpgm\n    s_mov_b32 s3, 1')
+    if case == 'agpr':
+        source = source.replace('    s_endpgm', '    v_accvgpr_write_b32 a3, v1\n    s_endpgm')
+    if case == 'multi':
+        source = source.replace('    s_endpgm', '    s_cbranch_scc0 .Ldone\n    s_endpgm\n.Ldone:\n    s_endpgm')
+    if case == 'y-z':
+        source = (source.replace('user_sgpr_count 0',
+                                 'user_sgpr_count 2\n    .amdhsa_user_sgpr_kernarg_segment_ptr 1')
+                  .replace('workgroup_id_x 1', 'workgroup_id_x 0\n    .amdhsa_system_sgpr_workgroup_id_y 1\n    .amdhsa_system_sgpr_workgroup_id_z 1')
+                  .replace('workitem_id 0', 'workitem_id 1'))
+    if case == 'constants':
+        # A local symbol and a public symbol, neither a kernel descriptor.
+        source += '''
+.section .rodata,"a",@progbits
+.type local_data,@object
+local_data:
+.long 42
+.size local_data, 4
+.globl public_data
+.type public_data,@object
+public_data:
+.quad 123
+.size public_data, 8
+'''
     path = directory/(case+'.co')
     obj = path.with_suffix('.o')
     subprocess.run([llvm('mc'), '-triple=amdgcn-amd-amdhsa', '-mcpu='+arch,
@@ -123,6 +148,14 @@ amdhsa.kernels:
     original = ELFFile(io.BytesIO(path.read_bytes()))
     descriptor = symbol(original, 'pressure.kd')
     body = symbol(original, 'pressure')
+    reject = {'bad-library': 'non-padding bytes', 'agpr': 'no spare probe registers'}
+    if case in reject:
+        try:
+            rewrite(path, descriptor, arch)
+        except ValueError as exc:
+            assert reject[case] in str(exc), str(exc)
+            return
+        raise AssertionError('invalid assembly accepted: ' + case)
     image, info = rewrite(path, descriptor, arch)
     new = ELFFile(io.BytesIO(image))
     entry = symbol(new, 'pressure')
@@ -130,6 +163,19 @@ amdhsa.kernels:
     instrumented = directory/(case+'.hsaco')
     instrumented.write_bytes(image)
     ops = decode(instrumented, arch, entry, entry+length)
+    if case == 'multi':
+        assert info['exits'] == 2
+        assert sum(op == 's_endpgm' for op in ops.values()) == 1
+        assert sum(op.startswith('s_branch') for op in ops.values()) == 3
+    if case == 'y-z':
+        assert 's_mov_b32 s2, s3' in ops.values()
+        assert 's_mov_b32 s3, s4' in ops.values()
+        assert any('v_and_b32' in op and '0xfffff' in op for op in ops.values())
+    if case == 'constants':
+        public = symbol(original, 'public_data')
+        assert info['constant_ranges'] == [(public-4, 4), (public, 8)]
+        assert symbol(new, 'public_data') == public
+        assert instrument.constant_ranges(new) == info['constant_ranges']
     if case == 'lanes':
         assert sum(op.startswith('v_writelane_b32 v24,') for op in ops.values()) == 8
         assert sum(op.startswith('v_readlane_b32') and ', v24,' in op for op in ops.values()) == 8
@@ -142,7 +188,7 @@ amdhsa.kernels:
     if case == 'far':
         assert entry == body-256
         assert max(pc for pc, op in ops.items() if op == 's_endpgm') > body+131072
-    if case == 'library':
+    if case in ('library', 'constants'):
         assert length > 256
         assert symbol(new, 'pressure.kd') > 0
         subprocess.run([sys.executable, instrument.__file__, path, str(descriptor), arch, directory],
@@ -154,5 +200,5 @@ amdhsa.kernels:
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]), sys.argv[2], Path(tmp))
-        for name in ('short', 'lanes', 'far', 'library'):
+        for name in ('short', 'lanes', 'far', 'library', 'bad-library', 'agpr', 'multi', 'y-z', 'constants'):
             pressure_case(Path(tmp), sys.argv[2], name)

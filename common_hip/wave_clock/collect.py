@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-SOURCES = ('instrument.py', 'measure.hpp', 'object.hpp', 'tool.cpp', 'collect.py')
+SOURCES = ('../bench_timing.h', 'constants.hpp', 'instrument.py', 'measure.hpp', 'object.hpp', 'tool.cpp', 'collect.py')
 DIMS = [f'{kind}_Size_{axis}' for kind in ('Grid', 'Workgroup') for axis in 'XYZ']
 FIELDS = ['Dispatch_Id', 'Agent_Id', 'Queue_Id', 'Kernel_Name', *DIMS, 'Duration_ns',
           'Kernel_Symbol', 'Object_SHA256', 'Source_SHA256', 'GPU_Arch',
@@ -31,11 +31,23 @@ def version():
     return 'wave-clock-v1-' + tag.hexdigest()
 
 
+def build_key(root):
+    # A matching ROCr trace table layout is required by the native tool.
+    include = root / 'include/hsa'
+    if not (include/'hsa_api_trace.h').is_file():
+        raise ValueError('ROCr development headers required')
+    key = hashlib.sha256(str(root.resolve()).encode())
+    for path in sorted(include.rglob('*.h')):
+        key.update(str(path.relative_to(include)).encode())
+        key.update(path.read_bytes())
+    return version() + '-' + key.hexdigest()
+
+
 def build(out, root):
     # Cache the tool per collection, never in the source tree. Atomic
     # publication allows different benchmark processes to start together.
     out.mkdir(parents=True, exist_ok=True)
-    so = out / (version() + '.so')
+    so = out / (build_key(root) + '.so')
     if not so.exists():
         with tempfile.TemporaryDirectory(dir=out) as tmp:
             lib = Path(tmp) / 'clock.so'
@@ -64,10 +76,15 @@ def verified_object(directory, sha, generator=None):
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')
     key = f"{info['source_sha256']}-{info['descriptor']}-{info['generator']}.idx"
+    fields = [str(info[k]) for k in index]
+    for start, size in info.get('constant_ranges', []):
+        if type(start) is not int or type(size) is not int or start < 0 or size <= 0:
+            raise ValueError('invalid constant symbol')
+        fields.extend([str(start), str(size)])
     if (not re.fullmatch('[a-f0-9]{64}', info['generator']) or
             type(info['descriptor']) is not int or info['descriptor'] <= 0 or
             info['wave_log_storage'] != 'cpu-fine-grained-kernarg' or
-            (directory / key).read_text().split() != [str(info[k]) for k in index]):
+            (directory / key).read_text().split() != fields):
         raise ValueError('kernel ABI does not match dispatch index')
     return info
 
@@ -166,6 +183,8 @@ def collect(dest, command):
     trace = dest / 'clock_kernel_trace.csv'
     if any(dest.glob('*kernel_trace.csv')):
         raise ValueError('existing trace in output directory')
+    if os.getenv('HSA_ENABLE_SDMA', '').strip().lower() in ('0', 'false'):
+        raise ValueError('HSA_ENABLE_SDMA=0 can hide internal copy kernels from the collector')
     if os.getenv('HSA_TOOLS_LIB'):
         raise ValueError('refusing to mix HSA tools')
     default_llvm = root/'lib/llvm/bin'
@@ -176,7 +195,7 @@ def collect(dest, command):
     tool = build(objects, root)
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, HSA_TOOLS_LIB=str(tool), HSA_TOOLS_ROCPROFILER_V1_TOOLS='1',
-                   GPUBENCH_CLOCK_TMP=tmp, GPUBENCH_CLOCK_OBJECTS=str(objects),
+                   GPUBENCH_CLOCK_TMP=tmp, GPUBENCH_CLOCK_TOOL=str(tool), GPUBENCH_CLOCK_OBJECTS=str(objects),
                    GPUBENCH_CLOCK_SCRIPT=str(HERE/'instrument.py'), GPUBENCH_LLVM=str(llvm),
                    GPUBENCH_CLOCK_PYTHON=sys.executable, GPUBENCH_CLOCK_GENERATOR=generator)
         subprocess.run(command, env=env, check=True)

@@ -176,7 +176,7 @@ int main(int argc, char** argv) try {
     else {
         if (!list) {
             if (argc != 5 || std::string(argv[1]) != "--sweep" || std::string(argv[3]) != "--repeats")
-                throw std::runtime_error("expected --solutions cases.tsv or --sweep cases.tsv --repeats 7");
+                throw std::runtime_error("expected --solutions cases.tsv or --sweep cases.tsv --repeats N");
             repeats = std::stoi(argv[4]);
             if (repeats < 1 || std::to_string(repeats) != argv[4]) throw std::runtime_error("invalid repeats");
         }

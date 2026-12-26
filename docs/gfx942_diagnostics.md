@@ -48,7 +48,7 @@ amd-smi metric --clock > clocks-after.txt
 ```
 
 The collector verifies the embedded image, shuffles cases within each
-of seven repetitions and enables CPU verification. Both `collect` and
+of five repetitions and enables CPU verification. Both `collect` and
 `placement` skip the vector-add warmer by default. Use `--vector-add-warmup true`
 to run it before each target. Fetch interference uses a fresh
 process for every case and repetition.
@@ -64,8 +64,10 @@ separately because the initial instruction-cache state may differ.
 
 Use `results.csv` and the saved `manifest.json` to pair the full argument
 list, launch dimensions, symbol and code-object SHA-256 with simulator
-runs. The timing reference is the median of `end_ns - start_ns` from
-`rocprofv3 --kernel-trace`. Host logs and the original traces are in the
+runs. The [AMD clock protocol](amd_wave_clock.md) uses `duration_ns`
+and writes positional medians to `<benchmark>-medians.jsonl`. Keep the
+clocked objects for replay. In a separate `GPUBENCH_TIMER=rocprofv3`
+campaign use the median of `end_ns - start_ns`. Host logs and traces are in the
 individual run directories. Capture counters and instruction traces in
 separate passes. Keep raw times when fitting slopes. A slope in ns
 multiplied by 1.68 gives cycles at the reference frequency, which can

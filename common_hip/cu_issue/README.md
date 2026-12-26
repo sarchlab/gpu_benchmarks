@@ -57,8 +57,9 @@ python3 scripts/cu_issue_plan.py >cu-issue-plan.jsonl
 ```
 
 Each line gives the executable relative to the repository, exact environment
-and the one timed kernel symbol. The MI300X plan selects 891 configurations
-(6,237 dispatches with seven repetitions). Pass `--full` for all 930
+and the one timed kernel symbol. The MI300X and MI355X plan selects 891 configurations
+(4,455 dispatches with five repetitions under the
+[AMD clock protocol](../../docs/amd_wave_clock.md)). Pass `--full` for all 930
 configurations and the four-count fits below. The usual suite runner also recognizes all three families. For
 per-round comparisons, take the median over repetitions for each round count,
 then fit time against the four counts for one fixed configuration. The grid

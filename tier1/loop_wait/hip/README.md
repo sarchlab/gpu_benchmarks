@@ -48,15 +48,14 @@ two `sgpr` layouts, which change two things at once for four instructions:
 
 | Platform | Source files | Tools |
 |----------|--------------|-------|
-| AMD ROCm, gfx942 (MI300) | `loop_wait.hip`, `loop_wait_kernels.S`, `loop_wait_kernels.h` | `hipcc`, ROCm `clang` and `ld.lld` |
+| AMD ROCm, gfx942 (MI300X) and gfx950 (MI355X) | `loop_wait.hip`, `loop_wait_kernels.S`, `loop_wait_kernels.h` | `hipcc`, ROCm `clang` and `ld.lld` |
 
 There is no CUDA version. The manifest declares `"platforms": ["rocm"]`, so
 `gpubench` leaves the benchmark out on CUDA, and `make PLATFORM=cuda` builds
 nothing here.
 
-The kernels are assembled for gfx942 only. On any other AMD device the
-benchmark stops before loading them, with a fatal error that names gfx942 and
-the architecture the device reports.
+Select `GPUBENCH_ARCH=gfx942` or `GPUBENCH_ARCH=gfx950` before compiling.
+Clean the build when changing targets. Other AMD targets are rejected.
 
 ## The kernels
 
@@ -217,7 +216,7 @@ python3 scripts/loop_wait_layout_plan.py > layout.jsonl
 ```
 
 Each JSON line supplies the executable, its environment variables, parameters
-and kernel symbol. To collect a counter-free kernel trace at offset 0 with one
+and kernel symbol. For a legacy profiler check at offset 0 with one
 wave and 64 iterations:
 
 ```sh
@@ -229,7 +228,8 @@ rocprofv3 --kernel-trace -f csv -d offset-0-64 -- tier1/loop_wait/hip/loop_wait
 
 For calibration, set the MI300X GFX minimum and maximum to 1,680 MHz and check
 all eight XCDs before and after the sweep. Leave the generic GPU warmer off.
-Use seven independent traces per configuration, take the median target
+Use five independent [wave-clock traces](../../../docs/amd_wave_clock.md)
+per configuration, take the median target
 dispatch duration, and fit duration against iterations separately for each
 layout and wave count. Use separate ATT runs to inspect per-wave loop entry
 and the slowest wave. The kernel-time slope alone cannot identify a late wave.

@@ -409,6 +409,34 @@ def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, t
     return bytes(output)
 
 
+def constant_ranges(elf):
+    """ELF offsets eligible for the benchmark's synchronous ToSymbol updates."""
+    section = elf.get_section_by_name('.rodata')
+    index = elf.get_section_index('.rodata')
+    if section is None or not section['sh_flags'] & 2:  # SHF_ALLOC
+        return []
+    lo = section['sh_addr']
+    hi = lo + section['sh_size']
+    protected = [(r['r_offset'], r['r_offset'] + 8) for s in elf.iter_sections()
+                 if s['sh_type'] in ('SHT_RELA', 'SHT_REL') for r in s.iter_relocations()]
+    objects = set()
+    for table in ('.symtab', '.dynsym'):
+        symbols = elf.get_section_by_name(table)
+        if symbols is None:
+            continue
+        for symbol in symbols.iter_symbols():
+            if symbol['st_shndx'] != index:
+                continue
+            start, size = symbol['st_value'], symbol['st_size']
+            if symbol.name.endswith('.kd'):
+                protected.append((start, start + 64))
+            elif (symbol.name and symbol['st_info']['type'] == 'STT_OBJECT' and
+                  size and lo <= start and start + size <= hi):
+                objects.add((start, size))
+    return sorted((start, size) for start, size in objects
+                  if all(start + size <= a or start >= b for a, b in protected))
+
+
 def rewrite(source, kd_va, arch):
     raw = source.read_bytes()
     elf = ELFFile(io.BytesIO(raw))
@@ -437,7 +465,11 @@ def rewrite(source, kd_va, arch):
             s['st_value'] for s in syms.iter_symbols()
             if s['st_info']['type'] == 'STT_FUNC' and s['st_value'] > entry])
         at = next(elf.address_offsets(entry))
-        size = raw.rfind(END, at, at+end-entry)+4-at
+        limit = at + end - entry
+        size = raw.rfind(END, at, limit) + 4 - at
+        check(size > 0 and all(raw[i:i+4] in (bytes(4), NOP)
+                               for i in range(at + size, limit, 4)),
+              'non-padding bytes after final assembly exit')
     check(size > preload and size % 4 == 0, 'invalid kernel symbol size')
     code = decode(source, arch, entry+preload, entry+size, standalone)
     exits = [pc for pc, ins in code.items() if ins == 's_endpgm']
@@ -483,6 +515,7 @@ def rewrite(source, kd_va, arch):
                       trailer_offset=offset, kernarg_size=new_size, copy_size=copied,
                       wave_log_storage='cpu-fine-grained-kernarg',
                       alignment=kernel['.kernarg_segment_align'], preload_bytes=preload,
+                      constant_ranges=[] if standalone else constant_ranges(elf),
                       exits=len(exits), abi='wave-clock-v1')
 
 
@@ -507,7 +540,9 @@ def main():
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')
     key = f"{info['source_sha256']}-{args.descriptor}-{info['generator']}.idx"
-    publish(args.directory / key, (' '.join(str(info[k]) for k in index)+'\n').encode())
+    fields = [str(info[k]) for k in index]
+    fields.extend(str(v) for pair in info['constant_ranges'] for v in pair)
+    publish(args.directory / key, (' '.join(fields)+'\n').encode())
 
 
 if __name__ == '__main__':

@@ -10,5 +10,7 @@ Q and output have shape `[tokens, 8, 128]` while K and V have shape
 The MI300 [AITER launch](https://github.com/ROCm/aiter/blob/3ac62c8c470be1bb19582c351044d36311e043cf/csrc/cpp_itfs/mha_fwd.cu)
 uses one block of 512 threads per query head for this sweep. The target is
 `hsa/gfx942/fmha_v3_fwd/MI300/fwd_hd128_bf16_causal_rtne.co`.
+The gfx950 image is `hsa/gfx950/fmha_v3_fwd/fwd_hd128_bf16_causal.co`.
+Its hardware behavior still needs MI355X validation.
 
 [Build, verify and collect kernel traces](../aiter_common/#build-flashattention-and-paged-attention).

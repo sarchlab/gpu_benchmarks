@@ -1,4 +1,4 @@
-"""Validate a single MI300X AITER kernel trace and matching host log."""
+"""Validate a single AMD AITER kernel trace and matching host log."""
 import argparse
 import csv
 import json

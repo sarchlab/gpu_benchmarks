@@ -38,6 +38,9 @@ jobs:
           g++ -std=c++17 -fPIC -shared -pthread -Wl,-z,defs -Wall -Wextra \
             -I/opt/rocm/include common_hip/wave_clock/tool.cpp \
             -L/opt/rocm/lib -lhsa-runtime64 -lcrypto -o /tmp/wave-clock.so
+          for name in altis_cfd altis_gups parboil_cutcp parboil_spmv rodinia_kmeans cuda_convolution_separable; do
+            make -C "tier2/$name/hip" PLATFORM=rocm CFLAGS="-O3 -std=c++14 -pthread --offload-arch=gfx942 --offload-arch=gfx950"
+          done
           for arch in gfx942 gfx950; do
             make -C tier1/dispatch_variants/hip clean
             make -C tier1/dispatch_variants/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" all

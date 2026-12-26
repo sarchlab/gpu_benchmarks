@@ -45,7 +45,7 @@ check-isa: $(HSACOS)
 	python3 ../../../tests/vector_bandwidth_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else
 all $(TARGET) check-isa:
-	@echo "$(TARGET): requires gfx942; skipping PLATFORM=$(PLATFORM)"
+	@echo "$(TARGET): requires gfx942 or gfx950; skipping PLATFORM=$(PLATFORM)"
 endif
 clean:
 	$(RM) $(TARGET) $(TARGET).bin $(HSACOS) $(HSACOS:.hsaco=.o)

@@ -40,7 +40,7 @@
     {
       "name": "dtype",
       "type": "enum",
-      "description": "Output type (FP8 E4M3 FNUZ or signed INT8)",
+      "description": "Output type (E4M3 FP8 (FNUZ on gfx942, OCP on gfx950) or signed INT8)",
       "default": "fp8",
       "values": [
         "fp8",

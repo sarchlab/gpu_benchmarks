@@ -24,7 +24,7 @@ $(TARGET).hsaco: $(TARGET).hip $(HEADERS)
 	$(HIPCC) $(FLAGS) --genco --no-gpu-bundle-output $< -o $@
 else
 all:
-	@echo "$(TARGET) requires gfx942; nothing to build for PLATFORM=$(PLATFORM)"
+	@echo "$(TARGET) requires gfx942 or gfx950; nothing to build for PLATFORM=$(PLATFORM)"
 endif
 
 clean:

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "measure.hpp"
+#include "constants.hpp"
 // ROCm 10.2 installs the trace dependencies alongside hsa_api_trace.h.
 // Select that header's flat include layout only while reading the table.
 #ifndef AMD_INTERNAL_BUILD
@@ -67,6 +67,7 @@ struct Source {
     uint64_t object;
     string bytes;
     uint64_t descriptor = 0;
+    hsa_executable_t exe{};
 
     static hsa_status_t locate(hsa_executable_t, hsa_loaded_code_object_t co, void *data) {
         auto &src = *static_cast<Source *>(data);
@@ -104,7 +105,6 @@ struct Source {
     }
 
     void read() {
-        hsa_executable_t exe{};
         HSA(loader->hsa_ven_amd_loader_query_executable,
             reinterpret_cast<void *>(object), &exe);
         HSA(loader->hsa_ven_amd_loader_executable_iterate_loaded_code_objects,
@@ -146,6 +146,8 @@ struct Kernel {
     uint64_t object = 0;
     hsa_executable_t exe{};
     hsa_code_object_reader_t reader{};
+    uint64_t original_executable = 0, src_base = 0, dst_base = 0, seen = 0;
+    std::map<uint64_t, uint64_t> constants;
 
     void load(Source src, const string &arch, hsa_agent_t agent) {
         src.read();
@@ -162,6 +164,11 @@ struct Kernel {
                 copied <= original && original < (1u << 20) && offset == ((original+15u) & ~15u) &&
                 size == offset+sizeof(Trailer) && alignment >= 16 && alignment <= 4096 &&
                 !(alignment & (alignment-1)), "bad clock object index");
+        while (index >> std::ws && !index.eof()) {
+            uint64_t start, length;
+            require((index >> start >> length) && length && length <= UINT64_MAX-start &&
+                    constants.emplace(start, length).second, "invalid constant index");
+        }
         std::ifstream stream(dir / (digest+".hsaco"), std::ios::binary);
         binary.assign(std::istreambuf_iterator<char>(stream), {});
         require(!binary.empty() && sha(binary) == digest, "clock object checksum mismatch");
@@ -176,6 +183,14 @@ struct Kernel {
         uint32_t actual = 0;
         HSA(hsa_executable_symbol_get_info, sym, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_KERNARG_SEGMENT_SIZE, &actual);
         require(object && actual == size, "loaded kernel descriptor mismatch");
+        original_executable = src.exe.handle;
+        // The ordinary rewriter preserves the descriptor and data offsets.
+        // Relinked assembly kernels have no external constants.
+        if (!constants.empty()) {
+            require(src.object >= descriptor && object >= descriptor, "invalid image load offset");
+            src_base = src.object - descriptor;
+            dst_base = object - descriptor;
+        }
     }
 
     void release(decltype(hsa_executable_destroy) *destroy) {

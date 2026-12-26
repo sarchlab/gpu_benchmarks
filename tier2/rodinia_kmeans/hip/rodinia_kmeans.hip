@@ -34,6 +34,7 @@
 // total_time_ms is the SUM of all recorded GPU event times.
 // Output (stderr): human-readable results
 
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include <cstdio>
 #include <cstdlib>
@@ -282,8 +283,8 @@ int main(int argc, char** argv) {
 
         for (int iter = 0; iter < max_iter; ++iter) {
             // Upload current centers to constant memory (untimed).
-            HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(c_clusters), h_centers,
-                                        centers_bytes, 0, hipMemcpyHostToDevice));
+            HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(c_clusters), h_centers,
+                                        centers_bytes));
 
             bench_lap_add(&acc_assign, bench_time_op(&timer, [&]() {
                 kmeansPoint<<<grid, threads>>>(feature_d, nfeatures, npoints, nclusters,

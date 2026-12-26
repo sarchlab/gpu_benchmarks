@@ -39,7 +39,7 @@ check-isa: $(HSACOS)
 	python3 ../../../tests/global_memory_concurrency_isa.py $(ROCM_LLVM)/llvm-objdump $(HSACOS)
 else
 all $(TARGET) check-isa:
-	@echo "$(TARGET) requires gfx942 ROCm"
+	@echo "$(TARGET) requires gfx942 or gfx950 ROCm"
 endif
 
 clean:

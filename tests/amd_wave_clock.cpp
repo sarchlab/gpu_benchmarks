@@ -1,4 +1,4 @@
-#include "measure.hpp"
+#include "constants.hpp"
 #include <cassert>
 
 using namespace wave_clock;
@@ -16,6 +16,35 @@ void rejects(F f) {
 }
 
 int main() {
+    Constants constants;
+    uint64_t first = 0, other = 0;
+    size_t copies = 0;
+    auto apply = [&](uint64_t &seen) {
+        constants.apply(5, 1000, 2000, {{32, 8}}, seen,
+            [&](uint64_t to, uint64_t from, size_t length) {
+                assert(to == 2032 && from == 1032 && length == 4);
+                ++copies;
+            });
+    };
+    constants.written(5, 1032, 4);
+    apply(first);
+    apply(first);
+    constants.forget(6);
+    apply(other);
+    assert(copies == 2);
+    constants.written(5, 1032, 4);
+    apply(first);
+    assert(copies == 3);
+    constants.written(5, 1032, 9);
+    rejects([&]{ apply(first); });
+    constants.forget(5);
+    constants.written(5, 1040, 4);
+    rejects([&]{ apply(other); });
+    constants.forget(5);
+    other = 0;
+    apply(other);
+    assert(copies == 3);
+
     Trailer t{};
     assert(layout(Grid{64, 64, 1, 16, 16, 1}, &t) == 64);
     assert(t.groups_x == 4 && t.groups_xy == 16 && t.waves_per_group == 4);

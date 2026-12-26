@@ -1,5 +1,6 @@
 // Pinned Altis Euler solver with owner-approved synthetic tetrahedral input.
 // See README.md and UPSTREAM_LICENSE for source, input and measurement details.
+#define GPUBENCH_USES_CONSTANTS
 #include "../../../common_hip/bench_timing.h"
 #include "cfd_reference.h"
 #include "cfd_kernels.h"
@@ -15,11 +16,11 @@ static void upload_farfield() {
     float3 momentum=make_float3(ff[1],ff[2],ff[3]);
     float3 velocity=make_float3(1.2f,0.0f,0.0f),fx,fy,fz,fe;
     cfd_device::compute_flux_contribution(ff[0],momentum,ff[4],pressure,velocity,fx,fy,fz,fe);
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(cfd_device::ff_variable),ff.data(),5*sizeof(float)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_x),&fx,sizeof(fx)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_y),&fy,sizeof(fy)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_z),&fz,sizeof(fz)));
-    HIP_CHECK(hipMemcpyToSymbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_density_energy),&fe,sizeof(fe)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(cfd_device::ff_variable),ff.data(),5*sizeof(float)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_x),&fx,sizeof(fx)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_y),&fy,sizeof(fy)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_momentum_z),&fz,sizeof(fz)));
+    HIP_CHECK(bench_copy_to_symbol(HIP_SYMBOL(cfd_device::ff_flux_contribution_density_energy),&fe,sizeof(fe)));
 }
 
 static size_t verify_buffer(const char* name,const float* device,const std::vector<double>& expected,size_t& printed) {

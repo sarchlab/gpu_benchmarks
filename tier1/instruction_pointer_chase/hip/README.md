@@ -1,6 +1,6 @@
 # Instruction pointer chase
 
-This ROCm-only gfx942 benchmark measures exposed instruction fetch and
+This ROCm-only gfx942 and gfx950 benchmark measures exposed instruction fetch and
 indirect-branch cost in a single wave. It launches one 64-thread workgroup.
 Each 64-byte-aligned node increments a scalar counter, constructs the next
 PC from a code-relative immediate and jumps with s_setpc_b64. All successors live
@@ -30,8 +30,12 @@ BENCH_PARAM_target_blocks=1024 BENCH_PARAM_target_order=shuffled BENCH_PARAM_pas
   rocprofv3 --kernel-trace -f csv -d trace -- ./instruction_pointer_chase
 ~~~
 
-Use the matching kernel's End_Timestamp minus Start_Timestamp from the
-counter-free kernel trace, with seven independent repetitions. The executable
+The example above is a legacy profiler check. For
+[AMD calibration](../../../docs/amd_wave_clock.md) use the clocked target
+duration across five independent repetitions.
+
+For the profiler check, use the matching kernel's End_Timestamp minus
+Start_Timestamp from the counter-free kernel trace. The executable
 also emits the standard suite result for protocol validation. Use separate
 passes for ATT and counters. SQC_ICACHE_MISSES and SQC_TC_INST_REQ support
 interpreting the cache transition. Code span, prefetch, address translation,

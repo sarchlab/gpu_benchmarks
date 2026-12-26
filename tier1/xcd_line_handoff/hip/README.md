@@ -49,7 +49,7 @@ BENCH_PARAM_payload_kib=196608 BENCH_PARAM_writers_per_line=4 \
   rocprofv3 --kernel-trace -f csv -d profile -- ./xcd_line_handoff
 ```
 
-For calibration use the start and end timestamps of `xcd_line_producer` and
+For this legacy profiler check use the start and end timestamps of `xcd_line_producer` and
 `xcd_line_consumer` (read) or `xcd_line_consumer_rmw` (read-write) separately
 from counter-free traces. The second case for
 each K and size uses `BENCH_PARAM_consumer_buffer=other`. A trace records the
@@ -107,9 +107,11 @@ python3 scripts/collect_block_handoff.py --gpu 0 --output timed --start 0 --stop
 python3 scripts/collect_block_handoff.py --gpu 0 --output observed --diagnostic --start 0 --stop 1
 ```
 
-Timing uses seven fresh processes per case at a 1680 MHz graphics clock
+Timing uses five fresh processes per case at a 1680 MHz graphics clock
 setting. Each compressed record preserves the harness log and the raw
-kernel trace. The full sweep writes dispatches.csv. Use each target's
+kernel trace. The full sweep writes `dispatches.csv`. The
+[AMD clock protocol](../../../docs/amd_wave_clock.md) saves
+`dispatches-medians.jsonl` and omits gaps. Use each target's
 median duration separately. Diagnostic mode runs once per case and
 records the XCD IDs for both workgroups in chunk order. Its placement.csv
 reports the fraction of chunks crossing XCDs for A only. B compares

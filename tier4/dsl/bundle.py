@@ -1,4 +1,4 @@
-"""Generate expected values offline and seal a portable, checksummed MI300X bundle."""
+"""Generate expected values offline and seal a portable, checksummed CDNA bundle."""
 import argparse
 import hashlib
 import json

@@ -26,4 +26,4 @@ BENCH_PARAM_array_bytes=1048576 BENCH_PARAM_condition=after_read_write \
 BENCH_PARAM_vector_add_warmup=false rocprofv3 --kernel-trace --output-format csv -- ./sequential_memory_scan
 ```
 
-The last `sequential_scan_read` dispatch is the measured one. Report its trace duration in ns and divide by `array_bytes / 128` for ns per dword accessed. The GPU event timer also isolates the final read. The auxiliary host timer can include waiting for setup. Use seven independent processes per configuration. When enabled, the warmer executes before H2D so the initializing copy always precedes the chosen GPU access history.
+The last `sequential_scan_read` dispatch is the measured one. Report its trace duration in ns and divide by `array_bytes / 128` for ns per dword accessed. The GPU event timer also isolates the final read. The auxiliary host timer can include waiting for setup. For [AMD calibration](../../../docs/amd_wave_clock.md) use the median `duration_ns` across five independent processes per configuration. When enabled, the warmer executes before H2D so the initializing copy always precedes the chosen GPU access history.

@@ -288,7 +288,7 @@ def main():
     parser.add_argument("--binary", type=Path, default=BENCH / "empty_kernel")
     parser.add_argument("--reps", type=int, default=5)
     parser.add_argument("--reuse-five", type=Path, action="append", default=[],
-                        help="validated previous five-launch campaign to reuse by prefix")
+                        help="reuse the prefix of a historical rocprofv3 five-launch campaign")
     parser.add_argument("--launch-sequences", action="store_true",
                         help="collect AAA, ABA and BAA across the full relaunch grid")
     parser.add_argument("--fence-scope", choices=("agent", "system", "both"), default="both",
@@ -299,6 +299,8 @@ def main():
     warmup = args.vector_add_warmup == "true"
     if args.reps < 1 or (amd.timer() == "wave-clock" and args.reps % 2 == 0):
         parser.error("--reps must be positive and odd with wave-clock")
+    if args.reuse_five and amd.timer() != "rocprofv3":
+        parser.error("--reuse-five requires GPUBENCH_TIMER=rocprofv3")
     if args.scope_check_only and not args.launch_sequences:
         parser.error("--scope-check-only requires --launch-sequences")
     if args.launch_sequences and args.reuse_five:

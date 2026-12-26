@@ -1,4 +1,4 @@
-"""Offline AMDGPU integration check for the real linked dispatch-variants object."""
+"""Offline AMDGPU checks for dispatch variants and an optional sparse kernel."""
 import hashlib
 import io
 import os
@@ -62,6 +62,40 @@ def check(path, arch, directory):
     raise AssertionError('wrong target accepted')
 
 
+def sparse_case(path, arch, directory):
+    """Keep the original sparse body and route its early exit to the prologue."""
+    data = path.read_bytes()
+    original = ELFFile(io.BytesIO(data))
+    name = 'instruction_fetch_interference'
+    body = symbol(original, name)
+    size = original.get_section_by_name('.dynsym').get_symbol_by_name(name)[0]['st_size']
+    ops = decode(path, arch, body, body+size)
+    pc, = (pc for pc, op in ops.items() if op == 's_endpgm')
+    assert body+size-pc-4 >= 131072
+    image, info = rewrite(path, symbol(original, name+'.kd'), arch)
+    new = ELFFile(io.BytesIO(image))
+    entry = symbol(new, name)
+    assert entry == body-256 and info['exits'] == 1
+    before = next(original.address_offsets(body))
+    after = next(new.address_offsets(body))
+    pos = pc-body
+    assert data[before:before+pos] == image[after:after+pos]
+    assert data[before+pos+4:before+size] == image[after+pos+4:after+size]
+    disp, opcode = struct.unpack_from('<hH', image, after+pos)
+    target = pc + 4 + 4*disp
+    assert opcode == 0xbf82 and entry < target < body
+    skip, opcode = struct.unpack_from('<hH', image, next(new.address_offsets(target-4)))
+    assert opcode == 0xbf82 and target + 4*skip == body
+    output = directory/'sparse.hsaco'
+    output.write_bytes(image)
+    ops = decode(output, arch, entry, body+size)
+    assert ops[target].startswith('s_waitcnt')
+    assert ops[target+4].startswith('s_memrealtime')
+    assert sum(op.startswith('s_memrealtime') for op in ops.values()) == 2
+    assert sum(op.startswith('global_store_dwordx4') for op in ops.values()) == 1
+    assert sum(op == 's_endpgm' for op in ops.values()) == 1
+
+
 def pressure_case(directory, arch, case):
     """Exercise register pressure, a distant exit and the library relinker."""
     source = """
@@ -111,14 +145,17 @@ amdhsa.kernels:
 .end_amdgpu_metadata
 """
     # Deliberately understate .vgpr_count. No save can alias v23.
+    # At 131072 bytes including the prologue, either stub is reachable.
+    # Preserve the original end placement for this already-supported case.
+    padding = {'far': 32768, 'far-library': 32768, 'far-multi': 32768, 'boundary': 32701}
     source = (source.replace('@SGPR@', {'lanes':'101', 'agpr':'101', 'indexed':'101', 'short':'95'}.get(case, '4'))
-              .replace('@PADDING@', '32768' if case in ('far', 'far-library') else '0')
+              .replace('@PADDING@', str(padding.get(case, 0)))
               .replace('@SIZE@', '' if case in ('library', 'bad-library', 'far-library', 'data-library', 'bss-library') else '.size pressure, .-pressure'))
     if case == 'shrink':
         source = (source.replace('.amdhsa_kernarg_size 0', '.amdhsa_kernarg_size 120')
                   .replace('.kernarg_segment_size: 0',
                            '.kernarg_segment_size: 120\n    .uniform_work_group_size: 1'))
-    if case == 'far-library':
+    if case in ('far-library', 'far-multi'):
         source = source.replace('    .rept', '    s_cbranch_scc0 .Lbody\n    s_endpgm\n.Lbody:\n    .rept')
     if case == 'indexed':
         source = source.replace('    v_mov_b32',
@@ -161,7 +198,7 @@ public_data:
     body = symbol(original, 'pressure')
     reject = {'bad-library': 'non-padding bytes', 'agpr': 'no spare probe registers',
               'indexed': 'indexed VGPR access', 'data-library': 'mutable storage',
-              'bss-library': 'mutable storage'}
+              'bss-library': 'mutable storage', 'far-multi': 'no clock probe location'}
     if case in reject:
         try:
             rewrite(path, descriptor, arch)
@@ -212,12 +249,16 @@ public_data:
         assert register_count({0: 'v_mov_b32 v[12:23], 1'}, 'v') == 24
         assert register_count({0: 'v_accvgpr_write_b32 a3, v1'}, 'a') == 4
     if case == 'short':
+        assert next(pc for pc, op in ops.items() if op == 's_endpgm') < body
         assert any(op.startswith('s_memrealtime s[98:99]') for op in ops.values())
         assert any(op.startswith('s_add_u32 s96,') for op in ops.values())
         assert all('writelane' not in op for op in ops.values())
     if case == 'far':
         assert entry == body-256
         assert max(pc for pc, op in ops.items() if op == 's_endpgm') > body+131072
+    if case == 'boundary':
+        assert ops[entry+131072].startswith('s_waitcnt')
+        assert next(pc for pc, op in ops.items() if op == 's_endpgm') > entry+131072
     if case in ('library', 'constants'):
         assert length > 256
         assert symbol(new, 'pressure.kd') > 0
@@ -230,6 +271,9 @@ public_data:
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(sys.argv[1]), sys.argv[2], Path(tmp))
-        for name in ('short', 'lanes', 'far', 'library', 'bad-library', 'agpr', 'multi', 'y-z',
+        if len(sys.argv) > 3:
+            sparse_case(Path(sys.argv[3]), sys.argv[2], Path(tmp))
+        for name in ('short', 'lanes', 'far', 'far-multi', 'boundary', 'library', 'bad-library',
+                     'agpr', 'multi', 'y-z',
                      'constants', 'shrink', 'indexed', 'far-library', 'data-library', 'bss-library'):
             pressure_case(Path(tmp), sys.argv[2], name)

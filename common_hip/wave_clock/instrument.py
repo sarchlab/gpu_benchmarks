@@ -26,6 +26,7 @@ NOP = bytes.fromhex('000080bf')
 END = bytes.fromhex('000081bf')
 ALIGN = 256
 PAGE = 4096
+BRANCH_LIMIT = 131072  # Signed 16-bit displacement in units of four bytes.
 TRAILER = struct.Struct('<Q6I')
 
 
@@ -50,16 +51,33 @@ def assemble(arch, source):
     return elf.get_section_by_name('.text').data()
 
 
+def branch_fits(offset):
+    return offset % 4 == 0 and -BRANCH_LIMIT <= offset < BRANCH_LIMIT
+
+
 def branch(offset):
-    check(offset % 4 == 0 and -131072 <= offset < 131072,
-          'clock branch destination out of range')
+    check(branch_fits(offset), 'clock branch destination out of range')
     return struct.pack('<hH', offset // 4, 0xbf82)
+
+
+def exit_stub(start, stop, exits, head, tail):
+    """Select a single completion probe reachable from every s_endpgm."""
+    front = start - ALIGN + len(head) + 4
+    reaches_end = all(branch_fits(stop - pc - 4) for pc in exits)
+    # Retain the original placement when possible. A long sparse function
+    # can have all its exits near the start, out of reach of the end stub.
+    if (front + len(tail) <= start and
+            (stop - start + ALIGN < BRANCH_LIMIT or not reaches_end) and
+            all(branch_fits(front - pc - 4) for pc in exits)):
+        return front
+    check(reaches_end, 'no clock probe location reachable from every exit')
+    return stop
 
 
 def decode(path, arch, start, stop, standalone=False):
     out = subprocess.check_output([
-        llvm('objdump'), '-d', f'--mcpu={arch}', f'--start-address={start}',
-        f'--stop-address={stop}', path], text=True)
+        llvm('objdump'), '-d', '--disassemble-zeroes', f'--mcpu={arch}',
+        f'--start-address={start}', f'--stop-address={stop}', path], text=True)
     ins, encoding = {}, {}
     cursor = start
     for line in out.splitlines():
@@ -269,8 +287,7 @@ def insert_probe(elf, data, entry, size, preload, head, tail, kernels, tail_va):
           'unsupported ELF table layout')
     check(len(head) + 4 <= ALIGN and len(tail) <= ALIGN, 'oversized probe')
     left = head + branch(ALIGN-len(head)-4)
-    # Short kernels can branch back to a shared exit stub in the
-    # prologue page. Very long kernels need one after their last PC.
+    # The completion probe goes in the prologue or after the original body.
     right = b''
     if tail_va != hi:
         left += tail
@@ -365,7 +382,7 @@ def compact(source, elf, desc, kernel, meta, entry, size, preload, code, head, t
     for pc, op in code.items():
         if op == 's_endpgm':
             pos = pc-entry
-            target = size if size-pos-4 < 131072 else front
+            target = size if branch_fits(size-pos-4) else front
             body[pos:pos+4] = branch(target-pos-4)
     blob = body[:preload] + left + body[preload:] + tail
     check(len(left) == before, 'insufficient assembly probe window')
@@ -499,8 +516,7 @@ def rewrite(source, kd_va, arch):
                        code, head, tail, arch)
     else:
         data = bytearray(raw)
-        tail_va = (entry+preload-ALIGN+len(head)+4
-                   if size-preload+ALIGN < 131072 and len(head)+4+len(tail) <= ALIGN else entry+size)
+        tail_va = exit_stub(entry+preload, entry+size, exits, head, tail)
         for pc in exits:
             pos = next(elf.address_offsets(pc))
             check(data[pos:pos+4] == END, 'exit encoding mismatch')

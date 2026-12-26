@@ -3,6 +3,7 @@ on:
   pull_request:
     paths: &inputs
       - 'tier1/dispatch_variants/hip/**'
+      - 'tier1/instruction_fetch_interference/hip/**'
       - 'tier2/shoc_stencil2d/hip/cpu_reference.h'
       - 'common_hip/**'
       - 'tests/dispatch_variants_isa.py'
@@ -44,5 +45,7 @@ jobs:
           for arch in gfx942 gfx950; do
             make -C tier1/dispatch_variants/hip clean
             make -C tier1/dispatch_variants/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" all
-            python3 tests/amd_wave_clock_isa.py tier1/dispatch_variants/hip/dispatch_variants.hsaco "$arch"
+            make -B -C tier1/instruction_fetch_interference/hip PLATFORM=rocm GPUBENCH_ARCH="$arch" instruction_fetch_interference.hsaco
+            python3 tests/amd_wave_clock_isa.py tier1/dispatch_variants/hip/dispatch_variants.hsaco "$arch" \
+              tier1/instruction_fetch_interference/hip/instruction_fetch_interference.hsaco
           done

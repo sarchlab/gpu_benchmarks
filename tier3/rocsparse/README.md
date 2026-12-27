@@ -75,7 +75,11 @@ In clock mode `medians.jsonl` includes the runtime copy at its physical
 launch position. `measurements.jsonl` and `runtime.jsonl` retain separate
 operator and copy samples.
 
-### Manual legacy profiler workflow
+### Shared-process diagnostic
+
+The manual sweep below shares a process across samples. For calibration
+with either timer, use `collect_tier3.py` above. It starts a fresh process
+for each configuration and repetition.
 
 Use a fresh profile directory and record the GPU, clocks, ROCm and
 rocSPARSE versions. The reference GFX clock target is 1,680 MHz.

@@ -28,33 +28,53 @@ class RocSparseTrace(unittest.TestCase):
             with self.assertRaises(ValueError):
                 split_dispatches(invalid)
 
-    def test_clocked_runtime_prefix(self):
+    def test_isolated_runtime_prefix(self):
+        plan = "size\toperation\tpattern\trhs\n64\tspmv\tbanded\t1\n64\tspgemm_numeric\tbanded\t0\n"
         base = dict(size=64, operation="spgemm_numeric", pattern="banded", rhs=0,
-                    launch=1, object_sha256="9"*64, vector_add_warmup=False)
-        plan = "size\toperation\tpattern\trhs\n64\tspgemm_numeric\tbanded\t0\n"
-        with tempfile.TemporaryDirectory() as tmp:
-            def mocked(cmd, **kwargs):
-                if "--output-directory" in cmd:
-                    root = Path(cmd[cmd.index("--output-directory")+1])
-                    root.mkdir()
-                    (root/"kernel_trace.csv").touch()
-                elif "--runtime" in cmd:
-                    prefix = [dict(base, repetition=i, kernel="__amd_rocclr_copyBuffer", duration_ns=100)
-                              for i in range(1, 6)]
-                    ops = [dict(base, repetition=i, kernel="numeric", duration_ns=200)
-                           for i in range(1, 6)]
-                    Path(cmd[cmd.index("--runtime")+1]).write_text("\n".join(map(json.dumps, prefix)))
-                    return SimpleNamespace(stdout="\n".join(map(json.dumps, ops)))
-                return SimpleNamespace(stdout=plan)
+                    launch=1, repetition=1, vector_add_warmup=False)
+        commands = []
 
-            with patch("collect_tier3.subprocess.run", side_effect=mocked):
-                out = Path(tmp)/"clock"
-                collect_tier3.collect("rocsparse", out, 5, None, "false")
-                rows = list(map(json.loads, (out/"medians.jsonl").read_text().splitlines()))
-                self.assertEqual([(r["launch"],r["duration_ns"]) for r in rows], [(1,100),(2,200)])
-                base.pop("object_sha256")
-                with self.assertRaisesRegex(ValueError, "protocol"):
-                    collect_tier3.collect("rocsparse", Path(tmp)/"mixed", 5, None, "false")
+        def mocked(cmd, **kwargs):
+            if "--output-directory" in cmd:
+                root = Path(cmd[cmd.index("--output-directory")+1])
+                root.mkdir()
+                (root/"kernel_trace.csv").touch()
+                one = Path(cmd[cmd.index("--sweep")+1])
+                commands.append((one.read_text(), cmd[-1]))
+            elif "--runtime" in cmd:
+                self.assertEqual(cmd[cmd.index("--repeats")+1], "1")
+                timing = dict(start_ns=100, end_ns=140)
+                if timer == "wave-clock":
+                    timing = dict(object_sha256="a"*64, duration_ns=10*len(commands))
+                prefix = dict(base, **timing, kernel="__amd_rocclr_copyBuffer")
+                op = dict(base, **timing, kernel="numeric")
+                Path(cmd[-1]).write_text(json.dumps(prefix))
+                return SimpleNamespace(stdout=json.dumps(op))
+            return SimpleNamespace(stdout=plan)
+
+        for timer in ("wave-clock", "rocprofv3"):
+            commands.clear()
+            with self.subTest(timer=timer), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict("os.environ", GPUBENCH_TIMER=timer), \
+                    patch("collect_tier3.subprocess.run", side_effect=mocked):
+                out = Path(tmp)/"results"
+                subset = Path(tmp)/"selected.tsv"
+                subset.write_text(plan.replace("64\tspmv\tbanded\t1\n", ""))
+                collect_tier3.collect("rocsparse", out, 5, subset, "false")
+                self.assertEqual(commands, [(subset.read_text(), "1")]*5)
+                for name in ("measurements", "runtime"):
+                    rows = list(map(json.loads, (out/f"{name}.jsonl").read_text().splitlines()))
+                    self.assertEqual([(r["repetition"], r["launch"]) for r in rows],
+                                     [(i, 1) for i in range(1, 6)])
+                medians = list(map(json.loads, (out/"medians.jsonl").read_text().splitlines()))
+                self.assertEqual([(r["case"], r["launch"]) for r in medians], [(2,1), (2,2)])
+                expected = 30 if timer == "wave-clock" else 40
+                self.assertEqual([r["duration_ns"] for r in medians], [expected, expected])
+                with patch.dict("os.environ", GPUBENCH_TIMER="rocprofv3" if timer == "wave-clock"
+                                else "wave-clock"), self.assertRaisesRegex(ValueError, "protocol"):
+                    collect_tier3.collect("rocsparse", Path(tmp)/"mixed", 5, subset, "false")
+                with patch.dict(base, repetition=2), self.assertRaisesRegex(ValueError, "protocol"):
+                    collect_tier3.collect("rocsparse", Path(tmp)/"wrong", 5, subset, "false")
 
     def test_verified_multi_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:

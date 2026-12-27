@@ -150,7 +150,9 @@ python3 reference.py --bundle "$BUNDLE" --ids 0 12 24
 ```
 
 Use `--ids 0 3 12 15 24` for a short pilot with FP16/BF16 batches 1 and 4
-and FP8 batch 1. Each sample runs one complete generation. The
+and FP8 batch 1. Both timers run one complete generation in a fresh process
+for each configuration and repetition. `--chunk` controls how many
+configurations to collect before flushing the output. The
 `--vector-add-warmup` flag and the direct `BENCH_PARAM_vector_add_warmup`
 setting accept only literal `true` or `false` (default). When enabled,
 the warmer runs before generation. There is no target warmup. The host

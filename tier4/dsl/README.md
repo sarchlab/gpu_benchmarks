@@ -92,8 +92,10 @@ python3 collect.py --bundle bundle --output results --repeats 5
 amd-smi metric --clock > after.clock
 ```
 
-Use `--op vector_add`, `--dsl tlx`, `--ids 0 64` or `--chunk 4` for
-smaller batches. Repeat the command to resume in the same output directory.
+Use `--op vector_add`, `--dsl tlx` or `--ids 0 64` for smaller selections.
+`--chunk 4` reports progress every four configurations. Each configuration
+runs in a fresh process for each repetition with either timer. Repeat the
+command to resume completed configurations in the same output directory.
 Use one writer per directory. Different versions, bundles or repeat counts
 require separate directories. For a single gpubench case, set `DSL_BUNDLE`
 to the absolute bundle path. Ordinary single-case runs invoke rocprofv3.
@@ -105,7 +107,8 @@ Each sample resets output and workspace, then dispatches the target
 sequence exactly once. The `--vector-add-warmup` flag and the direct
 `BENCH_PARAM_vector_add_warmup` setting accept only literal `true` or
 `false` (default). When enabled, the warmer runs between reset and
-dispatch. Inputs are reused across repetitions. There are no target warmups. The runner
+dispatch. Each process recreates the same inputs. There are no target warmups.
+The runner
 checks all output elements for finiteness and up to 64 distributed
 positions per output against independent CPU calculations on every
 repetition. Sampling can miss local errors. Matrices use the Tier 3

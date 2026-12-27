@@ -63,7 +63,11 @@ median `duration_ns` for each physical launch to `medians.jsonl`. Keep
 binary replay. Use `--plan cases.tsv` to select rows. For a separate legacy
 campaign set `GPUBENCH_TIMER=rocprofv3`.
 
-### Manual legacy profiler workflow
+### Shared-process diagnostic
+
+The manual sweep below shares a process across samples. For calibration
+with either timer, use `collect_tier3.py` above. It starts a fresh process
+for each configuration and repetition.
 
 ```sh
 python3 cases.py > cases.tsv

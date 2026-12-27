@@ -174,24 +174,27 @@ starts at `align_up(original_size,16)`. Supply the following fields.
 | 16 | uint32 | Ceiling of threads per workgroup divided by 64 |
 | 20 | uint32 | Local size in X |
 | 24 | uint32 | Local size in X times local size in Y |
-| 28 | uint32 | Zero |
+| 28 | uint32 | Zero for simulation, launch stamp for hardware collection |
 
 Allocate the output separately on the dispatch GPU. The new image metadata
 and each replay record specify `wave_log_storage` as `gpu-coarse`. Older
 objects with `cpu-fine-grained-kernarg` describe a different experiment.
 An identical binary hash does not guarantee the same buffer placement.
 Use separate object and collection directories for new measurements.
-The collector rejects mixed or unmarked timing records instead of reusing
-CPU-log results. Keep the older collector for historical datasets.
+The collector rejects mixed or unmarked timing records. It also checks the
+instrumenter digest on resume, reduction and export to exclude images from
+the earlier protocol that cleared log blocks. Keep the matching collector
+for historical datasets.
 
 A direct store from each wave to CPU memory can make unrelated large grids
 run at the same rate, limited by log traffic. A wave writes after reading
 its own end tick but can still delay other waves. Moving the destination to
 GPU memory removes the per-wave host transfer. The probe itself still
 uses instructions, bandwidth and registers.
-Reserve one zeroed 16-byte slot per wave, with X varying fastest in both
-the workgroup and thread indices. Each slot holds a uint64 start and end in
-ticks. Read after completion and discard after validation and reduction.
+For simulation, reserve one zeroed 16-byte slot per wave, with X varying
+fastest in both the workgroup and thread indices. With the trailer stamp
+set to zero, the same binary writes a raw uint64 start and end in ticks.
+Read after completion and discard after validation and reduction.
 The simulator should reject a different binary, symbol, architecture,
 layout, workgroup/grid, incomplete coverage or nonpositive span.
 
@@ -255,14 +258,31 @@ the host resolves and loads the selected image before submitting the batch.
 This can delay the first submission of each kernel and reduce overlap with
 earlier work. A shared object cache saves rewriting but still requires loading.
 For every launch the host prepares an argument buffer and performs the
-applicable argument readback. Before a queue uses a new or recycled block
-of GPU log storage, the tool clears it with a bulk HSA transfer. Each launch
-gets a disjoint range. Blocks normally hold 4 to 32 MiB, with room for at
+applicable argument readback. Each launch gets a disjoint range in GPU log
+storage. The collector skips the pre-launch clear on both new and recycled
+blocks and inserts no delay. Blocks normally hold 4 to 32 MiB, with room for at
 most 4096 launches. A larger launch gets its own contiguous block.
 The tool checks the allocation owner and pool attributes, and fails if the
 requested storage is unavailable. It never falls back to CPU wave stores.
 These preparations can change gaps, overlap and cache state even on a
 cache hit.
+
+Each hardware dispatch gets a unique nonzero 20-bit number across all queues
+in the process. The sequence starts at a random offset and fails after
+1,048,575 dispatches. The trailer carries this number in bits 31–12. The
+probe XORs the stamp into the high word of the start tick, then stores both
+timestamps together as before. This uses the existing trailer load. The
+ordinary and lane-save probes apply the XOR after the second read. The
+four-SGPR probe applies it just after the first read while the stamp is live.
+
+The host reverses the XOR and requires a nonzero start and a wave duration
+in [0, 2^44) ticks (just under 49 hours at 100 MHz). Two different stamps
+decode the same start word at least 2^44 ticks apart. Only one can give a
+valid duration for the stored end. A missing wave therefore fails validation
+if its slot is zero or contains a valid pair from an earlier dispatch in
+this process. The randomized starting point reduces the risk of accepting
+leftover data from another process. This check cannot rule out arbitrary
+uninitialized bytes that happen to encode a valid pair.
 
 The tool retains the original application packets' completion signals and
 fence fields. A trailing system-release barrier per intercepted dispatch batch
@@ -273,7 +293,7 @@ records to a reusable CPU staging buffer in transfers of up to 32 MiB.
 It validates each range before recycling the block. Queue teardown drains
 all outstanding work, including the final partial block. These barriers and
 transfers can change inter-batch overlap. ROCr chooses how to implement
-each HSA copy. Block clears and readbacks can overlap other unsynchronized
+each HSA copy. Readbacks can overlap other unsynchronized
 dispatches that are still running. Contention can change their measured
 wave spans as well as the gaps between launches.
 

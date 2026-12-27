@@ -23,10 +23,29 @@ struct Pair {
 
 struct Trailer {
     uint64_t output;
-    uint32_t groups_x, groups_xy, waves_per_group, local_x, local_xy, padding;
+    uint32_t groups_x, groups_xy, waves_per_group, local_x, local_xy, stamp;
 };
 
 static_assert(sizeof(Pair) == 16 && sizeof(Trailer) == 32);
+
+// Stamp the high 20 bits of the first tick. The simulator passes zero
+// and reads raw ticks. On hardware, rotate the process-wide dispatch
+// sequence by a random starting point, excluding zero and never wrapping.
+constexpr uint32_t stamp_count = (1u << 20) - 1;
+constexpr uint64_t wave_limit = uint64_t{1} << 44;
+inline uint32_t launch_stamp(uint64_t id, uint32_t seed) {
+    require(id && id <= stamp_count, "wave clock launch stamps exhausted");
+    return static_cast<uint32_t>((id - 1 + seed) % stamp_count + 1) << 12;
+}
+
+inline Pair decode_pair(Pair value, uint32_t stamp) {
+    // Two distinct stamps decode the same stored start at least 2^44
+    // ticks apart. At most one can be within a wave of the raw end.
+    value.begin ^= uint64_t{stamp} << 32;
+    require(value.begin && value.end >= value.begin &&
+            value.end - value.begin < wave_limit, "missing or stale wave record");
+    return value;
+}
 
 template <typename Dispatch>
 size_t layout(const Dispatch &p, Trailer *trailer) {
@@ -96,8 +115,7 @@ struct LogBlock {
                     copy(offset, count);
                     end += count;
                 }
-                auto value = buffer[offset % window];
-                require(value.begin && value.end >= value.begin, "missing/invalid wave record");
+                auto value = decode_pair(buffer[offset % window], record.stamp);
                 span.begin = std::min(span.begin, value.begin);
                 span.end = std::max(span.end, value.end);
             }

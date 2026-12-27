@@ -201,7 +201,9 @@ def probes(arch, kernel, desc, ins, trailer_offset):
             's_nop 4',
             *slot(24, 32, 48, trailer_offset),
             f's_add_u32 s{a}, s48, s32', f's_addc_u32 s{a+1}, s49, 0',
-            f's_memrealtime s[{a+2}:{a+3}]', 's_waitcnt lgkmcnt(0)']
+            f's_memrealtime s[{a+2}:{a+3}]', 's_waitcnt lgkmcnt(0)',
+            # Only four SGPRs survive the body. Stamp while s55 is live.
+            f's_xor_b32 s{a+3}, s{a+3}, s55']
         tail += [
             f's_mov_b64 s[16:17], s[{a}:{a+1}]',
             f's_mov_b64 s[14:15], s[{a+2}:{a+3}]', 's_waitcnt lgkmcnt(0)',
@@ -209,7 +211,8 @@ def probes(arch, kernel, desc, ins, trailer_offset):
         sg = max(a-4, 48)
     else:
         head += [f's_memrealtime s[{sg+6}:{sg+7}]', 's_waitcnt lgkmcnt(0)', *save]
-        tail += [*reload, *slot(8, 0, 16, trailer_offset)]
+        # The existing eight-word trailer load also supplies the stamp.
+        tail += [*reload, *slot(8, 0, 16, trailer_offset), 's_xor_b32 s15, s15, s23']
     tail += [
         's_mov_b64 exec, 1',
         'v_mov_b32 v4, s0', 'v_mov_b32 v0, s14', 'v_mov_b32 v1, s15',

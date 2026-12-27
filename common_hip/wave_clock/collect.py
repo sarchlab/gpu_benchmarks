@@ -60,6 +60,10 @@ def build(out, root):
 
 
 def verified_object(directory, sha, generator=None):
+    # Reduction, export and resume must also reject pre-stamp images,
+    # even if their manifests and cached indices are internally consistent.
+    if generator is None:
+        generator = digest(HERE/'instrument.py')
     if not re.fullmatch('[a-f0-9]{64}', sha):
         raise ValueError('invalid clock digest')
     info = json.loads((directory / (sha+'.json')).read_text())
@@ -71,7 +75,7 @@ def verified_object(directory, sha, generator=None):
             info['kernarg_size'] != info['trailer_offset'] + 32 or
             not 0 <= info['copy_size'] <= info['original_size'] or
             not re.fullmatch('[a-f0-9]{64}', info['source_sha256']) or
-            (generator and generator != info['generator'])):
+            generator != info['generator']):
         raise ValueError(f'bad replay object or ABI for {sha}')
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')

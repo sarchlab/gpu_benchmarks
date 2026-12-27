@@ -75,6 +75,12 @@ the plan, with the same benchmark filters as collection. For a subset,
 benchmark plan. The subset keeps those original row numbers as `source_case`.
 The Go command does not change device clocks.
 
+MI300X [Empty Kernel](../tier1/empty_kernel/hip/README.md#mi300x-wave-clock-calibration)
+uses two HIP stream indices for every single and consecutive launch case.
+The default sweep has 4,182 cases including the two dedicated relaunch
+collections. Direct AQL is a separate diagnostic. Keep the per-process
+`queue_order.csv` files with the raw traces. MI355X retains its original plan.
+
 The same protocol is available in the special empty-kernel, direct AQL,
 block-handoff, stride and instruction diagnostic collectors. To measure a
 separate Tier 3–5 sweep, first follow that workload's build, library and input

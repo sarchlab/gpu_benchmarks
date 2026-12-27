@@ -92,13 +92,69 @@ record for the single timed launch plus a final summary. Illustrative timings:
 - No external dependencies beyond the GPU runtime (CUDA Toolkit / ROCm); the
   directory is self-contained.
 
+## MI300X wave-clock calibration
+
+Does the starting queue affect the first launch, and does the difference
+persist across repeated launches? Keep `num_blocks` on the x-axis and group
+by `block_size` and `stream_index` alongside the existing controls. Each
+geometry appears twice, on **stream 2 and stream 4** in that order. These
+one-based indices identify the streams chosen before measurement. They do
+not identify XCDs or classify a sample by its observed latency. Prior
+small-grid probes suggest a longer first launch on stream 4. Other grid
+sizes and later launches can behave differently.
+
+The collectors set `GPU_MAX_HW_QUEUES=8` before starting HIP. Each fresh
+process creates eight nonblocking streams, synchronizing each immediately
+after creation. No warmup or primer precedes the first launch. Both HIP
+events and every dispatch use the selected stream. Stream setup, event
+creation, output and teardown are outside the timed bracket. The calibration
+value is each dispatch's last wave end minus its first wave start in ns,
+reduced by launch position over five processes. No gaps are added.
+The empty kernel has no output data. Check the code object and kernel
+symbol, grid, queue, order and complete wave-clock records instead.
+
+| MI300X entry point | Base cases | After pairing |
+|---|---:|---:|
+| Single launch | 187 | 374 |
+| Three identical launches, both sync modes | 272 | 544 |
+| Three named launches, both modes and both fence scopes | 1,632 | 3,264 |
+| Total | 2,091 | 4,182 |
+
+Run from the repository root using a clean gfx942 build and the
+[AMD clock prerequisites](../../../docs/amd_wave_clock.md).
+
+```sh
+export GPUBENCH_ARCH=gfx942
+go build -o gpubench ./cmd/gpubench
+./gpubench collect-dispatches --calibration --benchmark empty_kernel --plan
+python3 scripts/collect_rocm.py --benchmark empty_kernel --output empty-single
+python3 scripts/collect_empty_kernel_relaunch.py --output empty-relaunch
+python3 scripts/collect_empty_kernel_relaunch.py --launch-sequences --output empty-sequences
+```
+
+Each trace directory keeps `queue_order.csv` with one GPU agent and opaque
+queue ID per row in ROCr creation order. The collectors require exactly
+eight distinct queues on one GPU. The selected row must match all target
+dispatches, including on resume. The raw queue ID can change across
+processes. Match runs by the plan's `stream_index`. Use new output
+directories for these plans. The protocol rejects Vector Add warmup for
+these two variants, since the warmer would introduce another dispatch
+before the queue under test.
+
+For a manual probe, set `GPU_MAX_HW_QUEUES=8` and
+`BENCH_PARAM_stream_index=2` or `4` before starting the HIP executable.
+Omitting the index still selects the ordinary default-stream run.
+The MI355X and legacy rocprofv3 sweeps retain their original geometry
+and queue policy. Direct AQL remains available as a separate diagnostic
+outside the MI300X wave-clock calibration.
+
 ## Consecutive launches on MI300X and MI355X
 
 The default invocation and geometry sweep still time one dispatch. To measure
 relaunches, set `BENCH_PARAM_launch_count` to 3. The three dispatches use the
 same empty kernel and grid in one process. When enabled, the vector-add
 warmer runs once before the sequence. `BENCH_PARAM_sync_mode=each` synchronizes after every
-dispatch. `BENCH_PARAM_sync_mode=end` enqueues all three on the default stream
+dispatch. `BENCH_PARAM_sync_mode=end` enqueues all three on the same stream
 and waits once at the end. Its HIP event record covers the whole sequence.
 
 The [AMD clock protocol](../../../docs/amd_wave_clock.md) records launch
@@ -114,7 +170,7 @@ make -C tier1/empty_kernel/hip PLATFORM=rocm
 python3 scripts/collect_empty_kernel_relaunch.py --gpu 0 --output empty-relaunch
 ```
 
-The dedicated collector uses the 272 cases in `relaunch_cases.json`. It covers
+The dedicated collector uses the 272 base cases in `relaunch_cases.json`. It covers
 both synchronization modes, all 17 block sizes and the eight existing grid
 sizes through 262,144 workgroups. It runs five independent processes per case. It checks dispatch count,
 geometry, queue, ordering and the selected warmer mode. It saves raw
@@ -148,8 +204,8 @@ make -C tier1/empty_kernel/hip PLATFORM=rocm
 python3 scripts/collect_empty_kernel_fence.py --output empty-aql-fences
 ```
 
-The collector runs five fresh processes per case. Both empty-kernel
-collectors skip vector-add warmup unless passed `--vector-add-warmup true`. The packets use system-scope acquire,
+The collector runs five fresh processes per case. The direct AQL
+collector skips vector-add warmup unless passed `--vector-add-warmup true`. The packets use system-scope acquire,
 the same barrier bit, and one completion signal per dispatch. Under
 `sync_mode=each`, the host waits on each packet's completion signal. Under
 `sync_mode=end`, it submits all three packets before waiting on the last

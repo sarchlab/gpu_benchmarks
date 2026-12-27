@@ -67,6 +67,29 @@ class WaveClock(unittest.TestCase):
         (self.root/'runs.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in runs))
         return path
 
+    def test_empty_kernel_queue_and_geometry_on_reduction(self):
+        sha = self.image('_Z12empty_kernelv', b'empty')
+        with patch.object(collect, 'demangle', return_value={'_Z12empty_kernelv': 'empty_kernel()'}):
+            self.campaign('empty_kernel', lambda rep: [(1, 1+rep, sha)])
+        case = dict(case=1, benchmark='empty_kernel', axis='num_blocks', x=1,
+                    parameters=dict(vector_add_warmup='false', block_size=64, stream_index=4))
+        plan = self.root/'plan.json'
+        plan.write_text(json.dumps([case]))
+        for rep in range(1, 6):
+            order = self.root/str(rep)/'queue_order.csv'
+            order.write_text(''.join(f'2,{q}\n' for q in [9, 5, 4, 3, 12, 23, 1, 14]))
+        reduce(self.root)
+        result = json.loads((self.root/'medians.jsonl').read_text())
+        self.assertEqual(result['duration_ns'], 30)
+        plan.write_text(json.dumps([dict(case, x=2)]))
+        with self.assertRaisesRegex(ValueError, 'geometry'):
+            reduce(self.root)
+        plan.write_text(json.dumps([case]))
+        for invalid in ([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 4, 3], [1, 2, 4, 3, 5, 6, 7, 7]):
+            order.write_text(''.join(f'2,{q}\n' for q in invalid))
+            with self.assertRaisesRegex(ValueError, 'expected stream'):
+                reduce(self.root)
+
     def test_refuse_previous_generator(self):
         self.generator = 'b'*64
         sha = self.image('step', b'old')

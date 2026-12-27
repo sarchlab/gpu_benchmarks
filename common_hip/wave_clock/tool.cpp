@@ -440,6 +440,14 @@ hsa_status_t create_queue(hsa_agent_t agent, uint32_t size, hsa_queue_type32_t t
     auto ptr = std::make_unique<Queue>(agent, (*queue)->id);
     HSA(state->install, *queue, intercept, ptr.get());
     std::lock_guard<std::mutex> lock(state->lock);
+    // Only stream-selection experiments request creation order. Record it
+    // before the handle becomes visible to the application. Queue IDs are
+    // opaque and need not be contiguous or start at one.
+    if (const char *path = std::getenv("GPUBENCH_CLOCK_QUEUE_ORDER")) {
+        std::ofstream log(path, std::ios::app);
+        log << agent.handle << ',' << (*queue)->id << std::endl;
+        require(log.good(), "cannot record queue creation order");
+    }
     state->queues.emplace(*queue, std::move(ptr));
     return HSA_STATUS_SUCCESS;
 } catch (const std::exception &e) { fatal(e.what()); }

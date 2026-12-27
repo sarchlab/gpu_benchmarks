@@ -11,7 +11,10 @@ from unittest.mock import patch
 from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from collect_empty_kernel_relaunch import main, BENCH, DIMS, checksum, dispatches, case_env, sequence_cases, stored_sample, verify_headers
+from collect_empty_kernel_relaunch import (
+    BENCH, DIMS, case_dir, case_env, checksum, dispatches, main, publish, sequence_cases,
+    stored_sample, stream_cases, verify_headers,
+)
 
 
 class TraceTest(unittest.TestCase):
@@ -101,6 +104,66 @@ class TraceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unexpected HIP target"):
                 verify_headers(log, 0x1502 if scope == "agent" else 0x0B02)
         self.assertNotIn("AMD_OPT_FLUSH", case_env(0, case))
+
+    def test_mi300x_clock_plans_pair_every_case_and_isolate_environment(self):
+        base = json.loads((BENCH / "relaunch_cases.json").read_text())["cases"]
+        for cases in (base, sequence_cases(base, ("agent", "system"))):
+            self.assertEqual(stream_cases(cases, "MI355X", "wave-clock"), cases)
+            self.assertEqual(stream_cases(cases, "MI300X", "rocprofv3"), cases)
+            variants = stream_cases(cases, "AMD Instinct MI300X", "wave-clock")
+            self.assertEqual(variants, [dict(c, stream_index=i) for c in cases for i in (2, 4)])
+            self.assertEqual(len({case_dir(c, 1) for c in variants}), 2 * len(cases))
+            with patch.dict("os.environ", AMD_OPT_FLUSH="0", GPU_MAX_HW_QUEUES="1",
+                            BENCH_PARAM_release_fence="none", BENCH_PARAM_stream_index="7"):
+                env = case_env(0, variants[0])
+                self.assertNotIn("BENCH_PARAM_release_fence", env)
+                self.assertEqual(env["GPU_MAX_HW_QUEUES"], "8")
+                self.assertEqual(env["BENCH_PARAM_stream_index"], "2")
+                self.assertEqual(env.get("AMD_OPT_FLUSH"), "1" if "fence_scope" in cases[0] else None)
+                self.assertNotIn("BENCH_PARAM_stream_index", case_env(0, cases[0]))
+
+    def test_stream_medians_receipts_and_wrong_queue(self):
+        for sequence in (False, True):
+            cases = [dict(self.case, launch_count=3)]
+            if sequence:
+                cases = sequence_cases(cases, ["agent"])[:1]
+            with TemporaryDirectory() as tmp:
+                output = Path(tmp)
+                rows, lineage = [], []
+                for case in stream_cases(cases, "MI300X", "wave-clock"):
+                    index = case["stream_index"]
+                    for rep in range(1, 6):
+                        dest = output / case_dir(case, rep)
+                        dest.mkdir()
+                        queue_log = dest / "queue_order.csv"
+                        queue_log.write_text("".join(f"0,{q}\n" for q in (9, 11, 8, 77, 3, 6, 7, 1)))
+                        queue = 11 if index == 2 else 77
+                        targets = [clocked(self.row("empty_kernel_b" if k == "B" else "empty_kernel",
+                                                    i, 1, 2, queue), 100 * index + 10 * rep + 10 * i)
+                                   for i, k in enumerate(case.get("launch_sequence", "AAA"), 1)]
+                        trace = dest / "clock_kernel_trace.csv"
+                        with trace.open("w", newline="") as stream:
+                            writer = csv.DictWriter(stream, targets[0])
+                            writer.writeheader()
+                            writer.writerows(targets)
+                        receipt = dict(source="native_three", measured_launch_count=3,
+                                       trace_file=str(trace.relative_to(output)), trace_sha256=checksum(trace),
+                                       queue_order_sha256=checksum(queue_log))
+                        (dest / "receipt.json").write_text(json.dumps(receipt))
+                        sample, receipt = stored_sample(dest, output, case, rep)
+                        rows.extend(sample)
+                        lineage.append(dict(**case, repetition=rep, **receipt))
+                publish(output, rows, lineage, 5, sequence)
+                with (output / "hardware.csv").open() as f:
+                    medians = list(csv.DictReader(f))
+                self.assertEqual(len(medians), 6)
+                self.assertEqual({(int(r["stream_index"]), int(r["launch"]), int(r["median_ns"])) for r in medians},
+                                 {(i, j, 100*i + 30 + 10*j) for i in (2, 4) for j in (1, 2, 3)})
+                with self.assertRaisesRegex(ValueError, "expected stream"):
+                    stored_sample(dest, output, dict(case, stream_index=2), rep)
+                queue_log.write_text("0,77\n")
+                with self.assertRaisesRegex(ValueError, "receipt"):
+                    stored_sample(dest, output, case, rep)
 
     def test_reject_split_queue(self):
         with self.assertRaisesRegex(ValueError, "multiple trace files, GPUs or queues"):

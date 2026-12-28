@@ -243,6 +243,12 @@ func discoverBenchmarks(repoRoot string, tier *int, suite, benchmark, platform s
 			continue
 		}
 
+		// The store acknowledgement sweep has only a gfx942 code object.
+		// Match the ROCm makefiles' gfx942 default for offline plans.
+		if arch := os.Getenv("GPUBENCH_ARCH"); params.Benchmark == "store_ack_latency" && arch != "" && arch != "gfx942" {
+			continue
+		}
+
 		params.Dir = filepath.Dir(pp)
 		params.ParamsPath = pp
 		results = append(results, &params)

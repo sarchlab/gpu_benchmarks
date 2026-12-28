@@ -19,6 +19,7 @@ on:
       - 'tier1/wide_memory/hip/**'
       - 'tier1/sustained_memory/hip/**'
       - 'tier1/memory_level_bandwidth/hip/**'
+      - 'tier1/store_ack_latency/hip/**'
       - 'tests/memory_level_bandwidth_isa.py'
       - 'tests/vector_bandwidth_*.py'
       - 'tests/global_memory_concurrency_*'
@@ -74,6 +75,16 @@ jobs:
           make -C tier1/wide_memory/hip PLATFORM=rocm all check-isa
           make -C tier1/sustained_memory/hip PLATFORM=rocm all check-isa
           python3 tests/vector_bandwidth_trace.py
+      - name: Check store acknowledgement bursts and host parameter bounds
+        run: |
+          cd tier1/store_ack_latency/hip
+          make PLATFORM=rocm all check-isa
+          for setting in burst=3 waves=0 waves=8 offset_bytes=1 workgroups=2 kib_per_wave=0 sweeps=65536 vector_add_warmup=t; do
+            if env "BENCH_PARAM_$setting" ./store_ack_latency >/tmp/rejected 2>&1; then
+              exit 1
+            fi
+            grep -Fx "store_ack_latency: BENCH_PARAM_${setting%=*}" /tmp/rejected
+          done
       - name: Build the memory-level bandwidth host, verify its code objects and reject unsupported sweeps
         run: |
           make -C tier1/memory_level_bandwidth/hip PLATFORM=rocm GPUBENCH_ARCH=gfx950 all check-isa

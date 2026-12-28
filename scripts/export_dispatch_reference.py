@@ -112,7 +112,10 @@ def read_dispatches(directory, run, expected, benchmark, parameters=None, *, rep
     if [e[1] for e in events] != expected:
         raise ValueError(f"dispatch signature mismatch in {run['trace_dir']}: "
                          f"expected {len(expected)} launches, observed {len(events)}")
-    target_file, target_agent, _ = next(iter(queues))
+    target_file, target_agent, target_queue = next(iter(queues))
+    if benchmark == "empty_kernel" and "stream_index" in (parameters or {}):
+        amd.clock_module().verify_stream(directory / run["trace_dir"], parameters["stream_index"],
+                                         target_agent, target_queue)
     # A process may invoke bench_run_once for more than one target. Each
     # invocation can issue its own warmer before the corresponding dispatch.
     first_start, last_start = min(starts), max(starts)

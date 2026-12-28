@@ -18,7 +18,7 @@ SOURCES = ('../bench_timing.h', 'constants.hpp', 'images.hpp', 'instrument.py', 
 DIMS = [f'{kind}_Size_{axis}' for kind in ('Grid', 'Workgroup') for axis in 'XYZ']
 FIELDS = ['Dispatch_Id', 'Agent_Id', 'Queue_Id', 'Kernel_Name', *DIMS, 'Duration_ns',
           'Kernel_Symbol', 'Object_SHA256', 'Source_SHA256', 'GPU_Arch',
-          'Private_Segment_Size', 'Group_Segment_Size', 'Kernarg_Storage']
+          'Private_Segment_Size', 'Group_Segment_Size', 'Kernarg_Storage', 'Wave_Log_Storage']
 TICK_NS = 10
 
 
@@ -60,6 +60,10 @@ def build(out, root):
 
 
 def verified_object(directory, sha, generator=None):
+    # Reduction, export and resume must also reject pre-stamp images,
+    # even if their manifests and cached indices are internally consistent.
+    if generator is None:
+        generator = digest(HERE/'instrument.py')
     if not re.fullmatch('[a-f0-9]{64}', sha):
         raise ValueError('invalid clock digest')
     info = json.loads((directory / (sha+'.json')).read_text())
@@ -71,7 +75,7 @@ def verified_object(directory, sha, generator=None):
             info['kernarg_size'] != info['trailer_offset'] + 32 or
             not 0 <= info['copy_size'] <= info['original_size'] or
             not re.fullmatch('[a-f0-9]{64}', info['source_sha256']) or
-            (generator and generator != info['generator'])):
+            generator != info['generator']):
         raise ValueError(f'bad replay object or ABI for {sha}')
     index = ('source_sha256', 'descriptor', 'arch', 'generator', 'sha256',
              'copy_size', 'original_size', 'trailer_offset', 'kernarg_size', 'alignment', 'symbol')
@@ -83,7 +87,7 @@ def verified_object(directory, sha, generator=None):
         fields.extend([str(start), str(size)])
     if (not re.fullmatch('[a-f0-9]{64}', info['generator']) or
             type(info['descriptor']) is not int or info['descriptor'] <= 0 or
-            info['wave_log_storage'] != 'cpu-fine-grained-kernarg' or
+            info.get('wave_log_storage') != 'gpu-coarse' or
             (directory / key).read_text().split() != fields):
         raise ValueError('kernel ABI does not match dispatch index')
     return info
@@ -132,7 +136,17 @@ def summaries(path):
     return [launches[i] for i in sorted(launches)]
 
 
-def convert(raw, objects, path, generator):
+def verify_stream(directory, index, agent, queue):
+    """Check the HIP stream ordinal against the queues observed by ROCr."""
+    with (directory/'queue_order.csv').open(newline='') as f:
+        order = [tuple(row) for row in csv.reader(f)]
+    if (index not in (2, 4) or len(order) != 8 or len(set(order)) != 8 or
+            any(len(row) != 2 or row[0] != agent or not row[1].isdigit() for row in order) or
+            order[index-1] != (agent, queue)):
+        raise ValueError(f'expected stream {index} in eight ordered queues, got {agent}/{queue} in {order}')
+
+
+def convert(raw, objects, path, generator, stream_index=None):
     traces = [summaries(p) for p in raw.glob('*.trace')]
     if not (os.getenv('GPUBENCH_CLOCK_HOST_TRANSFERS') == '1' and len(traces) == 1):
         traces = [events for events in traces if events]
@@ -157,6 +171,8 @@ def convert(raw, objects, path, generator):
                 info = images[sha]
                 name = names.get(info['kernel'], info['kernel'])
                 queue = tuple(row[1:3])
+                if stream_index is not None:
+                    verify_stream(path.parent, stream_index, *queue)
                 if not 0 < begin < end or min(map(int, row[3:9])) < 1:
                     raise ValueError('invalid clock interval or geometry')
                 marker = name.split('(')[0]
@@ -177,7 +193,7 @@ def convert(raw, objects, path, generator):
                         raise ValueError('target overlaps begin marker')
                     active[queue] = first, max(last, end)
                 writer.writerow([*row[:3], name, *row[3:9], (end-begin)*TICK_NS,
-                                 info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:]])
+                                 info['kernel'], sha, info['source_sha256'], info['arch'], *row[12:], info['wave_log_storage']])
             if active:
                 raise ValueError('incomplete marker sequence')
         os.replace(temporary, path)
@@ -212,8 +228,15 @@ def collect(dest, command):
         # that placement before HIP initializes so it uses the corresponding
         # packet and kernarg publication ordering. Keep kernarg policy intact.
         env['DEBUG_CLR_AQL_DEV_QUEUE'] = '0'
+        env.pop('GPUBENCH_CLOCK_QUEUE_ORDER', None)
+        stream_index = env.get('BENCH_PARAM_stream_index')
+        if stream_index is not None:
+            order = dest/'queue_order.csv'
+            order.touch(exist_ok=False)
+            env['GPUBENCH_CLOCK_QUEUE_ORDER'] = str(order.resolve())
+            stream_index = int(stream_index)
         subprocess.run(command, env=env, check=True)
-        convert(Path(tmp), objects, trace, generator)
+        convert(Path(tmp), objects, trace, generator, stream_index)
 
 
 def main():

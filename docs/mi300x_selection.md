@@ -6,17 +6,32 @@ all declared configurations, including the longest atomic contention tests.
 The optional cache-line panel extends either mode. Start a new output directory
 when the plan changes. The collector checks the plan before resuming.
 
-| Tier 1 and 2 collection | Compact | Full |
-| --- | ---: | ---: |
-| Declared sweeps | 34,468 | 40,885 |
-| Including the cache-line panel | 42,705 | 60,885 |
+The Tier 1 and 2 generic collector has the following plan sizes.
+The last two columns include the optional cache-line panel.
 
-These counts apply to both targets. The Memory Level Bandwidth sweep
+| Target and timer | Compact | Full | Compact with panel | Full with panel |
+| --- | ---: | ---: | ---: | ---: |
+| MI300X wave-clock, default | 34,655 | 41,072 | 42,892 | 61,072 |
+| MI300X wave-clock, Vector Add warmup enabled | 34,281 | 40,698 | 42,518 | 60,698 |
+| MI355X or either GPU with rocprofv3 | 34,468 | 40,885 | 42,705 | 60,885 |
+
+The default MI300X wave-clock plan pairs each of 187 single-launch
+Empty Kernel geometries on streams 2 and 4. With `--vector-add-warmup true`
+the suite skips these 374 cases with a warning. Requesting a warmed
+`--benchmark empty_kernel` explicitly fails. The
+[dedicated HIP collector](../tier1/empty_kernel/hip/README.md#mi300x-wave-clock-calibration)
+adds 544 relaunch and 3,264 sequence cases separately, for a total of
+4,182 Empty Kernel cases across all three sweeps. Direct AQL stays a
+separate diagnostic. MI355X and legacy plans keep 187 single-launch cases.
+
+Case IDs are local to each plan. Match workloads by parameters across
+targets and protocols. The Memory Level Bandwidth sweep
 offers one workgroup per CU at its largest grid. For `GPUBENCH_ARCH=gfx950`
 the calibration plan uses 256 workgroups at that point instead of the
 MI300X value of 304. The substitution follows compact selection and case
-filtering. The benchmark keeps 2,636 compact or 3,240 full configurations
-and the same case numbers. The parameters record the actual group count.
+filtering. The standalone `--benchmark memory_level_bandwidth` plan keeps
+2,636 compact or 3,240 full configurations and the same case numbers.
+The parameters record the actual group count.
 
 These counts cover the hardware collector at this revision. The MGPUSim
 release catalog also includes other collectors, page and tile panels,

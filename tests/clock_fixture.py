@@ -9,7 +9,7 @@ def clocked(row, duration=100):
     return dict(record, Duration_ns=duration, Kernel_Symbol=name,
                 Object_SHA256=hashlib.sha256(name.encode()).hexdigest(), Source_SHA256='a'*64,
                 GPU_Arch='gfx942', Private_Segment_Size=0, Group_Segment_Size=0,
-                Kernarg_Storage='gpu-coarse')
+                Kernarg_Storage='gpu-coarse', Wave_Log_Storage='gpu-coarse')
 
 
 def marked(path, names, reps=5):

@@ -174,6 +174,12 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 			}
 		}
 	}
+	profiler, timer, err := dispatchProfiler(root)
+	if err != nil {
+		return err
+	}
+	arch := os.Getenv("GPUBENCH_ARCH")
+	selection.emptyStreams = calibration && timer == "wave-clock" && (arch == "" || arch == "gfx942")
 	cases, err := dispatchPlan(selected, warmer, selection)
 	if err != nil {
 		return err
@@ -188,8 +194,8 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 		}
 	}
 	if calibration && os.Getenv("GPUBENCH_ARCH") == "gfx950" {
-		// Apply the full-CU endpoint after the canonical compact exclusions
-		// and case subset so both architectures keep identical case IDs.
+		// Preserve the standalone memory_level_bandwidth case IDs. Suite
+		// IDs depend on the target's empty_kernel selection.
 		for _, c := range cases {
 			if c.Benchmark == "memory_level_bandwidth" && formatValue(c.Params["workgroups"]) == "304" {
 				c.Params["workgroups"] = 256
@@ -198,10 +204,6 @@ func collectDispatches(tier, benchmark, output, warmer string, reps, timeout int
 	}
 	if selection.planOnly {
 		return json.NewEncoder(os.Stdout).Encode(cases)
-	}
-	profiler, timer, err := dispatchProfiler(root)
-	if err != nil {
-		return err
 	}
 	if timer == "wave-clock" && reps%2 == 0 {
 		return fmt.Errorf("wave-clock requires an odd repetition count")
@@ -341,8 +343,12 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	}
 	// Inherited BENCH_PARAM_* would silently change configurations whose
 	// manifests don't declare those knobs. Only pass the explicit plan values.
+	fixedStream := c.Benchmark == "empty_kernel" && c.Params["stream_index"] != nil
 	env := []string{}
 	for _, v := range os.Environ() {
+		if fixedStream && (strings.HasPrefix(v, "AMD_OPT_FLUSH=") || strings.HasPrefix(v, "GPU_MAX_HW_QUEUES=")) {
+			continue
+		}
 		if !strings.HasPrefix(v, "BENCH_PARAM_") && !strings.HasPrefix(v, "GPUBENCH_ROCPROF_OUTPUT=") {
 			env = append(env, v)
 		}
@@ -360,6 +366,9 @@ func profileDispatch(b *BenchmarkParams, c dispatchCase, dir string, timeout int
 	}
 	if timer == "wave-clock" {
 		env = append(env, "GPUBENCH_CLOCK_COLLECTOR="+profiler)
+		if fixedStream {
+			env = append(env, "GPU_MAX_HW_QUEUES=8")
+		}
 		if c.Benchmark == "pcie_bandwidth" {
 			env = append(env, "GPUBENCH_CLOCK_HOST_TRANSFERS=1")
 		}
@@ -453,7 +462,7 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		return false, errors.New("trace timing method differs from campaign")
 	}
 	if wave {
-		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage")
+		keys = append(keys, "Kernel_Symbol", "Object_SHA256", "Source_SHA256", "GPU_Arch", "Group_Segment_Size", "Private_Segment_Size", "Kernarg_Storage", "Wave_Log_Storage")
 	} else {
 		keys = append(keys, "Start_Timestamp", "End_Timestamp")
 	}
@@ -477,7 +486,8 @@ func inspectDispatchCSV(path string, hostTransfers bool) (bool, error) {
 		warmer = warmer || name == "bench_warmer_kernel"
 		if wave {
 			duration, err := strconv.ParseUint(row[fields["Duration_ns"]], 10, 64)
-			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" {
+			if err != nil || duration == 0 || duration%10 != 0 || row[fields["Kernel_Symbol"]] == "" || row[fields["Kernarg_Storage"]] == "" ||
+				row[fields["Wave_Log_Storage"]] != "gpu-coarse" {
 				return false, fmt.Errorf("invalid clock record on row %d", n+2)
 			}
 			for _, column := range []string{"Object_SHA256", "Source_SHA256"} {

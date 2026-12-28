@@ -31,14 +31,14 @@ class WaveClock(unittest.TestCase):
                          GPUBENCH_ARCH='gfx942', GPUBENCH_CLOCK_HOST_TRANSFERS='0')
         env.start()
         self.addCleanup(env.stop)
-        self.generator = 'b'*64
+        self.generator = collect.digest(TOOL/'instrument.py')
 
     def image(self, name, body):
         sha = hashlib.sha256(body).hexdigest()
         info = dict(generator=self.generator, descriptor=64, arch='gfx942', kernel=name,
                     symbol=name+'.kd', abi='wave-clock-v1', sha256=sha, original_size=20,
                     trailer_offset=32, kernarg_size=64, copy_size=20, alignment=16,
-                    wave_log_storage='cpu-fine-grained-kernarg', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
+                    wave_log_storage='gpu-coarse', source_sha256=hashlib.sha256(body+b'orig').hexdigest())
         (self.objects / (sha+'.hsaco')).write_bytes(body)
         (self.objects / (sha+'.json')).write_text(json.dumps(info))
         source = info['source_sha256']
@@ -67,6 +67,38 @@ class WaveClock(unittest.TestCase):
         (self.root/'runs.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in runs))
         return path
 
+    def test_empty_kernel_queue_and_geometry_on_reduction(self):
+        sha = self.image('_Z12empty_kernelv', b'empty')
+        with patch.object(collect, 'demangle', return_value={'_Z12empty_kernelv': 'empty_kernel()'}):
+            self.campaign('empty_kernel', lambda rep: [(1, 1+rep, sha)])
+        case = dict(case=1, benchmark='empty_kernel', axis='num_blocks', x=1,
+                    parameters=dict(vector_add_warmup='false', block_size=64, stream_index=4))
+        plan = self.root/'plan.json'
+        plan.write_text(json.dumps([case]))
+        for rep in range(1, 6):
+            order = self.root/str(rep)/'queue_order.csv'
+            order.write_text(''.join(f'2,{q}\n' for q in [9, 5, 4, 3, 12, 23, 1, 14]))
+        reduce(self.root)
+        result = json.loads((self.root/'medians.jsonl').read_text())
+        self.assertEqual(result['duration_ns'], 30)
+        plan.write_text(json.dumps([dict(case, x=2)]))
+        with self.assertRaisesRegex(ValueError, 'geometry'):
+            reduce(self.root)
+        plan.write_text(json.dumps([case]))
+        for invalid in ([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 4, 3], [1, 2, 4, 3, 5, 6, 7, 7]):
+            order.write_text(''.join(f'2,{q}\n' for q in invalid))
+            with self.assertRaisesRegex(ValueError, 'expected stream'):
+                reduce(self.root)
+
+    def test_refuse_previous_generator(self):
+        self.generator = 'b'*64
+        sha = self.image('step', b'old')
+        self.campaign('foo', lambda rep: [(10, 40, sha)])
+        with self.assertRaises(ValueError):
+            collect.verified_object(self.objects, sha)
+        with self.assertRaises(ValueError):
+            reduce(self.root)
+
     def test_repeated_names_and_export(self):
         a, b = self.image('step', b'one'), self.image('step', b'two')
         sig = ['step', 64, 1, 1, 64, 1, 1]
@@ -84,6 +116,7 @@ class WaveClock(unittest.TestCase):
         self.assertEqual(result['replay'][0]['source_sha256'], hashlib.sha256(b'oneorig').hexdigest())
         self.assertEqual(result['replay'][1]['group_segment_size'], 512)
         self.assertEqual(result['replay'][1]['kernarg_storage'], 'gpu-coarse')
+        self.assertEqual(result['replay'][1]['wave_log_storage'], 'gpu-coarse')
         with path.open() as f:
             row = next(csv.DictReader(f))
         self.assertNotIn('Start_Timestamp', row)
@@ -104,10 +137,27 @@ class WaveClock(unittest.TestCase):
         with self.assertRaises(ValueError):
             reduce(self.root)
 
+    def test_refuse_legacy_or_mixed_log_placement(self):
+        sha = self.image('step', b'one')
+        f = self.campaign('foo', lambda rep: [(10, 40, sha)])
+        with f.open() as trace:
+            row = next(csv.DictReader(trace))
+        legacy = 'cpu-fine-grained-kernarg'
+        with self.assertRaisesRegex(ValueError, 'wave log storage'):
+            amd.timing(dict(row, Wave_Log_Storage=legacy))
+        del row['Wave_Log_Storage']
+        with self.assertRaisesRegex(ValueError, 'wave log storage'):
+            amd.timing(row)
+        meta = self.objects / (sha+'.json')
+        meta.write_text(meta.read_text().replace('gpu-coarse', legacy))
+        with self.assertRaisesRegex(ValueError, 'kernel ABI'):
+            reduce(self.root)
+        self.assertFalse((self.root/'medians.jsonl').exists())
+
     def test_mismatches_report_all_cases_without_publication(self):
         sha = self.image('step', b'one')
         path = self.campaign('foo', lambda rep: [(10, 40, sha)])
-        path.write_text(path.read_text().replace('gpu-coarse','cpu-fine'))
+        path.write_text(path.read_text().replace('gpu-coarse,gpu-coarse','cpu-fine,gpu-coarse'))
         plan = self.root/'plan.json'
         case, = json.loads(plan.read_text())
         plan.write_text(json.dumps([case, dict(case, case=2, benchmark='bar', source_case=7)]))

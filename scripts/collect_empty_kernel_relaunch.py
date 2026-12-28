@@ -3,6 +3,7 @@
 import argparse
 import csv
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,12 @@ def sequence_cases(cases, scopes):
             for scope in scopes for sequence in ("ABA", "BAA", "AAA") for case in cases]
 
 
+def stream_cases(cases, gpu, timer):
+    if "MI300X" in gpu.upper() and timer == "wave-clock":
+        return [dict(case, stream_index=index) for case in cases for index in (2, 4)]
+    return cases
+
+
 def launch_count(case):
     if "launch_sequence" in case:
         return len(case["launch_sequence"])
@@ -57,7 +64,8 @@ def launch_count(case):
 
 def case_dir(case, repetition):
     fields = SEQUENCE_FIELDS if "launch_sequence" in case else CASE_FIELDS
-    return "_".join(str(case[k]) for k in fields) + f"-r{repetition}"
+    suffix = f"_s{case['stream_index']}" if "stream_index" in case else ""
+    return "_".join(str(case[k]) for k in fields) + suffix + f"-r{repetition}"
 
 
 def write_json(path, data):
@@ -79,8 +87,10 @@ def dispatches(paths, case, repetition, warmup=False):
                 name = row["Kernel_Name"].partition("(")[0]
                 if name in SYMBOLS:
                     targets.append((path, row))
-                if name == "bench_warmer_kernel":
+                elif name == "bench_warmer_kernel":
                     warmers.append((path, row))
+                elif "stream_index" in case:
+                    raise ValueError(f"unexpected dispatch in fixed-stream run: {name}")
     count = launch_count(case)
     if len(targets) != count:
         raise ValueError(f"expected {count} empty dispatches, got {len(targets)}")
@@ -88,6 +98,8 @@ def dispatches(paths, case, repetition, warmup=False):
     if len(identities) != 1:
         raise ValueError("empty dispatches spanned multiple trace files, GPUs or queues")
     trace, agent, queue = identities.pop()
+    if "stream_index" in case:
+        amd.clock_module().verify_stream(trace.parent, case["stream_index"], agent, queue)
     targets.sort(key=lambda pair: int(pair[1]["Dispatch_Id"]))
     sequence = case.get("launch_sequence", "A" * count)
     observed = "".join(SYMBOLS[r["Kernel_Name"].partition("(")[0]] for _, r in targets)
@@ -187,6 +199,10 @@ def stored_sample(directory, output, case, repetition, warmup=False):
     measured = case if "launch_sequence" in case else dict(case, launch_count=receipt["measured_launch_count"])
     if "launch_sequence" in case and receipt["measured_launch_count"] != launch_count(case):
         raise ValueError(f"{directory}: stored sequence has a different launch count")
+    if "stream_index" in case and (
+            receipt["measured_launch_count"] != launch_count(case) or receipt["source"] != "native_three" or
+            checksum(directory / "queue_order.csv") != receipt["queue_order_sha256"]):
+        raise ValueError(f"{directory}: inconsistent fixed-stream receipt")
     paths = sorted(directory.glob("*kernel_trace.csv"))
     if (len(paths) != 1 or checksum(paths[0]) != receipt["trace_sha256"] or
             paths[0].relative_to(output).as_posix() != receipt["trace_file"]):
@@ -207,6 +223,11 @@ def publish(output, rows, lineage, repetitions, sequence_campaign=False):
         lineage_fields += ("launch_sequence", "fence_scope")
         summary_fields += ("launch_sequence", "fence_scope", "kernel")
         group_fields += ("launch_sequence", "fence_scope", "kernel")
+    if rows and "stream_index" in rows[0]:
+        sample_fields += ("stream_index",)
+        group_fields += ("stream_index",)
+        summary_fields += ("stream_index",)
+        lineage_fields += ("stream_index", "queue_order_sha256")
     write_csv(output / "hardware-samples.csv", sample_fields, rows)
     write_csv(output / "lineage.csv", lineage_fields, lineage)
     groups = {}
@@ -223,12 +244,15 @@ def publish(output, rows, lineage, repetitions, sequence_campaign=False):
 
 
 def case_env(index, case, warmup=False):
-    env = {**os.environ, "HIP_VISIBLE_DEVICES": str(index), "BENCH_PARAM_vector_add_warmup": str(warmup).lower(),
-           **{f"BENCH_PARAM_{k}": str(v) for k, v in case.items() if k != "fence_scope"}}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
+    env.update(HIP_VISIBLE_DEVICES=str(index), BENCH_PARAM_vector_add_warmup=str(warmup).lower(),
+               **{f"BENCH_PARAM_{k}": str(v) for k, v in case.items() if k != "fence_scope"})
+    if "stream_index" in case:
+        env["GPU_MAX_HW_QUEUES"] = "8"
+        env.pop("AMD_OPT_FLUSH", None)
     if "launch_sequence" in case:
         # Also runs the earlier A/B executable, which requires this fixed value.
         env["BENCH_PARAM_launch_count"] = str(launch_count(case))
-        env.pop("BENCH_PARAM_release_fence", None)
         env.pop("AMD_LOG_LEVEL", None)
         scope = case.get("fence_scope")
         if scope is None:
@@ -247,35 +271,38 @@ def verify_headers(text, expected):
     return tail
 
 
-def verify_scopes(binary, index, output, scopes, sample, warmup):
+def verify_scopes(binary, index, output, gpu, sample, warmup):
     """Run separate runtime-log diagnostics outside the timing collection."""
     evidence = output / "fence-packet-check"
     evidence.mkdir(exist_ok=True)
     verified = []
-    for scope in (*scopes, None):
-        for mode in ("each", "end"):
-            for sequence in ("AAA", "ABA", "BAA"):
-                case = dict(num_blocks=1, block_size=64, sync_mode=mode, launch_sequence=sequence)
-                if scope:
-                    case["fence_scope"] = scope
-                env = {**case_env(index, case, warmup), "AMD_LOG_LEVEL": "5", "AMD_LOG_ASYNC": "0"}
-                env.pop("AMD_LOG_LEVEL_FILE", None)
-                label = f"{scope or 'default'}-{mode}-{sequence}"
-                log = evidence / f"{label}.log"
-                diagnostic_trace = Path(tempfile.mkdtemp(prefix=f"{label}-", dir=evidence))
-                sample()
-                with log.open("w") as stream:
-                    subprocess.run(
-                        [amd.profiler(), "--kernel-trace", "--output-format", "csv",
-                         "--output-directory", str(diagnostic_trace), "--output-file", "trace",
-                         "--", str(binary)], env=env, check=True, timeout=120,
-                        stdout=stream, stderr=subprocess.STDOUT)
-                scope_case = dict(case, fence_scope=scope or "agent")
-                dispatches(sorted(diagnostic_trace.glob("*kernel_trace.csv")), scope_case, 1, warmup)
-                sample()
-                headers = verify_headers(log.read_text(), SCOPE_HEADERS[scope or "agent"])
-                verified.append(dict(scope=scope or "default", sync_mode=mode, launch_sequence=sequence,
-                                     headers=headers, log=log.name, sha256=checksum(log)))
+    combinations = itertools.product((*SCOPE_SETTINGS, None), ("each", "end"), ("AAA", "ABA", "BAA"))
+    for scope, mode, sequence in combinations:
+        grid = dict(num_blocks=1, block_size=64, sync_mode=mode, launch_sequence=sequence)
+        for case in stream_cases([grid], gpu, amd.timer()):
+            variant = {"stream_index": case["stream_index"]} if "stream_index" in case else {}
+            if scope:
+                case["fence_scope"] = scope
+            env = {**case_env(index, case, warmup), "AMD_LOG_LEVEL": "5", "AMD_LOG_ASYNC": "0"}
+            env.pop("AMD_LOG_LEVEL_FILE", None)
+            label = f"{scope or 'default'}-{mode}-{sequence}"
+            if variant:
+                label += f"-s{case['stream_index']}"
+            log = evidence / f"{label}.log"
+            diagnostic_trace = Path(tempfile.mkdtemp(prefix=f"{label}-", dir=evidence))
+            sample()
+            with log.open("w") as stream:
+                subprocess.run(
+                    [amd.profiler(), "--kernel-trace", "--output-format", "csv",
+                     "--output-directory", str(diagnostic_trace), "--output-file", "trace",
+                     "--", str(binary)], env=env, check=True, timeout=120,
+                    stdout=stream, stderr=subprocess.STDOUT)
+            scope_case = dict(case, fence_scope=scope or "agent")
+            dispatches(sorted(diagnostic_trace.glob("*kernel_trace.csv")), scope_case, 1, warmup)
+            sample()
+            headers = verify_headers(log.read_text(), SCOPE_HEADERS[scope or "agent"])
+            verified.append(dict(scope=scope or "default", sync_mode=mode, launch_sequence=sequence,
+                                 headers=headers, log=log.name, sha256=checksum(log), **variant))
     write_json(evidence / "verified.json", dict(binary_sha256=checksum(binary), vector_add_warmup=warmup, checks=verified))
 
 
@@ -312,6 +339,9 @@ def main():
     index, bdf, name = select_gpu(args.gpu)
     if not any(m in name.upper() for m in ("MI300X", "MI355X")):
         parser.error("the relaunch calibration is defined for MI300X or MI355X")
+    cases = stream_cases(cases, name, amd.timer())
+    if warmup and "stream_index" in cases[0]:
+        parser.error("MI300X empty_kernel stream calibration requires --vector-add-warmup false")
     output, binary = args.output.resolve(), args.binary.resolve(strict=True)
     configure_clock(output, name)
     output.mkdir(parents=True, exist_ok=True)
@@ -326,7 +356,7 @@ def main():
 
     def collect(sample):
         if args.launch_sequences:
-            verify_scopes(binary, index, output, tuple(SCOPE_SETTINGS), sample, warmup)
+            verify_scopes(binary, index, output, name, sample, warmup)
         if args.scope_check_only:
             return
         rows, lineage = [], []
@@ -365,6 +395,8 @@ def main():
                     receipt = dict(source=source, measured_launch_count=count,
                                    trace_file=paths[0].relative_to(output).as_posix(),
                                    trace_sha256=checksum(paths[0]))
+                    if "stream_index" in case:
+                        receipt["queue_order_sha256"] = checksum(destination / "queue_order.csv")
                     if donor:
                         receipt.update(donor_index=donor_index, donor_sample=original.name)
                     write_json(destination / "receipt.json", receipt)
@@ -372,7 +404,7 @@ def main():
                 amd.check_records(stored, checked, output)
                 rows.extend(stored)
                 lineage.append(dict(**case, repetition=repetition,
-                                    **{field: receipt[field] for field in LINEAGE_FIELDS if field in receipt}))
+                                    **{field: receipt[field] for field in (*LINEAGE_FIELDS, "queue_order_sha256") if field in receipt}))
                 reused += receipt["source"] == "reused_five"
                 fresh += receipt["source"] == "native_three"
                 if (reused + fresh) % 20 == 0 or reused + fresh == args.reps*len(cases):

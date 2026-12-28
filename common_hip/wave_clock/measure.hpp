@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace wave_clock {
 
@@ -21,10 +23,29 @@ struct Pair {
 
 struct Trailer {
     uint64_t output;
-    uint32_t groups_x, groups_xy, waves_per_group, local_x, local_xy, padding;
+    uint32_t groups_x, groups_xy, waves_per_group, local_x, local_xy, stamp;
 };
 
 static_assert(sizeof(Pair) == 16 && sizeof(Trailer) == 32);
+
+// Stamp the high 20 bits of the first tick. The simulator passes zero
+// and reads raw ticks. On hardware, rotate the process-wide dispatch
+// sequence by a random starting point, excluding zero and never wrapping.
+constexpr uint32_t stamp_count = (1u << 20) - 1;
+constexpr uint64_t wave_limit = uint64_t{1} << 44;
+inline uint32_t launch_stamp(uint64_t id, uint32_t seed) {
+    require(id && id <= stamp_count, "wave clock launch stamps exhausted");
+    return static_cast<uint32_t>((id - 1 + seed) % stamp_count + 1) << 12;
+}
+
+inline Pair decode_pair(Pair value, uint32_t stamp) {
+    // Two distinct stamps decode the same stored start at least 2^44
+    // ticks apart. At most one can be within a wave of the raw end.
+    value.begin ^= uint64_t{stamp} << 32;
+    require(value.begin && value.end >= value.begin &&
+            value.end - value.begin < wave_limit, "missing or stale wave record");
+    return value;
+}
 
 template <typename Dispatch>
 size_t layout(const Dispatch &p, Trailer *trailer) {
@@ -49,16 +70,59 @@ size_t layout(const Dispatch &p, Trailer *trailer) {
     return waves;
 }
 
-inline Pair measure(const Pair *log, size_t waves) {
-    Pair span{std::numeric_limits<uint64_t>::max(), 0};
-    for (size_t i = 0; i < waves; ++i) {
-        auto value = log[i];
-        require(value.begin && value.end >= value.begin, "missing/invalid wave record");
-        span.begin = std::min(span.begin, value.begin);
-        span.end = std::max(span.end, value.end);
-    }
-    require(span.end > span.begin && span.end <= std::numeric_limits<uint64_t>::max()/tick_ns,
-            "invalid hardware clock interval");
-    return span;
+
+// A block joins consecutive launches on one queue. Keeping a launch in
+// one block lets even a very large grid use one contiguous output address.
+// Cap transfers independently so it never requires an equally large host log.
+constexpr size_t copy_waves = (32u << 20) / sizeof(Pair);
+inline size_t block_waves(size_t waves) {
+    require(waves && waves <= budget / sizeof(Pair), "invalid log size");
+    return std::max(waves, std::clamp(4 * waves, copy_waves / 8, copy_waves));
 }
+
+template <class Record>
+struct LogBlock {
+    size_t capacity;
+    size_t used = 0;
+    std::vector<Record> records;
+
+    bool fits(size_t waves) const {
+        return records.size() < 4096 && waves <= capacity - used;
+    }
+
+    size_t append(Record record) {
+        require(record.waves && fits(record.waves), "log block exhausted");
+        size_t offset = used;
+        used += record.waves;
+        records.push_back(std::move(record));
+        return offset;
+    }
+
+    // Completion is retired in submission order, after a system release.
+    bool ready(uint64_t completed) const {
+        return !records.empty() && records.back().id <= completed;
+    }
+
+    template <class Copy, class Emit>
+    void read(Pair *buffer, size_t window, Copy copy, Emit emit) const {
+        require(buffer && window, "missing transfer buffer");
+        size_t offset = 0, end = 0;
+        for (const auto &record : records) {
+            Pair span{std::numeric_limits<uint64_t>::max(), 0};
+            for (size_t i = 0; i < record.waves; ++i, ++offset) {
+                if (offset == end) {
+                    size_t count = std::min(window, used - offset);
+                    copy(offset, count);
+                    end += count;
+                }
+                auto value = decode_pair(buffer[offset % window], record.stamp);
+                span.begin = std::min(span.begin, value.begin);
+                span.end = std::max(span.end, value.end);
+            }
+            require(span.end > span.begin && span.end <= std::numeric_limits<uint64_t>::max()/tick_ns,
+                    "invalid hardware clock interval");
+            emit(record, span);
+        }
+    }
+};
 }  // namespace wave_clock

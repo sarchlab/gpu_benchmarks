@@ -105,9 +105,12 @@ python3 scripts/collect_rocm.py --output dispatch-collection
 Use `GPUBENCH_ARCH=gfx942` for MI300X or `GPUBENCH_ARCH=gfx950` for
 MI355X. Rebuild from scratch for each target. MI355X hardware validation
 is pending. The [compact calibration set](docs/mi300x_selection.md) selects
-34,468 of 40,885 Tier 1 and 2 configurations. Pass `--full` for all declared
-configurations. Add `--include-cache-lines` for the separate cache-line stride
-sweeps.
+34,655 of 41,072 Tier 1 and 2 configurations for the default MI300X
+wave-clock run. MI355X and legacy profiler runs select 34,468 of 40,885.
+Pass `--full` for all declared configurations. Add `--include-cache-lines`
+for the separate cache-line stride sweeps. These counts cover the generic
+collector only. Of the 4,182 [MI300X Empty Kernel cases](tier1/empty_kernel/hip/README.md#mi300x-wave-clock-calibration),
+374 are in this plan and 3,808 use the dedicated relaunch collector.
 
 The script builds the benchmarks and runs **five independent processes per
 configuration**. The [AMD hardware-clock protocol](docs/amd_wave_clock.md)
@@ -168,6 +171,16 @@ the option for the entry point that starts the measurement.
 | Empty-kernel, strided-page and block-handoff collectors, gfx942 collect/placement, CU issue and loop layout plans | `--vector-add-warmup true` |
 | Tier 4 DSL and Tier 5 generation `collect.py` | `--vector-add-warmup true` |
 | Direct executions, including `--batch` and `--sweep` | `BENCH_PARAM_vector_add_warmup=true` in the process environment |
+
+**MI300X Empty Kernel exception.** The two fixed streams require a clean
+first launch. In a warmed MI300X wave-clock calibration, the generic
+collector skips only `empty_kernel` and reports the omission on stderr,
+including with `--plan`. Explicitly selecting `--benchmark empty_kernel`
+or running the dedicated HIP relaunch collector with warmup enabled
+fails. Collect the paired streams separately with warmup off. For a
+warmed default-stream diagnostic, use `gpubench run`, a direct invocation
+without `BENCH_PARAM_stream_index`, or a separate
+`GPUBENCH_TIMER=rocprofv3` campaign.
 
 Direct executions honor an exported `BENCH_PARAM_vector_add_warmup=true`.
 Set it to `false` explicitly to disable an inherited warmer. Tier 3 offline

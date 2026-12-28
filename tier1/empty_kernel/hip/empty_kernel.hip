@@ -21,6 +21,7 @@
  * Environment variables (override argv):
  *   BENCH_PARAM_num_blocks
  *   BENCH_PARAM_block_size
+ *   BENCH_PARAM_stream_index (MI300X only, 2 or 4 among 8 nonblocking streams)
  *   BENCH_PARAM_launch_count (1–5, default 1)
  *   BENCH_PARAM_sync_mode (each or end, default each)
  *   BENCH_PARAM_launch_sequence (AAA, ABA, or BAA for three HIP launches)
@@ -92,6 +93,21 @@ int main(int argc, char *argv[])
         fprintf(stderr, "launch_sequence must be AAA, ABA, or BAA and requires launch_count=3\n");
         return EXIT_FAILURE;
     }
+    int stream_index = 0;
+#if defined(__HIP_PLATFORM_AMD__)
+    if (const char *index = getenv("BENCH_PARAM_stream_index")) {
+        if (strcmp(index, "2") && strcmp(index, "4")) {
+            fprintf(stderr, "stream_index must be 2 or 4\n");
+            return EXIT_FAILURE;
+        }
+        const char *limit = getenv("GPU_MAX_HW_QUEUES");
+        if (!limit || strcmp(limit, "8") || bench_vector_add_warmup() || getenv("BENCH_PARAM_release_fence")) {
+            fprintf(stderr, "stream_index requires GPU_MAX_HW_QUEUES=8, no warmer and HIP dispatch\n");
+            return EXIT_FAILURE;
+        }
+        stream_index = atoi(index);
+    }
+#endif
     if (const char *release = getenv("BENCH_PARAM_release_fence")) {
         if (sequence) {
             fprintf(stderr, "launch_sequence requires the HIP launch path\n");
@@ -115,51 +131,78 @@ int main(int argc, char *argv[])
     fprintf(stderr, "Device : %s (id=%d, %d CUs)\n", prop.name, device_id, prop.multiProcessorCount);
     fprintf(stderr, "Grid   : %d blocks x %d threads\n", num_blocks, block_size);
 
+    hipStream_t stream = nullptr;
+#if defined(__HIP_PLATFORM_AMD__)
+    hipStream_t streams[8];
+    if (stream_index) {
+        if (!strstr(prop.name, "MI300X")) {
+            fprintf(stderr, "stream_index requires MI300X\n");
+            return EXIT_FAILURE;
+        }
+        // Force each queue to be established in order before the first
+        // timed event. Never enqueue a primer on any of these streams.
+        for (auto &item : streams) {
+            HIP_CHECK(hipStreamCreateWithFlags(&item, hipStreamNonBlocking));
+            HIP_CHECK(hipStreamSynchronize(item));
+        }
+        stream = streams[stream_index - 1];
+    }
+#endif
     auto launch = [&](int i) {
         if (sequence && sequence[i] == 'B')
-            empty_kernel_b<<<dim3(num_blocks), dim3(block_size)>>>();
+            empty_kernel_b<<<dim3(num_blocks), dim3(block_size), 0, stream>>>();
         else
-            empty_kernel<<<dim3(num_blocks), dim3(block_size)>>>();
+            empty_kernel<<<dim3(num_blocks), dim3(block_size), 0, stream>>>();
     };
+
     char params[192];
-    double total_gpu_ms = 0;
     if (launch_count == 1 && sync_each) {
         snprintf(params, sizeof(params), "\"num_blocks\":%d,\"block_size\":%d",
                  num_blocks, block_size);
-        total_gpu_ms = bench_run_once("empty_kernel", params, [&]() { launch(0); });
+    } else if (sequence) {
+        snprintf(params, sizeof(params),
+                 "\"num_blocks\":%d,\"block_size\":%d,\"sync_mode\":\"%s\",\"launch_sequence\":\"%s\"",
+                 num_blocks, block_size, sync_mode, sequence);
     } else {
-        if (sequence) {
-            snprintf(params, sizeof(params),
-                     "\"num_blocks\":%d,\"block_size\":%d,\"sync_mode\":\"%s\",\"launch_sequence\":\"%s\"",
-                     num_blocks, block_size, sync_mode, sequence);
-        } else {
-            snprintf(params, sizeof(params),
-                     "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
-                     num_blocks, block_size, launch_count, sync_mode);
-        }
-        bench_pass_warm();
-        bench_timer_t timer;
-        bench_timer_create(&timer);
-        if (sync_each) {
-            bench_lap_t laps[MAX_LAUNCH_COUNT];
-            for (int i = 0; i < launch_count; i++)
-                laps[i] = bench_time_op(&timer, [&]() { launch(i); });
-            for (int i = 0; i < launch_count; i++) {
-                bench_emit_iter("empty_kernel", i, &laps[i], params);
-                total_gpu_ms += laps[i].gpu_ms;
-            }
-        } else {
-            const bench_lap_t lap = bench_time_op(&timer, [&]() {
-                for (int i = 0; i < launch_count; i++) {
-                    launch(i);
-                    HIP_CHECK(hipGetLastError());
-                }
-            });
-            bench_emit_iter("empty_kernel_sequence", 0, &lap, params);
-            total_gpu_ms = lap.gpu_ms;
-        }
-        bench_timer_destroy(&timer);
+        snprintf(params, sizeof(params),
+                 "\"num_blocks\":%d,\"block_size\":%d,\"launch_count\":%d,\"sync_mode\":\"%s\"",
+                 num_blocks, block_size, launch_count, sync_mode);
     }
+    if (stream_index) {
+        const size_t used = strlen(params);
+        snprintf(params + used, sizeof(params) - used, ",\"stream_index\":%d", stream_index);
+    }
+
+    bench_pass_warm();
+    bench_timer_t timer;
+    bench_timer_create(&timer);
+    double total_gpu_ms = 0;
+    if (sync_each) {
+        bench_lap_t laps[MAX_LAUNCH_COUNT];
+        for (int i = 0; i < launch_count; i++) {
+            bench_lap_begin(&timer, stream);
+            launch(i);
+            laps[i] = bench_lap_end(&timer, stream);
+        }
+        for (int i = 0; i < launch_count; i++) {
+            bench_emit_iter("empty_kernel", i, &laps[i], params);
+            total_gpu_ms += laps[i].gpu_ms;
+        }
+    } else {
+        bench_lap_begin(&timer, stream);
+        for (int i = 0; i < launch_count; i++) {
+            launch(i);
+            HIP_CHECK(hipGetLastError());
+        }
+        const bench_lap_t lap = bench_lap_end(&timer, stream);
+        bench_emit_iter("empty_kernel_sequence", 0, &lap, params);
+        total_gpu_ms = lap.gpu_ms;
+    }
+    bench_timer_destroy(&timer);
+#if defined(__HIP_PLATFORM_AMD__)
+    if (stream_index)
+        for (auto item : streams) HIP_CHECK(hipStreamDestroy(item));
+#endif
 
     bench_emit_summary(total_gpu_ms);
     fprintf(stderr, "Total GPU time: %.3f ms\n", total_gpu_ms);

@@ -7,9 +7,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from clock_fixture import clocked
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import gfx942_diagnostics
 from scripts.gfx942_diagnostics import BENCHMARKS, FETCH, RETURNS, add_placements, cases, paired
 from gfx942_diagnostics_isa import node_offset
 
@@ -120,6 +122,30 @@ class Diagnostics(unittest.TestCase):
             p = case["params"]
             if p["init"] != "clean":
                 self.assertLessEqual(p["num_blocks"], 16 * p["sectors"])
+
+    def test_process_per_case_and_repetition(self):
+        plan = list(cases("mfma_issue"))[:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root/"tier1/mfma_issue/hip/mfma_issue"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"image")
+            exe.with_suffix(".hsaco").write_bytes(b"image")
+            with patch.object(gfx942_diagnostics, "ROOT", root), \
+                    patch.dict("os.environ", GPUBENCH_TIMER="rocprofv3"), \
+                    patch("subprocess.run") as run, patch.object(gfx942_diagnostics, "paired") as paired_samples:
+                paired_samples.return_value = []
+                gfx942_diagnostics.collect(plan, root/"results", 3)
+            self.assertEqual(run.call_count, 6)
+            self.assertEqual(paired_samples.call_count, 6)
+            for command, parsed in zip(run.call_args_list, paired_samples.call_args_list):
+                self.assertNotIn("--batch", command.args[0])
+                case, = parsed.args[1]
+                for k, v in case["params"].items():
+                    self.assertEqual(command.kwargs["env"]["BENCH_PARAM_" + k], str(v))
+            for rep in (1, 2, 3):
+                self.assertCountEqual([p.args[1][0] for p in paired_samples.call_args_list
+                                       if p.args[2] == rep], plan)
 
     def test_trace_pairing(self):
         # The two runs use the same symbol and geometry, but different loop counts.

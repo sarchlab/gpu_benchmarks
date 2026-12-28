@@ -1,14 +1,13 @@
 """Resume complete groups of validated AMD kernel samples."""
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
 import amd_dispatch as amd
-import tempfile
+from amd_samples import measure_worker
 
 from bundle import HERE, digest, index, read_record
 from cases import cases
@@ -47,24 +46,19 @@ def build(dest):
                     str(HERE / "launch.hip"), "-o", str(dest)], check=True)
 
 
-def measure(lib, bundle, dest, records, repeats, warmup):
-    cmd = [amd.profiler(), "--kernel-trace", "--output-format", "csv", "-d", str(dest),
-           "--", sys.executable, str(HERE / "worker.py"), str(lib), str(bundle), str(repeats)]
-    cmd.extend(str(r["id"]) for r in records)
-    log = dest / "runs.jsonl"
-    cmd.extend(["--log", str(log)])
-    with (dest / "profile.log").open("w") as stderr:
-        subprocess.run(cmd, env={**os.environ, "GPUBENCH_CLOCK_OBJECTS": str(amd.objects(dest.parent)), "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
-                       stdout=stderr, stderr=stderr, check=True)
-    trace, = dest.rglob("*kernel_trace.csv")
-    return list(pair(trace, log, records, repeats, warmup=warmup))
+def measure(lib, bundle, out, record, repeats, warmup):
+    def command(log):
+        return [HERE / "worker.py", lib, bundle, "1", str(record["id"]), "--log", log]
+
+    return measure_worker(out, record, repeats, warmup, command, pair)
 
 
 def versions(bundle, repeats):
     files = [HERE / name for name in ("worker.py", "launch.hip", "collect.py")]
     files += [HERE.parents[1] / name for name in ("common_hip/bench_warmup.h",
               "common_hip/hip_cuda_compat.h", "common_hip/cdna_arch.h",
-              "common_python/amd_dispatch.py", "tier3/blas_common/collector.py")]
+              "common_python/amd_dispatch.py", "common_python/amd_samples.py",
+              "tier3/blas_common/collector.py")]
     return dict(index=digest(bundle / "index.json"), repeats=repeats,
                 sources={path.name: digest(path) for path in files},
                 tools={tool: subprocess.check_output([tool, "--version"], text=True)
@@ -94,9 +88,10 @@ def collect(bundle, out, selection, repeats, chunk, *, warmup=False):
     completed = out / "completed"
     if not config.exists() and any(completed.glob("*.sha256")):
         raise ValueError("missing run.json for existing results")
-    run = dict(versions(bundle, repeats), timer=amd.timer(), arch=amd.target(), vector_add_warmup=warmup)
+    run = dict(versions(bundle, repeats), timer=amd.timer(), arch=amd.target(),
+               vector_add_warmup=warmup, process_per_sample=True)
     if config.exists() and json.loads(config.read_text()) != run:
-        raise ValueError("inputs, versions, warmup or repeats changed, use a new output directory")
+        raise ValueError("inputs, versions, warmup, repeats or process policy changed, use a new output directory")
     save(config, json.dumps(run, sort_keys=True).encode())
     completed.mkdir(exist_ok=True)
     done = completed_cases(completed)
@@ -108,24 +103,20 @@ def collect(bundle, out, selection, repeats, chunk, *, warmup=False):
     lib = out / "launch.so"
     if missing:
         build(lib)
-    while missing:
-        count = 1
-        while count < min(len(missing), chunk) and missing[count]["op"] == missing[0]["op"]:
-            count += 1
-        batch, missing = missing[:count], missing[count:]
-        records = [read_record(bundle, data, case) for case in batch]
-        dest = Path(tempfile.mkdtemp(dir=out, prefix=f"trace-{batch[0]['id']}-"))
-        print(f"{batch[0]['op']} {batch[0]['id']}..{batch[-1]['id']} in {dest}", flush=True, file=sys.stderr)
-        events = measure(lib, bundle, dest, records, repeats, warmup)
-        if amd.timer() == "wave-clock":
-            events = list(amd.medians(events, ("id", "launch"), repeats))
+    completed_count = len(selection) - len(missing)
+    for start in range(0, len(missing), chunk):
+        batch = missing[start:start+chunk]
+        print(f"collecting {batch[0]['id']}..{batch[-1]['id']}", flush=True, file=sys.stderr)
         for case in batch:
-            result = "".join(json.dumps(e) + "\n" for e in events if e["id"] == case["id"])
+            record = read_record(bundle, data, case)
+            events = measure(lib, bundle, out, record, repeats, warmup)
+            result = "".join(json.dumps(e) + "\n" for e in events)
             path = completed / f"{case['id']}.jsonl"
             save(path, result.encode())
             save(path.with_suffix(".sha256"), digest(path).encode())
             done[case["id"]] = path
-        print(f"completed {len(selection) - len(missing)}/{len(selection)}", flush=True, file=sys.stderr)
+        completed_count += len(batch)
+        print(f"completed {completed_count}/{len(selection)}", flush=True, file=sys.stderr)
     # Include all earlier invocations in this output directory, in case order.
     ordered = [done[i] for i in sorted(done)]
     save(out / "measurements.jsonl", b"".join(f.read_bytes() for f in ordered))
@@ -135,7 +126,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bundle", required=True, type=Path)
     ap.add_argument("--output", required=True, type=Path)
-    ap.add_argument("--chunk", type=int, default=16)
+    ap.add_argument("--chunk", type=int, default=16, help="report progress every N configurations")
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--op", choices=sorted({c["op"] for c in cases()}))
     ap.add_argument("--dsl", choices=("triton", "tlx", "flydsl"))

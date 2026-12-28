@@ -1,6 +1,7 @@
 """Run independent generation sequences with the selected AMD timer."""
 import argparse
 import csv
+from functools import partial
 from hashlib import sha256
 import json
 import math
@@ -8,10 +9,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common_python"))
 import amd_dispatch as amd
-import tempfile
+from amd_samples import measure_worker
 
 from cases import HERE, cases, selection
 from plan import check_inputs
@@ -81,7 +83,7 @@ def pair(trace, reports, plans, repeats, expected, *, warmup=False):
     results = iter(json.loads(line) for line in reports.read_text().splitlines())
     for plan in plans:
         count = plan["batch"]*plan["generated"]
-        reference = None
+        reference = expected.get(plan["id"])
         for rep in range(1, repeats+1):
             row = next(results, {})
             if (row.get("id") != plan["id"] or row.get("repetition") != rep or
@@ -109,16 +111,26 @@ def pair(trace, reports, plans, repeats, expected, *, warmup=False):
         raise ValueError("extra samples or reports")
 
 
+def measure(lib, bundle, out, plan, repeats, warmup):
+    def command(log):
+        return [HERE/"worker.py", lib, bundle, log, "1", str(plan["id"])]
+
+    answers = {}
+    rows = measure_worker(out, plan, repeats, warmup, command, partial(pair, expected=answers))
+    return rows, answers[plan["id"]]
+
+
 def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
     if repeats < 1 or chunk < 1:
         raise ValueError("positive repeats and chunk required")
     if amd.timer() == "wave-clock" and repeats % 2 == 0:
         raise ValueError("wave-clock requires odd repeats")
     out.mkdir(parents=True, exist_ok=True)
-    run = dict(timer=amd.timer(), arch=amd.target(), vector_add_warmup=warmup, repeats=repeats, plans={}, sources={})
+    run = dict(timer=amd.timer(), arch=amd.target(), vector_add_warmup=warmup,
+               repeats=repeats, process_per_sample=True, plans={}, sources={})
     run["profiler"] = subprocess.check_output([amd.profiler(), "--version"], text=True).strip()
     for filename in ("generate.hip", "collect.py", "worker.py", "graph.py", "cases.py",
-                     "plan.py", "../../common_python/amd_dispatch.py"):
+                     "plan.py", "../../common_python/amd_dispatch.py", "../../common_python/amd_samples.py"):
         run["sources"][filename] = sha256((HERE/filename).read_bytes()).hexdigest()
     for case in selected:
         key = str(case["id"])
@@ -137,30 +149,20 @@ def collect(bundle, out, selected, repeats, chunk, *, warmup=False):
         for start in range(0, len(selected), chunk):
             batch = selected[start:start+chunk]
             ids = [str(c["id"]) for c in batch]
-            folder = out/("trace-"+ids[0])
-            folder.mkdir()
             print("profiling", ids, file=sys.stderr, flush=True)
-            reports = folder/"runs.jsonl"
-            cmd = [amd.profiler(), "--kernel-trace", "--output-format", "csv", "-d", str(folder),
-                   "--", sys.executable, str(HERE/"worker.py"), str(lib), str(bundle),
-                   str(reports), str(repeats), *ids]
-            with (folder/"profile.log").open("w") as log:
-                subprocess.run(cmd, env={**os.environ, "GPUBENCH_CLOCK_OBJECTS": str(amd.objects(out)), "BENCH_PARAM_vector_add_warmup": str(warmup).lower()},
-                               check=True, stdout=log, stderr=log)
-            trace, = folder.rglob("*kernel_trace.csv")
-            plans = []
             for key in ids:
-                raw = (bundle/"plans"/(key+".json")).read_bytes()
-                if sha256(raw).hexdigest() != run["plans"][key]:
+                path = bundle/"plans"/(key+".json")
+                raw = path.read_bytes()
+                plan = json.loads(raw)
+                if str(plan["id"]) != key or sha256(raw).hexdigest() != run["plans"][key]:
                     raise ValueError(f"plan changed during collection for {key}")
-                plans.append(json.loads(raw))
-            answers = {}
-            rows = list(pair(trace, reports, plans, repeats, answers, warmup=warmup))
-            for row in amd.medians(rows, ("id", "launch"), repeats) if amd.timer() == "wave-clock" else rows:
-                print(json.dumps(row, separators=(",", ":")), file=measurements)
+                rows, answer = measure(lib, bundle, out, plan, repeats, warmup)
+                if path.read_bytes() != raw:
+                    raise ValueError(f"plan changed during collection for {key}")
+                for row in rows:
+                    print(json.dumps(row, separators=(",", ":")), file=measurements)
+                (expected/f"{key}.json").write_text(json.dumps(answer))
             measurements.flush()
-            for index, answer in answers.items():
-                (expected/f"{index}.json").write_text(json.dumps(answer))
 
 
 def single(benchmark):
@@ -194,7 +196,7 @@ if __name__ == "__main__":
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--ids", type=int, nargs="+")
     ap.add_argument("--repeats", type=int, default=5)
-    ap.add_argument("--chunk", type=int, default=4)
+    ap.add_argument("--chunk", type=int, default=4, help="flush results every N configurations")
     ap.add_argument("--vector-add-warmup", choices=("true", "false"), default="false")
     args = ap.parse_args()
     collect(args.bundle.resolve(), args.output.resolve(), selection(args.ids), args.repeats, args.chunk,

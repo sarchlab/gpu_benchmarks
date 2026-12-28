@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from clock_fixture import marked
+from clock_fixture import marked, worker_case, worker_fixture
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +98,7 @@ class DSLTest(unittest.TestCase):
             folder = Path(d)
             done = folder / "completed"
             done.mkdir()
-            run = dict(timer="wave-clock", arch="gfx942", vector_add_warmup=False)
+            run = dict(timer="wave-clock", arch="gfx942", vector_add_warmup=False, process_per_sample=True)
             (folder / "run.json").write_text(json.dumps(run))
             path = done / "0.jsonl"
             path.write_text(json.dumps(dict(id=0, object_sha256="a"*64,
@@ -113,11 +113,39 @@ class DSLTest(unittest.TestCase):
     def test_profiler_warmup(self):
         with TemporaryDirectory() as d, patch("collect.subprocess.run") as run, patch("collect.pair") as paired:
             folder = Path(d)
-            (folder / "kernel_trace.csv").touch()
+            run.side_effect = lambda cmd, **kw: (Path(cmd[cmd.index("-d")+1])/"kernel_trace.csv").touch()
             for mode in (False, True):
-                measure(folder / "launch.so", folder, folder, [dict(id=0)], 1, mode)
+                measure(folder / "launch.so", folder, folder, dict(id=0), 1, mode)
                 self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
                 self.assertIs(paired.call_args.kwargs["warmup"], mode)
+
+    def test_process_per_repetition(self):
+        for timer, reps in [("wave-clock", 5), ("rocprofv3", 2)]:
+            with self.subTest(timer=timer), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                out = root / "output"
+                profiler = worker_fixture(root, timer)
+                plans = [worker_case(0), worker_case(1)]
+                with patch.dict("os.environ", GPUBENCH_TIMER=timer), patch("collect.HERE", root), \
+                        patch("amd_dispatch.profiler", return_value=profiler), patch("collect.index"), \
+                        patch("collect.versions", return_value={}), patch("collect.build"), \
+                        patch("collect.read_record", side_effect=plans):
+                    collect(root, out, plans, reps, 16)
+                    metadata = json.loads((out/"run.json").read_text())
+                    self.assertTrue(metadata.pop("process_per_sample"))
+                    (out/"run.json").write_text(json.dumps(metadata))
+                    with self.assertRaisesRegex(ValueError, "process policy"):
+                        collect(root, out, plans, reps, 16)
+                workers = [line.split() for line in (root / "pids").read_text().splitlines()]
+                self.assertEqual([i for i, _ in workers], ["0"]*reps + ["1"]*reps)
+                self.assertEqual(len(set(pid for _, pid in workers)), 2*reps)
+                rows = list(map(json.loads, (out/"measurements.jsonl").read_text().splitlines()))
+                if timer == "wave-clock":
+                    self.assertEqual([(r["id"], r["launch"], r["repetitions"]) for r in rows],
+                                     [(0,1,5), (0,2,5), (1,1,5), (1,2,5)])
+                else:
+                    self.assertEqual([(r["id"], r["repetition"], r["start_ns"]) for r in rows],
+                                     [(i, rep, t) for i in (0,1) for rep in (1,2) for t in (200,300)])
 
     def test_warmup_resume(self):
         with TemporaryDirectory() as d, patch("collect.index"), patch("collect.versions", return_value={}):

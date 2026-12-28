@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Run one validated ROCm library sweep and reduce each physical launch."""
 import argparse
-import csv
 import json
 import os
 from pathlib import Path
@@ -15,6 +14,34 @@ import amd_dispatch as amd
 BENCHMARKS = ('hipblaslt_gemm', 'rocblas', 'rocprim', 'rocfft', 'miopen', 'rocsparse',
               'aiter_rmsnorm', 'aiter_rope', 'aiter_silu_and_mul', 'aiter_flash_attention',
               'aiter_paged_attention', 'aiter_per_token_quant', 'aiter_moe_topk')
+
+
+def profile(exe, parser, plan, folder, args):
+    """Validate a single native process against its one-row plan and private trace."""
+    folder.mkdir()
+    trace_dir = folder / 'trace'
+    stdout = folder / 'runs.jsonl'
+    with stdout.open('w') as f:
+        subprocess.run([amd.profiler(), '--kernel-trace', '--output-format', 'csv',
+                        '--output-directory', trace_dir, '--', exe, '--sweep', plan,
+                        '--repeats', '1'], stdout=f, **args)
+    trace, = trace_dir.rglob('*kernel_trace.csv')
+    cmd = [sys.executable, parser, '--plan', plan, '--stdout', stdout,
+           '--trace', trace, '--repeats', '1']
+    runtime = folder / 'runtime.jsonl'
+    if exe.name == 'rocsparse':
+        cmd += ['--runtime', runtime]
+    data = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, **args).stdout
+    operators = [json.loads(line) for line in data.splitlines()]
+    prefix = []
+    if exe.name == 'rocsparse':
+        prefix = [json.loads(line) for line in runtime.read_text().splitlines()]
+    if not operators or len(prefix) > 1:
+        raise ValueError('expected a nonempty operator sequence and at most one runtime prefix')
+    for rows in (operators, prefix):
+        if any(row['launch'] != i for i, row in enumerate(rows, 1)):
+            raise ValueError('unexpected launch order')
+    return operators, prefix
 
 
 def collect(name, dest, reps, subset, warmup):
@@ -39,45 +66,46 @@ def collect(name, dest, reps, subset, warmup):
     exe = working / name
     with (dest/'run.json').open('w') as f:
         json.dump(dict(benchmark=name, repetitions=reps, timer=amd.timer(), arch=amd.target(),
-                       vector_add_warmup=warmup == 'true'), f)
+                       vector_add_warmup=warmup == 'true', process_per_sample=True), f)
     if name == 'miopen':
         with (dest/'solutions.tsv').open('w') as f:
             subprocess.run([exe, '--solutions', plan], stdout=f, **args)
-    raw = dest/'trace'
-    stdout = dest/'runs.jsonl'
-    with stdout.open('w') as f:
-        subprocess.run([amd.profiler(), '--kernel-trace', '--output-format', 'csv',
-                        '--output-directory', raw, '--', exe, '--sweep', plan,
-                        '--repeats', str(reps)], stdout=f, **args)
-    trace, = raw.rglob('*kernel_trace.csv')
-    cmd = [sys.executable, scripts/'collect.py', '--plan', plan, '--stdout', stdout,
-           '--trace', trace, '--repeats', str(reps)]
-    runtime = dest/'runtime.jsonl'
+    ids = {line: i for i, line in enumerate(full[1:], 1)}
+    fields = full[0].split('\t')
+    records, operators, runtime = [], [], []
+    for line in lines[1:]:
+        case = ids[line]
+        folder = dest / f'case-{case}'
+        folder.mkdir()
+        one = folder / 'case.tsv'
+        one.write_text(f'{full[0]}\n{line}\n')
+        for rep in range(1, reps + 1):
+            ops, prefix = profile(exe, scripts/'collect.py', one, folder/f'rep-{rep}', args)
+            for row in prefix + ops:
+                if (row['repetition'] != 1 or '\t'.join(str(row[k]) for k in fields) != line or
+                        row['vector_add_warmup'] != (warmup == 'true') or
+                        ('object_sha256' in row) != (amd.timer() == 'wave-clock')):
+                    raise ValueError('unexpected case, repetition, warmup or measurement protocol')
+                row['repetition'] = rep
+            # The exported operator ordinals exclude rocSPARSE's runtime copy.
+            # Restore physical ordinals only for the positional medians.
+            operators.extend(ops)
+            runtime.extend(prefix)
+            for launch, row in enumerate(prefix + ops, 1):
+                records.append(dict(row, benchmark=name, case=case, launch=launch))
+
+    keys = ('benchmark', 'case', 'launch')
+    if name == 'miopen':
+        # Recreating the library handle can change the selected solution.
+        keys += ('algorithm', 'solution_id', 'fallback', 'workspace_bytes')
+    summary = list(amd.medians(records, keys, reps))
+    with (dest/'measurements.jsonl').open('w') as f:
+        for row in operators:
+            print(json.dumps(row), file=f)
     if name == 'rocsparse':
-        cmd += ['--runtime', runtime]
-    data = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, **args).stdout
-    (dest/'measurements.jsonl').write_text(data)
-    records = [json.loads(line) for line in data.splitlines()]
-    fields = lines[0].split('\t')
-    if runtime.exists():
-        # Reconstitute physical order after rocSPARSE classified the D2D
-        # prefix. Preserve the operator-only and runtime files separately.
-        prefix = [json.loads(line) for line in runtime.read_text().splitlines()]
-        def key(row):
-            return tuple(row[k] for k in (*fields, 'repetition'))
-        copied = {key(row) for row in prefix}
-        for row in records:
-            if key(row) in copied:
-                row['launch'] += 1
-        records = prefix + records
-    ids = {tuple(row[k] for k in fields): i for i, row in enumerate(csv.DictReader(full, delimiter='\t'), 1)}
-    for row in records:
-        row['benchmark'] = name
-        row['case'] = ids[tuple(str(row[k]) for k in fields)]
-        if (row['vector_add_warmup'] != (warmup == 'true') or
-                ('object_sha256' in row) != (amd.timer() == 'wave-clock')):
-            raise ValueError('unexpected warmup or measurement protocol')
-    summary = amd.medians(records, ('benchmark', 'case', 'launch'), reps)
+        with (dest/'runtime.jsonl').open('w') as f:
+            for row in runtime:
+                print(json.dumps(row), file=f)
     with (dest/'medians.jsonl').open('w') as f:
         for record in sorted(summary, key=lambda r: (r['case'], r['launch'])):
             print(json.dumps(record), file=f)

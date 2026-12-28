@@ -132,7 +132,7 @@ def add_placements(records, log):
         record["overlap_ticks"] = max(0, end - start)
 
 
-def profile(exe, planned, folder, rep, digest, observe, warmup):
+def profile(exe, case, folder, rep, digest, observe, warmup):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_PARAM_")}
     env.update(BENCH_PARAM_vector_add_warmup=str(warmup).lower(), BENCH_PARAM_verify="true")
@@ -141,16 +141,10 @@ def profile(exe, planned, folder, rep, digest, observe, warmup):
                str(folder), "--output-file", "trace", "--", str(exe)]
     if observe:
         command.append("--observe")
-    if exe.name == FETCH:
-        case, = planned
-        env.update({f"BENCH_PARAM_{k}": str(v) for k, v in case["params"].items()})
-    else:
-        batch = folder / "batch.txt"
-        batch.write_text("".join(" ".join(map(str, c["params"].values())) + "\n" for c in planned))
-        command.extend(["--batch", str(batch)])
+    env.update({f"BENCH_PARAM_{k}": str(v) for k, v in case["params"].items()})
     with (folder / "stdout.log").open("w") as log, (folder / "stderr.log").open("w") as err:
         subprocess.run(command, env=env, stdout=log, stderr=err, check=True, timeout=180)
-    results = list(paired(folder, planned, rep, digest, warmup))
+    results = list(paired(folder, [case], rep, digest, warmup))
     if observe:
         add_placements(results, folder / "stdout.log")
     return results
@@ -162,7 +156,9 @@ def collect(plan, output, repetitions, observe=False, warmup=False):
                 for c in plan if c["params"]["mode"] == "group"]
     output.mkdir(parents=True)
     (output / "manifest.json").write_text(json.dumps(plan, indent=2) + "\n")
-    (output / "metadata.json").write_text(json.dumps(dict(timer=amd.timer(), vector_add_warmup=warmup, repetitions=repetitions)) + "\n")
+    metadata = dict(timer=amd.timer(), vector_add_warmup=warmup, repetitions=repetitions,
+                    process_per_sample=True)
+    (output / "metadata.json").write_text(json.dumps(metadata) + "\n")
     fields = "benchmark args rep kernel grid_x group_x start_ns end_ns sha256 vector_add_warmup".split()
     clock = amd.timer() == "wave-clock"
     if clock:
@@ -185,11 +181,9 @@ def collect(plan, output, repetitions, observe=False, warmup=False):
             samples = []
             for rep in range(1, repetitions + 1):
                 random.Random(942 + rep).shuffle(planned)
-                # Only fetch interference relies on a cold instruction path.
-                batches = [[c] for c in planned] if benchmark == FETCH else [planned]
-                for i, batch in enumerate(batches):
+                for i, case in enumerate(planned):
                     folder = output / f"{benchmark}-{rep}-{i}"
-                    measured = profile(exe, batch, folder, rep, digest, observe, warmup)
+                    measured = profile(exe, case, folder, rep, digest, observe, warmup)
                     if clock and any(r.get("source_sha256") != digest for r in measured):
                         raise ValueError("measured object differs from linked diagnostic")
                     writer.writerows(measured)

@@ -7,12 +7,12 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from clock_fixture import marked
+from clock_fixture import marked, worker_case, worker_fixture
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tier5"/"llama_common"))
 from cases import MODELS, cases, selection
-from collect import collect, pair
+from collect import collect, measure, pair
 from graph import buffers, calls
 from lt import parse
 from plan import bind, bind_lt, check_inputs
@@ -69,7 +69,8 @@ class TestLlama(unittest.TestCase):
                 (folder / "plans").mkdir()
                 weights = dict(name="weights", file="example.bin", bytes=256, sha256="abc")
                 (folder / "example.json").write_text(json.dumps(weights))
-                (folder / "plans" / "0.json").write_text(json.dumps(dict(buffers=[weights])))
+                (folder / "plans" / "0.json").write_text(json.dumps(dict(id=0, buffers=[weights])))
+                paired.side_effect = lambda *a, **kw: kw["expected"].setdefault(0, {})
                 out = folder / "output"
                 with patch("collect.subprocess.check_output", return_value="clock-tool-version\n"):
                     collect(folder, out, [dict(id=0)], 1, 1, warmup=mode)
@@ -80,6 +81,25 @@ class TestLlama(unittest.TestCase):
                 self.assertIs(json.loads((out / "run.json").read_text())["vector_add_warmup"], mode)
                 self.assertEqual(run.call_args.kwargs["env"]["BENCH_PARAM_vector_add_warmup"], str(mode).lower())
                 self.assertIs(paired.call_args.kwargs["warmup"], mode)
+
+    def test_generation_repetitions(self):
+        for timer in ("wave-clock", "rocprofv3"):
+            with self.subTest(timer=timer), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                profiler = worker_fixture(folder, timer)
+                with patch.dict("os.environ", GPUBENCH_TIMER=timer), patch("collect.HERE", folder), \
+                        patch("amd_dispatch.profiler", return_value=profiler):
+                    args = (folder/"generate.so", folder, folder, worker_case(3), 3, False)
+                    rows, answer = measure(*args)
+                    self.assertEqual(answer, dict(tokens=[0], maxima=[0.9]))
+                    self.assertEqual(len(set((folder/"pids").read_text().splitlines())), 3)
+                    if timer == "wave-clock":
+                        self.assertEqual([r["repetitions"] for r in rows], [3, 3])
+                    else:
+                        self.assertEqual([r["repetition"] for r in rows], [1,1,2,2,3,3])
+                    (folder/"vary").touch()
+                    with self.assertRaisesRegex(ValueError, "nondeterministic"):
+                        measure(*args)
 
     def test_steps(self):
         tasks = list(cases())

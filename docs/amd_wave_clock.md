@@ -29,11 +29,21 @@ The default is five repetitions per configuration. Pair by benchmark,
 configuration and physical launch position in submission order. Check kernel
 identity, geometry, dynamic resources and warmup mode across repetitions and
 take the median at each position. Two launches with the same symbol remain
-separate. Tier 1 and 2 generic collection starts an independent process per
-repetition. Library, DSL, generation and diagnostic sweeps keep their existing
-batching and verification protocols. For a repeated experiment use the same
-plan, toolchain, clock setting and GPU. Use an odd repeat count for smaller
-smoke tests.
+separate. For a repeated experiment use the same plan, toolchain, clock
+setting and GPU. Use an odd repeat count for smaller smoke tests.
+
+Both `wave-clock` and `rocprofv3` calibration start a fresh benchmark process
+for every configuration and repetition. Five repetitions of two cases run
+ten processes. A process executes the entire workload, including its original
+primers, synchronization and verification. This prevents reuse of a prior
+sample's HIP context or buffers. Hardware state can persist across processes.
+
+Tier 3 keeps each one-row plan in `case-<catalog ID>/` and raw logs and
+traces in its `rep-<N>/` subdirectories. Tier 4 and 5 use a separate
+`trace-<ID>-r<N>-*/` directory per process. Each process reports its own
+first repetition. The collectors validate each local trace and assign
+the campaign repetition number before reducing matching launches.
+Keep previous shared-process measurements in separate output directories.
 
 The generic ledger includes setup, primers, markers and ROCclr copy kernels.
 The benchmark-specific export selects the measured launches, including the

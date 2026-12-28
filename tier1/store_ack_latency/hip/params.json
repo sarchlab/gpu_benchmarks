@@ -1,0 +1,30 @@
+{
+  "benchmark": "store_ack_latency",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Measure one workgroup streaming default-scope dwordx4 stores, varying the number of stores per vmcnt(0), the number of waves and the starting address offset.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "burst",
+    "description": "K global_store_dwordx4 instructions per wave between vmcnt(0) waits.",
+    "type": "int",
+    "values": [1, 2, 4, 8, 16, 32, 64]
+  },
+  "non_scaling_params": [
+    {"name": "waves", "description": "Full 64-lane waves in the single workgroup.", "type": "int", "default": 1, "values": [1, 2, 3, 4, 5, 6, 7]},
+    {"name": "offset_bytes", "description": "Byte displacement of the first payload slab from a 2 MiB aligned base.", "type": "int", "default": 0, "values": [0, 2048]},
+    {"name": "kib_per_wave", "description": "Size in KiB of each wave's disjoint contiguous buffer.", "type": "int", "default": 512, "values": [512]},
+    {"name": "sweeps", "description": "Complete traversals of each wave's buffer per dispatch.", "type": "int", "default": 64, "values": [64]},
+    {"name": "workgroups", "description": "One group on one naturally selected CU.", "type": "int", "default": 1, "values": [1]},
+    {"name": "vector_add_warmup", "description": "Run the untimed vector-add warmer before the dispatch.", "type": "enum", "default": "false", "values": ["true", "false"]}
+  ],
+  "kernels": [
+    "store_ack_latency_k1",
+    "store_ack_latency_k2",
+    "store_ack_latency_k4",
+    "store_ack_latency_k8",
+    "store_ack_latency_k16",
+    "store_ack_latency_k32",
+    "store_ack_latency_k64"
+  ]
+}

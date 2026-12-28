@@ -4,6 +4,11 @@
 // at the range end. BURST instructions form a tile followed by s_waitcnt
 // vmcnt(0). With DEVICE_SCOPE the payload accesses carry sc1 (device scope):
 // loads then miss the CU's vector L1, and stores write through L2.
+// store_ack_latency uses one group, so the group-ID contribution to
+// the global wave index is zero even when the group has more than four waves.
+#ifndef MAX_GROUP_THREADS
+#define MAX_GROUP_THREADS 256
+#endif
 #ifdef GPUBENCH_GFX950
 #define LDS_BYTES 163840
 #else
@@ -156,7 +161,7 @@ amdhsa.kernels:
     .vgpr_count: VGPRS
     .agpr_count: 0
     .wavefront_size: 64
-    .max_flat_workgroup_size: 256
+    .max_flat_workgroup_size: MAX_GROUP_THREADS
     .uniform_work_group_size: 1
 ...
     .end_amdgpu_metadata

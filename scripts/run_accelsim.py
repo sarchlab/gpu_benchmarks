@@ -206,20 +206,38 @@ class AccelSim(sr.Simulator):
             raise SystemExit('no nvcc under CUDA_INSTALL_PATH=%s' % cuda)
         heads = [self.pin(os.path.join(root, sub) if sub else root, url, commit)
                  for sub, url, commit in PINS]
-        # Without conda on the PATH cmake finds the system python, zlib and zstd;
-        # bison and flex may still come from conda.
+        # cmake also looks for libraries next to the PATH entries. Without conda and
+        # nsight there it finds the system python, zlib and zstd; bison and flex may
+        # still come from conda.
         env = dict((k, v) for k, v in os.environ.items()
                    if not k.startswith(('GPGPUSIM_', 'ACCELSIM_', 'CONDA_')) and k != 'PS1')
         env['CUDA_INSTALL_PATH'] = cuda.rstrip('/')
         env['PATH'] = os.pathsep.join(p for p in os.environ['PATH'].split(os.pathsep)
-                                      if p and 'conda' not in p)
+                                      if p and 'conda' not in p and 'nsight' not in p)
         gs = os.path.join(root, 'gpu-simulator')
         out = os.path.join(gs, 'build')
-        script = ('source "$1/setup_environment.sh" || exit 1\n'
-                  'cmake -S "$1" -B "$2" -DBISON_EXECUTABLE="$3" -DFLEX_EXECUTABLE="$4" || exit 1\n'
-                  'cmake --build "$2" --target accel-sim.out -j "$5"\n')
-        self.step(['bash', '-c', script, 'build', gs, out, shutil.which('bison'), shutil.which('flex'),
-                   str(min(32, os.cpu_count() or 8))], env=env)
+        # The build asks for OpenGL and links -lGL, but calls it only with OPENGL_SUPPORT,
+        # which is off. An empty archive satisfies both without a system libGL.so.
+        stub = os.path.join(self.build, 'accelsim_stub')
+        os.makedirs(stub, exist_ok=True)
+        with open(os.path.join(stub, 'libGL.a'), 'wb') as f:
+            f.write(b'!<arch>\n')
+        env['LIBRARY_PATH'] = os.pathsep.join(p for p in (stub, env.get('LIBRARY_PATH')) if p)
+        defs = ['-DBISON_EXECUTABLE=' + shutil.which('bison'), '-DFLEX_EXECUTABLE=' + shutil.which('flex'),
+                '-DOPENGL_gl_LIBRARY=' + os.path.join(stub, 'libGL.a')]
+        for var, lib in (('ZLIB_LIBRARY', 'libz.so'), ('ZSTD_LIB', 'libzstd.so')):
+            path = self.sh(['g++', '-print-file-name=' + lib])[1].strip()
+            if os.path.isabs(path):     # g++ prints the bare name when it has no such library
+                defs.append('-D%s=%s' % (var, os.path.realpath(path)))
+        cache = os.path.join(out, 'CMakeCache.txt')     # may hold paths of an earlier attempt
+        if os.path.exists(cache):
+            os.remove(cache)
+        script = ('gs=$1 out=$2 jobs=$3; shift 3; defs=("$@"); set --\n'
+                  'source "$gs/setup_environment.sh" || exit 1\n'
+                  'cmake -S "$gs" -B "$out" "${defs[@]}" || exit 1\n'
+                  'cmake --build "$out" --target accel-sim.out -j "$jobs"\n')
+        self.step(['bash', '-c', script, 'build', gs, out, str(min(32, os.cpu_count() or 8))] + defs,
+                  env=env)
         built = os.path.join(out, 'accel-sim.out')
         if not os.path.isfile(built):
             raise SystemExit('the build left no %s; full output in %s' % (built, self.log_path))

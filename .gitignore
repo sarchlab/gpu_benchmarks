@@ -156,8 +156,9 @@ ground_truth_h100_all_old/
 gt_smoke/
 run_ground_truth*.py
 
-# scripts/simulation_run.py and scripts/report.py working files
+# scripts/simulation_run.py, scripts/run_accelsim.py and scripts/report.py working files
 scripts/logs_simulation/
+scripts/logs_accelsim/
 scripts/logs_report/
 
 # local copies of server traces

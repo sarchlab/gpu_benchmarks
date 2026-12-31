@@ -304,6 +304,9 @@ class Job:
 
 
 class Simulator:
+    """The run loop, the databases and MGPUSim itself; run_accelsim.py subclasses it."""
+    schema = SCHEMA
+
     def __init__(self, a, mode):
         self.a = a
         self.mode = mode
@@ -412,7 +415,7 @@ class Simulator:
     def db(self):
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         con = sqlite3.connect(self.db_path, timeout=60)
-        con.executescript(SCHEMA)
+        con.executescript(self.schema)
         cols = [r[1] for r in con.execute('PRAGMA table_info(sims)')]
         added = False
         for col in ('opcode_mix_json', 'kernel_times_json'):  # databases from before the column
@@ -554,7 +557,7 @@ class Simulator:
             os.remove(self.snapshot_path)
         con = self.db()
         con.execute('ATTACH DATABASE ? AS snap', (self.snapshot_path,))
-        for stmt in SCHEMA.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE IF NOT EXISTS snap.') \
+        for stmt in self.schema.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE IF NOT EXISTS snap.') \
                           .replace('CREATE INDEX IF NOT EXISTS sims_version ON sims',
                                    'CREATE INDEX IF NOT EXISTS snap.sims_version ON sims').split(';'):
             if stmt.strip():
@@ -725,10 +728,13 @@ class Simulator:
         """Expected simulator peak memory: --mem-base-gb + --mem-per-s0 x raw trace size."""
         return self.a.mem_base_gb + self.a.mem_per_s0 * job.s0 / 1e9
 
+    def describe(self):
+        return 'mgpusim %s @ %s, simulator %s, device %s' % (self.branch, self.version,
+                                                            self.sim_bin, DEVICE)
+
     # ── main loop ─────────────────────────────────────────────────────────
     def run(self, jobs, force=False):
-        self.say('mgpusim %s @ %s, simulator %s, device %s' % (self.branch, self.version,
-                                                              self.sim_bin, DEVICE))
+        self.say(self.describe())
         self.say('trace root %s, db %s, jobs %d, timeout %ds (simulator only), memory budget %d GB'
                  ' (estimate %g GB + %g x S0), min free mem %d GB, min free disk %d GB'
                  % (self.trace_root, self.db_path, self.a.jobs, self.a.timeout, self.a.mem_budget_gb,

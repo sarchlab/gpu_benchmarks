@@ -120,35 +120,56 @@ class WaveClock(unittest.TestCase):
 
     def test_layout_only_accepts_the_requested_vector_add_warmer(self):
         name = 'instruction_fetch_layout'
-        target = self.image(name + '_64', b'body')
+        target = self.image(name + '_0', b'body')
+        fill_name = '__amd_rocclr_fillBufferUnAligned'
+        fill = self.image(fill_name, b'fill')
         symbol = '_Z19bench_warmer_kernelPfyi'
         warmer = self.image(symbol, b'warm')
         label = 'bench_warmer_kernel(float*, unsigned long long, int)'
+
+        def events(rep):
+            # The observed gfx942 prefix is a fill and four warmers. The number
+            # of warmers depends on elapsed time, and a fill need not dispatch.
+            init = [(1, 2, fill)] if rep != 1 else []
+            warm = [(3 + i*2, 4 + i*2, warmer) for i in range(rep)]
+            return init + warm + [(20, 20+rep, target), (30, 40-rep, target)]
+
+        def write(trace, rows):
+            with trace.open('w', newline='') as f:
+                writer = csv.DictWriter(f, collect.FIELDS)
+                writer.writeheader()
+                for i, row in enumerate(rows, 1):
+                    writer.writerow(dict(row, Dispatch_Id=i))
+
         with patch.object(collect, 'demangle', return_value={symbol: label}):
-            path = self.campaign(name, lambda rep: [(1, 5, warmer), (8, 10+rep, target), (30, 33, target)])
+            path = self.campaign(name, events)
         for trace in self.root.glob('*/clock_kernel_trace.csv'):
             with trace.open() as f:
                 rows = list(csv.DictReader(f))
             for row in rows:
                 row['Workgroup_Size_X'] = 256
-                row['Grid_Size_X'] = 4096 * 256 if row['Kernel_Symbol'] == symbol else 256
-            with trace.open('w', newline='') as f:
-                writer = csv.DictWriter(f, collect.FIELDS)
-                writer.writeheader()
-                writer.writerows(rows)
+                row['Grid_Size_X'] = {symbol: 4096 * 256, fill_name: 77824}.get(row['Kernel_Symbol'], 256)
+            write(trace, rows)
 
         plan = self.root/'plan.json'
         params = dict(workgroups=1, waves_per_group=4, launch_count=2, vector_add_warmup='true')
-        case = dict(case=1, benchmark=name, axis='shift_bytes', x=64, parameters=params)
+        case = dict(case=1, benchmark=name, axis='shift_bytes', x=0, parameters=params)
         plan.write_text(json.dumps([case]))
+        valid = path.read_text()
         reduce(self.root)
         output = [json.loads(row) for row in (self.root/'medians.jsonl').read_text().splitlines()]
-        self.assertEqual([row['object_sha256'] for row in output], [warmer, target, target])
-        valid = path.read_text()
-        path.write_text(valid.replace(label, 'unexpected_copy()'))
-        with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
-            reduce(self.root)
-        path.write_text(valid)
+        self.assertEqual([(r['launch'], r['duration_ns'], r['object_sha256']) for r in output],
+                         [(1, 30, target), (2, 70, target)])
+        self.assertEqual(path.read_text(), valid)
+        with path.open() as f:
+            rows = list(csv.DictReader(f))
+        init, warm, pair = rows[0], rows[1], rows[-2:]
+        for prefix in ([], [init], [init, init, warm], [warm, init, warm], [warm, init],
+                       [pair[0], warm], [dict(warm, Kernel_Name='unexpected_copy()')]):
+            write(path, prefix + pair)
+            with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
+                reduce(self.root)
+        write(path, rows)
         params['vector_add_warmup'] = 'false'
         plan.write_text(json.dumps([case]))
         with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):

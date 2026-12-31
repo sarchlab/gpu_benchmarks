@@ -52,8 +52,13 @@ The compact and full sweeps each have 16 configurations. Direct runs
 use the same values via the `BENCH_PARAM_` prefix. The default shift is
 zero. `workgroups` is 1 (default) or 16. The assembly assumes
 `waves_per_group=4` with 256 threads in X and `launch_count=2`. Y and Z
-are one. The optional `vector_add_warmup=true` runs one untimed warmer
-before the pair. Leave it off for the calibration comparison.
+are one. Leave `vector_add_warmup` off for calibration. Setting it to
+`true` adds one warmup phase before the pair. Scratch initialization can
+appear as a single `__amd_rocclr_fillBufferUnAligned` dispatch. The
+harness then launches `bench_warmer_kernel` at least once, repeating until
+it reaches its 100 ms budget. The count can vary between processes.
+The raw trace keeps these dispatches. The reducer checks their sequence
+and computes medians only for the two target launches.
 
 Each of the five processes loads one variant and launches it twice on
 the same default stream. Each dispatch ends with a synchronized HIP

@@ -28,7 +28,7 @@ ifeq ($(PLATFORM),auto)
 endif
 
 ifeq ($(PLATFORM),rocm)
-  SUBDIRS := $(foreach b,$(BENCHMARKS),$(b)/hip) store_ack_latency/hip
+  SUBDIRS := $(foreach b,$(BENCHMARKS),$(b)/hip) store_ack_latency/hip instruction_fetch_layout/hip
 else
   SUBDIRS := $(foreach b,$(BENCHMARKS),$(if $(wildcard $(b)/cuda/Makefile),$(b)/cuda,$(b)/hip))
   SUBDIRS += $(foreach b,$(CUDA_BENCHMARKS),$(b)/cuda)

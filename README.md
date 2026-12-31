@@ -105,8 +105,8 @@ python3 scripts/collect_rocm.py --output dispatch-collection
 Use `GPUBENCH_ARCH=gfx942` for MI300X or `GPUBENCH_ARCH=gfx950` for
 MI355X. Rebuild from scratch for each target. MI355X hardware validation
 is pending. The [compact calibration set](docs/mi300x_selection.md) selects
-34,753 of 41,170 Tier 1 and 2 configurations for the default MI300X
-wave-clock run. MI300X with rocprofv3 selects 34,566 of 40,983.
+34,769 of 41,186 Tier 1 and 2 configurations for the default MI300X
+wave-clock run. MI300X with rocprofv3 selects 34,582 of 40,999.
 MI355X with either timer selects 34,468 of 40,885.
 Pass `--full` for all declared configurations. Add `--include-cache-lines`
 for the separate cache-line stride sweeps. These counts cover the generic
@@ -292,6 +292,7 @@ gpu_benchmarks/
 │   ├── instruction_pointer_chase/   # gfx942 dependent branch chain
 │   ├── instruction_startup/         # gfx942 empty dispatch with a PC conditioner
 │   ├── instruction_page_chase/      # gfx942 fixed-work virtual-region sweep
+│   ├── instruction_fetch_layout/    # gfx942 straight-line GEMM code placement
 │   ├── instruction_fetch_interference/
 │   ├── memory_return_interference/
 │   ├── mfma_issue/
@@ -490,6 +491,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `instruction_pointer_chase` | ns/dependent hop | [Dependent branch latency versus code footprint on gfx942](tier1/instruction_pointer_chase/hip/README.md) |
 | `instruction_startup` | ns, cycles | [Empty-dispatch first issue with matched PC conditioners](tier1/instruction_startup/hip/README.md) |
 | `instruction_page_chase` | ns/traversal | [Fixed-work branch chain distributed across virtual code regions](tier1/instruction_page_chase/hip/README.md) |
+| `instruction_fetch_layout` | ns/dispatch | [Two synchronized launches of one GEMM setup at eight code offsets](tier1/instruction_fetch_layout/hip/README.md) on MI300X |
 | `instruction_fetch_interference` | ns | [Matched hot and cold instruction streams sharing a workgroup](docs/gfx942_diagnostics.md#instruction-fetch-interference) |
 | `memory_return_interference` | ns | [Scalar and vector load interference across lanes, waves and workgroups](tier1/memory_return_interference/hip/README.md) |
 | `mfma_issue` | ns/instruction | [FP16, BF16 and FP8 matrix instructions with one or four accumulator chains](docs/gfx942_diagnostics.md#mfma-issue) |

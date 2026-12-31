@@ -12,6 +12,7 @@ tier1/*/cuda/*
 !tier1/*/hip/*.hip
 !tier1/*/hip/*.h
 !tier1/*/hip/*.S
+!tier1/instruction_fetch_layout/hip/gemm_setup.inc
 !tier1/instruction_page_chase/hip/generate_pages.py
 tier1/instruction_page_chase/hip/instruction_page_chase_generated.S
 tier1/instruction_page_chase/hip/case_parameters.h

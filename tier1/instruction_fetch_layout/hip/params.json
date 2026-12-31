@@ -1,0 +1,29 @@
+{
+  "benchmark": "instruction_fetch_layout",
+  "tier": 1,
+  "suite": "microbench",
+  "description": "Shift the same 517-instruction GEMM setup across a 4 KiB code boundary and compare two synchronized launches.",
+  "platforms": ["rocm"],
+  "scaling_param": {
+    "name": "shift_bytes",
+    "description": "Byte shift from the reference start at offset 0x5ec within a 4 KiB region.",
+    "type": "int",
+    "values": [0, 64, 128, 256, 508, 512, 516, 768]
+  },
+  "non_scaling_params": [
+    {"name": "workgroups", "description": "Number of one-dimensional workgroups.", "type": "int", "default": 1, "values": [1, 16]},
+    {"name": "waves_per_group", "description": "Full 64-lane waves per workgroup.", "type": "int", "default": 4, "values": [4]},
+    {"name": "launch_count", "description": "Synchronized launches in the same process and queue.", "type": "int", "default": 2, "values": [2]},
+    {"name": "vector_add_warmup", "description": "Run an untimed vector-add warmer once before the pair.", "type": "enum", "default": "false", "values": ["true", "false"]}
+  ],
+  "kernels": [
+    "instruction_fetch_layout_0",
+    "instruction_fetch_layout_64",
+    "instruction_fetch_layout_128",
+    "instruction_fetch_layout_256",
+    "instruction_fetch_layout_508",
+    "instruction_fetch_layout_512",
+    "instruction_fetch_layout_516",
+    "instruction_fetch_layout_768"
+  ]
+}

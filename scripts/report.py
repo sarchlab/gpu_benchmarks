@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """All-in-one HTML report: hardware ground truth vs MGPUSim simulation.
 
-Reads three databases and writes one self-contained page with four tabs:
+Reads three databases and writes one self-contained page with these tabs:
   Report      simulated vs hardware cycles, per suite and benchmark
+  Report (vs. Accel-Sim)  both simulators against hardware (report_accelsim.py), when
+              scripts/logs_accelsim has a <stamp>_pcie.db (run_accelsim.py run)
   Trace       the trace collection (same page as `trace_collect.py report`)
   Profile     the hardware ground truth (gpubench timing runs)
   Simulation  the simulation runs
@@ -50,6 +52,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import trace_collect as tc  # noqa: E402
+import report_accelsim as ra  # noqa: E402
 
 REPO = os.path.dirname(HERE)
 DEFAULT_GT = os.path.join(REPO, 'ground_truth_h100_all', 'ground_truth_all.db')
@@ -1322,12 +1325,12 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 .scalesw button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
 .scalesw button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .legend2 i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
-</style>
+{{accel_css}}</style>
 </head>
 <body class="anchored" data-gt="{{gt_default}}">
 <div class="tabs"><nav aria-label="Report sections">
   <a href="#report" data-tab="report">Report</a>
-  <a href="#trace" data-tab="trace">Trace</a>
+{{accel_link}}  <a href="#trace" data-tab="trace">Trace</a>
   <a href="#profile" data-tab="profile">Profile</a>
   <a href="#simulation" data-tab="simulation">Simulation</a>
 </nav></div>
@@ -1335,25 +1338,10 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
   <header class="report-head">
     <div><h1>MGPUSim NVIDIA vs H100 hardware</h1>
     <p class="muted">Generated {{generated}} from {{sources}}</p></div>
-    <div class="switchrow">
-    <div class="gtbox">
-      <div class="gtsw" role="group" aria-label="Hardware ground truth">{{gt_buttons}}</div>
-      <p class="gt-desc">{{gt_desc}}</p>
-    </div>
-    <div class="modebox">
-      <div class="modesw" role="group" aria-label="Simulation values">
-        <button type="button" id="mode-raw" data-mode="raw" aria-pressed="false">Raw</button>
-        <button type="button" id="mode-anc" data-mode="anc" aria-pressed="true">First-point anchored</button>
-      </div>
-      <p class="mode-desc"><span class="mr">Simulated cycles as MGPUSim reports them.</span><span class="ma">Each
-      trajectory's simulation is shifted by one constant so its first configuration matches hardware; the
-      error metrics and overview charts leave that first point out.</span></p>
-    </div>
-    </div>
-  </header>
+{{switches}}  </header>
   {{report}}
 </main>
-<main class="panel" id="panel-trace" hidden>
+{{accel_panel}}<main class="panel" id="panel-trace" hidden>
 <p class="headline"><b>{{n_traced}}</b> configurations collected as traces</p>
 {{trace_main}}
 </main>
@@ -1372,8 +1360,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
 <script>
 (function () {
   var GTS = {{gt_list}};
+  var READY = false;
   // tabs on the URL hash
-  var tabs = ['report', 'trace', 'profile', 'simulation'];
+  var tabs = {{tab_names}};
   function show(name) {
     var t = typeof name === 'string' ? name : (location.hash || '#report').slice(1);
     if (tabs.indexOf(t) < 0) t = 'report';
@@ -1381,6 +1370,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       document.getElementById('panel-' + n).hidden = n !== t;
       document.querySelector('.tabs a[data-tab="' + n + '"]').setAttribute('aria-current', n === t ? 'page' : 'false');
     });
+    if (READY) drawAccel();
   }
   // switch on click too: the hash may not change where the page is shown (e.g. a file preview)
   document.querySelectorAll('.tabs a').forEach(function (a) {
@@ -2101,6 +2091,7 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
       b.setAttribute('aria-pressed', b.dataset.mode === MODE ? 'true' : 'false');
     });
     B.forEach(function (b, i) { draw(i); });
+    drawAccel();
   }
   document.querySelectorAll('.modesw button').forEach(function (b) {
     b.addEventListener('click', function () { setMode(b.dataset.mode); });
@@ -2115,7 +2106,9 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     document.querySelectorAll('.gt-desc').forEach(function (p) { p.textContent = GT_DESC[GT]; });
     drawOverview();
     B.forEach(function (b, i) { draw(i); });
+    drawAccel();
   }
+{{accel_js}}
   var GT_DESC = {{gt_descs}};
   document.querySelectorAll('.gtsw button').forEach(function (b) {
     b.addEventListener('click', function () { setGT(b.dataset.gt); });
@@ -2127,11 +2120,30 @@ body.anchored #panel-report .suite, body.anchored #panel-report .bench {
     });
   });
   GT = document.body.dataset.gt; B = DATA[GT] || []; G = GDATA[GT] || {};
-  setMode('anc');
+  READY = true; setMode('anc');
 })();
 </script>
 </body>
 </html>
+"""
+
+
+# hardware and raw / anchored switches, on both report tabs (buttons are found by class)
+SWITCHES = """    <div class="switchrow">
+    <div class="gtbox">
+      <div class="gtsw" role="group" aria-label="Hardware ground truth">{{gt_buttons}}</div>
+      <p class="gt-desc">{{gt_desc}}</p>
+    </div>
+    <div class="modebox">
+      <div class="modesw" role="group" aria-label="Simulation values">
+        <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
+        <button type="button" data-mode="anc" aria-pressed="true">First-point anchored</button>
+      </div>
+      <p class="mode-desc"><span class="mr">Simulated cycles as the simulator reports them.</span><span class="ma">Each
+      trajectory's simulation is shifted by one constant so its first configuration matches hardware; the
+      error metrics and overview charts leave that first point out.</span></p>
+    </div>
+    </div>
 """
 
 
@@ -2145,10 +2157,24 @@ def main():
                     help='simulation snapshot (default: newest scripts/logs_simulation/<stamp>.db)')
     ap.add_argument('--sim-version', default=None,
                     help='which sim_version in the db (default: the one with most ok rows)')
+    ap.add_argument('--accelsim-db', default=None,
+                    help='Accel-Sim snapshot to compare with (default: newest scripts/logs_accelsim/<stamp>_pcie.db; '
+                         '"none" leaves the tab out)')
+    ap.add_argument('--accelsim-stock-db', default=None,
+                    help='Accel-Sim snapshot of its shipped configuration, a reference (default: newest <stamp>_stock.db)')
     ap.add_argument('--out', default=None, help='output file (default: scripts/logs_report/report_<stamp>.html)')
     a = ap.parse_args()
     t_start = time.time()
     a.sim_db = a.sim_db or newest_snapshot()
+    a.accelsim_db = a.accelsim_db or ra.newest('pcie')
+    a.accelsim_stock_db = a.accelsim_stock_db or ra.newest('stock')
+    if a.accelsim_db == 'none' or not a.accelsim_db:
+        a.accelsim_db = a.accelsim_stock_db = None
+    if a.accelsim_stock_db == 'none':
+        a.accelsim_stock_db = None
+    for p in (a.accelsim_db, a.accelsim_stock_db):
+        if p and not os.path.isfile(p):
+            sys.exit('Accel-Sim database not found: %s' % p)
     for name, p in (('ground truth', a.gt_db), ('trace index', a.trace_db), ('simulation', a.sim_db)):
         if not p or not os.path.isfile(p):
             sys.exit('%s database not found: %s' % (name, p))
@@ -2181,7 +2207,28 @@ def main():
         g, 'true' if g == default else 'false',
         '' if datas[g]['benches'] else ' title="no matched configurations"', e(GT_LABEL[g])) for g in GT_ORDER)
     stamp = dt.datetime.now().strftime('%Y%m%d_%H%M%S')
+    accel = {k: '' for k in ('accel_link', 'accel_panel', 'accel_css')}
+    accel['accel_js'] = '  function drawAccel() {}'
+    tab_names = ['report', 'trace', 'profile', 'simulation']
+    if a.accelsim_db:
+        cmp_ = ra.Comparison(sys.modules[__name__], sims, version, load_sim(a.accelsim_db)[0],
+                             load_sim(a.accelsim_stock_db)[0] if a.accelsim_stock_db else None)
+        parts, adata = [], {}
+        for g in GT_ORDER:
+            body, adata[g] = ra.tab(cmp_, gts[g][0], g)
+            parts.append('<div class="gtv" data-gt="%s">%s</div>' % (g, body))
+        accel = {
+            'accel_link': '  <a href="#accelsim" data-tab="accelsim">Report (vs. Accel-Sim)</a>\n',
+            'accel_panel': '<main class="panel" id="panel-accelsim" hidden>\n<header class="report-head">'
+                           '<div><h1>MGPUSim and Accel-Sim 2.0 vs H100 hardware</h1><p class="muted">Accel-Sim results from '
+                           '%s</p></div>{{switches}}</header>\n%s</main>\n' % (
+                               ', '.join('<code>%s</code>' % e(os.path.basename(p))
+                                         for p in (a.accelsim_db, a.accelsim_stock_db) if p), ''.join(parts)),
+            'accel_css': ra.CSS,
+            'accel_js': ra.JS.replace('{{accel_data}}', json.dumps(adata, separators=(',', ':')).replace('</', '<\\/'))}
+        tab_names.insert(1, 'accelsim')
     vals = {
+        **accel, 'switches': SWITCHES, 'tab_names': json.dumps(tab_names),
         'trace_style': t_style, 'trace_main': t_main, 'trace_script': t_script,
         'n_traced': num(t_tot['ok']), 'report': ''.join(rep_parts),
         'data': '{%s}' % ','.join(js_parts), 'gdata': '{%s}' % ','.join(gjs_parts),

@@ -122,6 +122,24 @@ class Selection(unittest.TestCase):
                 self.assertEqual(len(rows), 187)
                 self.assertTrue(all(r["parameters"]["vector_add_warmup"] == "true" for r in rows))
 
+    def test_instruction_fetch_layout(self):
+        name = "instruction_fetch_layout"
+        expected = {(shift, groups) for shift in (0, 64, 128, 256, 508, 512, 516, 768)
+                    for groups in (1, 16)}
+        with patch.dict("os.environ", GPUBENCH_ARCH="gfx942", GPUBENCH_TIMER="wave-clock"):
+            rows = plan("--benchmark", name)
+            self.assertEqual(plan("--benchmark", name, "--mi300x-compact"), rows)
+            self.assertEqual(len(rows), len(expected))
+            for i, row in enumerate(rows, 1):
+                self.assertEqual(row["case"], i)
+                self.assertEqual(row["axis"], "shift_bytes")
+                params = row["parameters"].copy()
+                expected.remove((row["x"], params.pop("workgroups")))
+                self.assertEqual(params, dict(waves_per_group=4, launch_count=2,
+                                              vector_add_warmup="false"))
+        with patch.dict("os.environ", GPUBENCH_ARCH="gfx950"):
+            self.assertFalse(any(row["benchmark"] == name for row in plan("--tier", "1")))
+
     def test_store_ack_latency(self):
         name = "store_ack_latency"
         expected = {(k, w, offset) for k in (1, 2, 4, 8, 16, 32, 64)

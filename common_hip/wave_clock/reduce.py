@@ -44,6 +44,20 @@ def read_run(output, run, case, checked):
                 records[0]['grid'] != [case['x'] * size, 1, 1]):
             raise ValueError('unexpected empty-kernel dispatch or geometry')
         verify_stream(root, params['stream_index'], *next(iter(queues)))
+    if case['benchmark'] == 'instruction_fetch_layout':
+        params = case['parameters']
+        symbol = f"instruction_fetch_layout_{case['x']}"
+        warmers, pair = records[:-2], records[-2:]
+        if (case['axis'] != 'shift_bytes' or params['launch_count'] != 2 or
+                params['waves_per_group'] != 4 or params['workgroups'] not in (1, 16) or
+                bool(warmers) != (params['vector_add_warmup'] == 'true') or
+                any(r['kernel'].partition('(')[0] != 'bench_warmer_kernel' for r in warmers) or
+                len(pair) != 2 or pair[0]['queue'] != pair[1]['queue'] or
+                amd.identity(pair[0]) != amd.identity(pair[1]) or
+                any(r['kernel_symbol'] != symbol or r['gpu_arch'] != 'gfx942' or
+                    r['workgroup'] != [256, 1, 1] or
+                    r['grid'] != [256 * params['workgroups'], 1, 1] for r in pair)):
+            raise ValueError('unexpected instruction-fetch layout dispatch pair')
     if case['benchmark'] == 'memory_bandwidth':
         if not any(r['kernel_symbol'].startswith('__amd_rocclr_copyBuffer') for r in records):
             raise ValueError('missing ROCclr device-to-device dispatch')

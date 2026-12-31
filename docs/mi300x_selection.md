@@ -11,13 +11,14 @@ The last two columns include the optional cache-line panel.
 
 | Target and timer | Compact | Full | Compact with panel | Full with panel |
 | --- | ---: | ---: | ---: | ---: |
-| MI300X wave-clock, default | 34,753 | 41,170 | 42,990 | 61,170 |
-| MI300X wave-clock, Vector Add warmup enabled | 34,379 | 40,796 | 42,616 | 60,796 |
-| MI300X with rocprofv3 | 34,566 | 40,983 | 42,803 | 60,983 |
+| MI300X wave-clock, default | 34,769 | 41,186 | 43,006 | 61,186 |
+| MI300X wave-clock, Vector Add warmup enabled | 34,395 | 40,812 | 42,632 | 60,812 |
+| MI300X with rocprofv3 | 34,582 | 40,999 | 42,819 | 60,999 |
 | MI355X with either timer | 34,468 | 40,885 | 42,705 | 60,885 |
 
 Both MI300X plans include the 98 [Store Ack Latency](../tier1/store_ack_latency/hip/README.md)
-configurations. This workload targets gfx942 only.
+configurations and 16 [Instruction Fetch Layout](../tier1/instruction_fetch_layout/hip/README.md)
+configurations. Both workloads target gfx942 only.
 
 The default MI300X wave-clock plan pairs each of 187 single-launch
 Empty Kernel geometries on streams 2 and 4. With `--vector-add-warmup true`

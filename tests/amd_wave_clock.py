@@ -90,6 +90,34 @@ class WaveClock(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'expected stream'):
                 reduce(self.root)
 
+    def test_layout_requires_the_planned_pair_on_one_queue(self):
+        name = 'instruction_fetch_layout_512'
+        one, other = self.image(name, b'one'), self.image(name, b'other')
+        path = self.campaign('instruction_fetch_layout',
+                             lambda rep: [(1, 1+rep, one), (20, 40-rep, one)])
+        case = dict(case=1, benchmark='instruction_fetch_layout', axis='shift_bytes', x=512,
+                    parameters=dict(workgroups=16, waves_per_group=4, launch_count=2,
+                                    vector_add_warmup='false'))
+        plan = self.root/'plan.json'
+        plan.write_text(json.dumps([case]))
+        for trace in self.root.glob('*/clock_kernel_trace.csv'):
+            trace.write_text(trace.read_text().replace(',64,1,1,64,1,1,', ',4096,1,1,256,1,1,'))
+        reduce(self.root)
+        rows = [json.loads(line) for line in (self.root/'medians.jsonl').read_text().splitlines()]
+        self.assertEqual([(r['launch'], r['duration_ns']) for r in rows], [(1, 30), (2, 170)])
+        lines = path.read_text().splitlines(keepends=True)
+        for bad in ['', lines[-1].replace(',4096,', ',256,'),
+                    lines[-1].replace('2,2,3,', '2,2,4,'),
+                    lines[-1].replace(one, other).replace(hashlib.sha256(b'oneorig').hexdigest(),
+                                                         hashlib.sha256(b'otherorig').hexdigest())]:
+            path.write_text(''.join(lines[:-1]) + bad)
+            with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
+                reduce(self.root)
+        path.write_text(''.join(lines))
+        plan.write_text(json.dumps([dict(case, x=516)]))
+        with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
+            reduce(self.root)
+
     def test_refuse_previous_generator(self):
         self.generator = 'b'*64
         sha = self.image('step', b'old')

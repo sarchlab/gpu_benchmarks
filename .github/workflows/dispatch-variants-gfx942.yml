@@ -4,6 +4,8 @@ on:
     paths: &inputs
       - 'tier1/dispatch_variants/hip/**'
       - 'tier1/instruction_fetch_interference/hip/**'
+      - 'tier1/instruction_fetch_layout/hip/**'
+      - 'tests/instruction_fetch_layout_isa.py'
       - 'tier1/mfma_issue/hip/**'
       - 'tier2/shoc_stencil2d/hip/cpu_reference.h'
       - 'common_hip/**'
@@ -40,6 +42,7 @@ jobs:
           g++ -std=c++17 -fPIC -shared -pthread -Wl,-z,defs -Wall -Wextra \
             -I/opt/rocm/include common_hip/wave_clock/tool.cpp \
             -L/opt/rocm/lib -lhsa-runtime64 -lcrypto -o /tmp/wave-clock.so
+          make -C tier1/instruction_fetch_layout/hip PLATFORM=rocm GPUBENCH_ARCH=gfx942 all check-isa
           for name in altis_cfd altis_gups parboil_cutcp parboil_spmv rodinia_kmeans cuda_convolution_separable; do
             make -C "tier2/$name/hip" PLATFORM=rocm CFLAGS="-O3 -std=c++14 -pthread --offload-arch=gfx942 --offload-arch=gfx950"
           done

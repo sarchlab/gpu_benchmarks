@@ -118,6 +118,42 @@ class WaveClock(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
             reduce(self.root)
 
+    def test_layout_only_accepts_the_requested_vector_add_warmer(self):
+        name = 'instruction_fetch_layout'
+        target = self.image(name + '_64', b'body')
+        symbol = '_Z19bench_warmer_kernelPfyi'
+        warmer = self.image(symbol, b'warm')
+        label = 'bench_warmer_kernel(float*, unsigned long long, int)'
+        with patch.object(collect, 'demangle', return_value={symbol: label}):
+            path = self.campaign(name, lambda rep: [(1, 5, warmer), (8, 10+rep, target), (30, 33, target)])
+        for trace in self.root.glob('*/clock_kernel_trace.csv'):
+            with trace.open() as f:
+                rows = list(csv.DictReader(f))
+            for row in rows:
+                row['Workgroup_Size_X'] = 256
+                row['Grid_Size_X'] = 4096 * 256 if row['Kernel_Symbol'] == symbol else 256
+            with trace.open('w', newline='') as f:
+                writer = csv.DictWriter(f, collect.FIELDS)
+                writer.writeheader()
+                writer.writerows(rows)
+
+        plan = self.root/'plan.json'
+        params = dict(workgroups=1, waves_per_group=4, launch_count=2, vector_add_warmup='true')
+        case = dict(case=1, benchmark=name, axis='shift_bytes', x=64, parameters=params)
+        plan.write_text(json.dumps([case]))
+        reduce(self.root)
+        output = [json.loads(row) for row in (self.root/'medians.jsonl').read_text().splitlines()]
+        self.assertEqual([row['object_sha256'] for row in output], [warmer, target, target])
+        valid = path.read_text()
+        path.write_text(valid.replace(label, 'unexpected_copy()'))
+        with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
+            reduce(self.root)
+        path.write_text(valid)
+        params['vector_add_warmup'] = 'false'
+        plan.write_text(json.dumps([case]))
+        with self.assertRaisesRegex(ValueError, 'layout dispatch pair'):
+            reduce(self.root)
+
     def test_refuse_previous_generator(self):
         self.generator = 'b'*64
         sha = self.image('step', b'old')

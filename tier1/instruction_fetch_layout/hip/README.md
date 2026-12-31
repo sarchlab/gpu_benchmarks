@@ -13,7 +13,10 @@ instructions starts at offset `0x5ec + shift_bytes` in a 4 KiB region.
 A taken branch skips the padding. Each variant contains the same 2,496
 instruction bytes and the same register check. Each uses a separate entry
 in the same code object. The wave-clock prologue occupies space before the
-body and leaves those bytes at their original addresses.
+body and leaves those bytes at their original addresses. The entry stub
+and both clock probes lie at fixed offsets in the preceding 4 KiB region.
+Each wave executes code there on entry and again on exit. Including that
+region, shifts 0 and 64 touch two regions and the other shifts touch three.
 
 | Shift (B) | Placement of the setup and the eight-byte move to s19 |
 | ---: | --- |
@@ -86,9 +89,11 @@ The instrumented replay image SHA-256 was
 `1795a683c9067708839b565c61813456fb28d2f36eef0ec4cedc1c6a04b96109`.
 The common path from image address 0x2f00 up to the first matrix load at
 0x472c had 574 dynamic instructions. Unroll it, drop 57 control transfers
-and keep the remaining instructions in order. The test pins their byte
-digest before and after instrumentation. The checked-in assembly builds
-without hipBLASLt or its library binaries.
+and keep the remaining instructions in order. The test checks that the
+2,496-byte body has SHA-256
+`3915654d75e2de5086a80a07d4b4287777e2504e9f3aaf30812c872cd46662dd`
+before and after instrumentation. The checked-in assembly builds without
+hipBLASLt or its library binaries.
 
 The first 104 bytes of the argument segment carry the setup words in
 `instruction_fetch_layout.hip`, with null matrix pointers used only in

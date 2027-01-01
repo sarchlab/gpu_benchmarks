@@ -64,9 +64,9 @@ int main()
 {
     const std::string op = setting("operation", "read", {"read", "write"});
     const std::string policy = setting("cache_policy", "default", {"default", "device_scope"});
-    const uint32_t groups = std::stoul(setting("workgroups", "8",
+    const uint32_t groups = std::stoul(setting("workgroups", "32",
         {"1", "8", "32", "64", "96", "128", "160", "224", "256", "304"}));
-    const uint32_t mib = std::stoul(setting("working_set_mib", "24",
+    const uint32_t mib = std::stoul(setting("working_set_mib", "8",
         {"2", "4", "8", "16", "24", "32", "48", "64", "96", "128", "192", "256", "320", "384", "512"}));
     const uint32_t burst = std::stoul(setting("burst", "8", {"8", "32"}));
     const uint32_t passes = std::stoul(setting("passes", "1", {"1", "2", "4"}));

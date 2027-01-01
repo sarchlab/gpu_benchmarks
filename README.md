@@ -105,9 +105,9 @@ python3 scripts/collect_rocm.py --output dispatch-collection
 Use `GPUBENCH_ARCH=gfx942` for MI300X or `GPUBENCH_ARCH=gfx950` for
 MI355X. Rebuild from scratch for each target. MI355X hardware validation
 is pending. The [compact calibration set](docs/mi300x_selection.md) selects
-34,769 of 41,186 Tier 1 and 2 configurations for the default MI300X
-wave-clock run. MI300X with rocprofv3 selects 34,582 of 40,999.
-MI355X with either timer selects 34,468 of 40,885.
+32,373 of 38,186 Tier 1 and 2 configurations for the default MI300X
+wave-clock run. MI300X with rocprofv3 selects 32,186 of 37,999.
+MI355X with either timer selects 32,072 of 37,885.
 Pass `--full` for all declared configurations. Add `--include-cache-lines`
 for the separate cache-line stride sweeps. These counts cover the generic
 collector only. Of the 4,182 [MI300X Empty Kernel cases](tier1/empty_kernel/hip/README.md#mi300x-wave-clock-calibration),
@@ -521,7 +521,7 @@ The metric column names downstream quantities. See [measurement interpretation](
 | `xcd_line_handoff` | µs/dispatch | [Producer and consumer handoff](tier1/xcd_line_handoff/hip/README.md) with one, two or four writer workgroups per line, a separate-buffer control, and rotated 4 or 8 KiB chunks with read, write and in-place read/write consumers |
 | `wide_memory` | ns/round | [Matched gfx942 dword-vector reads and writes](tier1/wide_memory/hip/README.md) across five widths, lane strides and wave counts; [CUDA version](tier1/wide_memory/cuda/README.md) |
 | `store_ack_latency` | ns/dispatch | [Store burst size versus wave-clock span](tier1/store_ack_latency/hip/README.md) for one to seven waves writing disjoint 512 KiB buffers at two base offsets on MI300X |
-| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) from 2 to 512 MiB, across the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy; [CUDA version](tier1/memory_level_bandwidth/cuda/README.md) |
+| `memory_level_bandwidth` | µs/dispatch | [Streaming dwordx4 reads and writes](tier1/memory_level_bandwidth/hip/README.md) over 8, 128 and 320 MiB, for the L2, MALL and HBM capacities, with one workgroup per CU from 1 to 304 CUs and a device-scope (sc1) policy; [CUDA version](tier1/memory_level_bandwidth/cuda/README.md) |
 | `sustained_memory` | logical GB/s | [Single-CU packed dwordx4 bandwidth](tier1/sustained_memory/hip/README.md) across drain intervals, ring sizes and wave counts; [CUDA version](tier1/sustained_memory/cuda/README.md) |
 | `strided_store_arbitration` | µs/dispatch | [Private-line phase and workgroup placement](tier1/strided_store_arbitration/hip/README.md) on gfx942, with per-wave physical CU IDs and loop overlap |
 | `grouped_memory_access` | ns/group | [One-wave gfx942 load/store group timing](tier1/grouped_memory_access/hip/README.md) versus the number of instructions between waits; [CUDA version](tier1/grouped_memory_access/cuda/README.md) |

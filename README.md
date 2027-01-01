@@ -105,9 +105,9 @@ python3 scripts/collect_rocm.py --output dispatch-collection
 Use `GPUBENCH_ARCH=gfx942` for MI300X or `GPUBENCH_ARCH=gfx950` for
 MI355X. Rebuild from scratch for each target. MI355X hardware validation
 is pending. The [compact calibration set](docs/mi300x_selection.md) selects
-32,373 of 38,186 Tier 1 and 2 configurations for the default MI300X
-wave-clock run. MI300X with rocprofv3 selects 32,186 of 37,999.
-MI355X with either timer selects 32,072 of 37,885.
+31,938 of 38,186 Tier 1 and 2 configurations for the default MI300X
+wave-clock run. MI300X with rocprofv3 selects 31,751 of 37,999.
+MI355X with either timer selects 31,637 of 37,885.
 Pass `--full` for all declared configurations. Add `--include-cache-lines`
 for the separate cache-line stride sweeps. These counts cover the generic
 collector only. Of the 4,182 [MI300X Empty Kernel cases](tier1/empty_kernel/hip/README.md#mi300x-wave-clock-calibration),

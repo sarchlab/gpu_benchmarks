@@ -11,10 +11,10 @@ The last two columns include the optional cache-line panel.
 
 | Target and timer | Compact | Full | Compact with panel | Full with panel |
 | --- | ---: | ---: | ---: | ---: |
-| MI300X wave-clock, default | 32,373 | 38,186 | 40,610 | 58,186 |
-| MI300X wave-clock, Vector Add warmup enabled | 31,999 | 37,812 | 40,236 | 57,812 |
-| MI300X with rocprofv3 | 32,186 | 37,999 | 40,423 | 57,999 |
-| MI355X with either timer | 32,072 | 37,885 | 40,309 | 57,885 |
+| MI300X wave-clock, default | 31,938 | 38,186 | 40,175 | 58,186 |
+| MI300X wave-clock, Vector Add warmup enabled | 31,564 | 37,812 | 39,801 | 57,812 |
+| MI300X with rocprofv3 | 31,751 | 37,999 | 39,988 | 57,999 |
+| MI355X with either timer | 31,637 | 37,885 | 39,874 | 57,885 |
 
 Both MI300X plans include the 98 [Store Ack Latency](../tier1/store_ack_latency/hip/README.md)
 configurations and 16 [Instruction Fetch Layout](../tier1/instruction_fetch_layout/hip/README.md)
@@ -75,8 +75,8 @@ tile and placement passes retain their existing parameters.
 
 ## How the selection was made
 
-The two steps below omit 17,576 workloads across 17 benchmarks when the
-cache-line panel is included. The selection was checked against the
+The three steps below omit 18,011 workloads across 18 benchmarks when the
+cache-line panel is included. The first two were checked against the
 [MI300X v5.8.0 calibration](https://sarchlab-calibration-report.netlify.app/?run=mgpusim-mi300x-v5.8.0)
 at report revision 46688. The collector never reads simulator results or
 estimates missing measurements.
@@ -95,16 +95,23 @@ estimates missing measurements.
    within 5% for both hardware and simulator times in the historical data.
    The seven stress cases use one shared address, 4,096 blocks and 512
    operations per thread. The same grid retains 8 and 64 operations.
-   The [table](../cmd/gpubench/mi300x_deferred.json) lists the exact tuples
-   from this step. The first column of each tuple is its scaling parameter.
-   Exclusions use all workload dimensions, independent of case numbering,
-   repetition count and the vector-add warmup option.
+3. Omit 340 of 400 Mixbench and 95 of 111 remaining CUTCP configurations.
+   They repeat one result at a high simulation cost. Mixbench keeps 1, 8 and
+   64 MiB with every intensity and workgroup size. In the five-process
+   wave-clock reference, its time per MiB changes by at most 7% between
+   128 MiB and 4 GiB. CUTCP keeps 5,000 and 20,000 atoms with cutoffs of 8
+   and 12 on every lattice.
+
+The [table](../cmd/gpubench/mi300x_deferred.json) lists the exact tuples
+from steps 2 and 3. The first column of each tuple is its scaling parameter.
+Exclusions use all workload dimensions, independent of case numbering,
+repetition count and the vector-add warmup option.
 
 The Memory Level Bandwidth sweep was later reduced to
 [240 configurations](../tier1/memory_level_bandwidth/hip/README.md#parameters)
 in both plans, so it no longer appears in the table.
 
-Before that change, the historical comparison retained all 4,225 paired
+Before that change and step 3, the historical comparison retained all 4,225 paired
 workloads with a time ratio of at least 1.5 and all 7,858 unpaired configurations. A future hardware
 protocol may change those curves. Recheck the omitted points with a full
 sweep before carrying the selection to a new measurement protocol or GPU.

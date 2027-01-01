@@ -53,21 +53,36 @@ class Selection(unittest.TestCase):
         self.assertLess(normal.keys(), full.keys())
         self.assertLess(extended.keys(), full.keys())
         self.assertEqual(compact.keys(), normal.keys() & extended.keys())
-        self.assertEqual(len(normal) - len(compact), 5813)
+        self.assertEqual(len(normal) - len(compact), 6248)
         self.assertEqual(len(full) - len(normal), 20000)
         self.assertEqual(len(extended) - len(compact), 8237)
         removed = full.keys() - extended.keys()
-        self.assertEqual(len(removed), 17576)
-        # From the two v5.8.0 audit lists without Memory Level Bandwidth,
-        # independent of case numbers and ordering.
+        self.assertEqual(len(removed), 18011)
+        # From the two v5.8.0 audit lists without Memory Level Bandwidth, plus the
+        # shortened Mixbench and CUTCP sweeps. Independent of case numbers and
+        # ordering.
         fingerprint = hashlib.sha256("\n".join(sorted(removed)).encode()).hexdigest()
-        self.assertEqual(fingerprint, "7055237ac00ab3526aab39be4d2429d4e7355127fde333a05175bd29e0cedbff")
+        self.assertEqual(fingerprint, "96e34e8b8475558d1993d77a789fc9a586c6d3d926b5ff9725b8a2ea427d0631")
         counts = Counter(extended.values())
         self.assertEqual(counts["strided_read"], 13045)
         self.assertEqual(counts["strided_write"], 9710)
         self.assertEqual(counts["memory_level_bandwidth"], 240)
         self.assertEqual(counts["shared_mem_bandwidth"], 64)
-        self.assertEqual(counts["parboil_cutcp"], 111)
+        self.assertEqual(counts["mixbench"], 60)
+        self.assertEqual(counts["parboil_cutcp"], 16)
+
+    def test_shortened_sweeps(self):
+        for name, axis, kept in (
+            ("mixbench", "buffer_size_mb", {"buffer_size_mb": {1, 8, 64}}),
+            ("parboil_cutcp", "num_atoms", {"num_atoms": {5000, 20000}, "cutoff_radius": {8, 12}}),
+        ):
+            def chosen(row):
+                values = {**row["parameters"], axis: row["x"]}
+                return all(float(values[key]) in allowed for key, allowed in kept.items())
+            rows = plan("--benchmark", name)
+            compact = plan("--benchmark", name, "--mi300x-compact")
+            self.assertEqual([(r["x"], r["parameters"]) for r in compact],
+                             [(r["x"], r["parameters"]) for r in rows if chosen(r)])
 
     def test_full_cu_endpoint(self):
         for args in ([], ["--mi300x-compact"]):

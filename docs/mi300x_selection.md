@@ -11,10 +11,10 @@ The last two columns include the optional cache-line panel.
 
 | Target and timer | Compact | Full | Compact with panel | Full with panel |
 | --- | ---: | ---: | ---: | ---: |
-| MI300X wave-clock, default | 34,769 | 41,186 | 43,006 | 61,186 |
-| MI300X wave-clock, Vector Add warmup enabled | 34,395 | 40,812 | 42,632 | 60,812 |
-| MI300X with rocprofv3 | 34,582 | 40,999 | 42,819 | 60,999 |
-| MI355X with either timer | 34,468 | 40,885 | 42,705 | 60,885 |
+| MI300X wave-clock, default | 32,373 | 38,186 | 40,610 | 58,186 |
+| MI300X wave-clock, Vector Add warmup enabled | 31,999 | 37,812 | 40,236 | 57,812 |
+| MI300X with rocprofv3 | 32,186 | 37,999 | 40,423 | 57,999 |
+| MI355X with either timer | 32,072 | 37,885 | 40,309 | 57,885 |
 
 Both MI300X plans include the 98 [Store Ack Latency](../tier1/store_ack_latency/hip/README.md)
 configurations and 16 [Instruction Fetch Layout](../tier1/instruction_fetch_layout/hip/README.md)
@@ -35,7 +35,7 @@ offers one workgroup per CU at its largest grid. For `GPUBENCH_ARCH=gfx950`
 the calibration plan uses 256 workgroups at that point instead of the
 MI300X value of 304. The substitution follows compact selection and case
 filtering. The standalone `--benchmark memory_level_bandwidth` plan keeps
-2,636 compact or 3,240 full configurations and the same case numbers.
+its 240 configurations and the same case numbers on both targets.
 The parameters record the actual group count.
 
 These counts cover the hardware collector at this revision. The MGPUSim
@@ -75,7 +75,7 @@ tile and placement passes retain their existing parameters.
 
 ## How the selection was made
 
-The two steps below omit 18,180 workloads across 18 benchmarks when the
+The two steps below omit 17,576 workloads across 17 benchmarks when the
 cache-line panel is included. The selection was checked against the
 [MI300X v5.8.0 calibration](https://sarchlab-calibration-report.netlify.app/?run=mgpusim-mi300x-v5.8.0)
 at report revision 46688. The collector never reads simulator results or
@@ -90,7 +90,7 @@ estimates missing measurements.
    around each multiple of 32. Six strides already occur in the byte panel,
    so the two panels share 480 measurements. The exporter matches them
    by physical parameters.
-2. Omit 2,361 individual interior points and seven atomic stress cases.
+2. Omit 1,757 individual interior points and seven atomic stress cases.
    For each interior point, interpolation from the retained neighbors was
    within 5% for both hardware and simulator times in the historical data.
    The seven stress cases use one shared address, 4,096 blocks and 512
@@ -100,8 +100,12 @@ estimates missing measurements.
    Exclusions use all workload dimensions, independent of case numbering,
    repetition count and the vector-add warmup option.
 
-The historical comparison retained all 4,225 paired workloads with a time
-ratio of at least 1.5 and all 7,858 unpaired configurations. A future hardware
+The Memory Level Bandwidth sweep was later reduced to
+[240 configurations](../tier1/memory_level_bandwidth/hip/README.md#parameters)
+in both plans, so it no longer appears in the table.
+
+Before that change, the historical comparison retained all 4,225 paired
+workloads with a time ratio of at least 1.5 and all 7,858 unpaired configurations. A future hardware
 protocol may change those curves. Recheck the omitted points with a full
 sweep before carrying the selection to a new measurement protocol or GPU.
 The extra `shared_mem_bandwidth` case in the current hardware manifest

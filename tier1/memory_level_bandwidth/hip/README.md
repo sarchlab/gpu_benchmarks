@@ -1,11 +1,11 @@
 # Memory-level bandwidth on MI300X and MI355X
 
-This benchmark sweeps logical read and write bandwidth across working sets
-chosen to straddle the expected cache-capacity transitions of MI300X (L2,
-MALL, HBM), at launched CU counts from 1 to 304 on MI300X and 1 to 256
-on MI355X. The hardware observations below are for MI300X. MI355X
-validation is pending. Which level serves a
-configuration depends on the configuration, not on the working set alone:
+This benchmark measures logical read and write bandwidth with one working set
+in each expected capacity range of MI300X (L2, MALL, HBM), at launched CU
+counts from 1 to 304 on MI300X and 1 to 256 on MI355X. The hardware
+observations below are for MI300X. MI355X validation is pending. Which level
+serves a configuration depends on the configuration, not on the working set
+alone:
 
 - L2 attribution comes from measured hit rates (see the counter check). The
   transitions are not sharp: at 32 MiB, reads hit L2 88% of the time with 8
@@ -69,22 +69,40 @@ after both buffers.
 
 | Parameter | Values | Meaning |
 |---|---|---|
-| `passes` (scaling) | 1, 2, 4 | Passes in one dispatch; each pass is `k` sweeps |
+| `passes` (scaling) | 1, 4 | Passes in one dispatch; each pass is `k` sweeps |
 | `operation` | read, write | dwordx4 loads or stores |
 | `cache_policy` | default, device_scope | Payload accesses without cache bits, or with `sc1` |
-| `workgroups` | 1, 8, 32, 64, 96, 128, 160, 224, 304 (256 on gfx950) | Active CUs |
-| `working_set_mib` | 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 320, 384, 512 | Total bytes swept by all waves |
+| `workgroups` | 1, 32, 64, 128, 304 (256 on gfx950) | Active CUs |
+| `working_set_mib` | 8 (L2), 128 (MALL), 320 (HBM) | Total bytes swept by all waves |
 | `burst` | 8, 32 | Instructions between `vmcnt(0)` waits |
 
 One pass is `k = ceil(128 MiB / W)` sweeps, so every pass moves at least
-128 MiB in total and `t(4) − t(2)` stays well above launch noise even at L2
+128 MiB in total and `t(4) − t(1)` stays well above launch noise even at L2
 bandwidth. The kernel receives `sweeps = passes × k`. The output reports
 `sweeps_per_pass` (k), `sweeps` and `payload_bytes_moved` (`sweeps × W`).
 
-Every combination is valid: at 2 MiB and 304 workgroups each wave still owns
-at least one slab. The full calibration plan has 3,240 configurations
-on either device. The [compact plan](../../../docs/mi300x_selection.md)
-keeps 2,636 of them. The runner rejects grids exceeding the CU count.
+The compact and full calibration plans both have all 240 configurations, on
+either device. The runner rejects grids exceeding the CU count.
+
+Earlier plans swept 15 working sets from 2 to 512 MiB, nine workgroup counts
+and three pass counts, 3,240 configurations in total. The program still accepts
+those values (workgroups 8, 96, 160 and 224, passes 2, and working sets 2, 4,
+16, 24, 32, 48, 64, 96, 192, 256, 384 and 512 MiB) through `BENCH_PARAM_*`,
+for example to locate the transition between two levels.
+
+One working set per level is enough for its bandwidth. On an MI300X VF (five
+processes per configuration, 1680 MHz limits), bandwidth over the 40
+combinations of the other parameters differed from the chosen set by:
+
+| Level | Chosen | Other | Median | 90th percentile |
+|---|---:|---:|---:|---:|
+| L2 | 8 MiB | 4 MiB | 1.4% | 20.7% |
+| MALL | 128 MiB | 64 MiB | 1.0% | 5.2% |
+| HBM | 320 MiB | 384 MiB | 0.9% | 3.3% |
+| HBM | 320 MiB | 512 MiB | 1.7% | 5.2% |
+
+L2 has the largest differences. One workgroup uses a single 4 MiB L2, so its
+reads hit at 4 MiB and miss at 8 MiB.
 
 When `vector_add_warmup` is on, the suite's vector-add warmer runs before the
 timed dispatch. It is intended to raise the clock and evict prior data, so that
@@ -94,24 +112,24 @@ The timed bracket contains only the kernel launch.
 ## Analysis
 
 When the warmer runs, pass 1 is intended to include a cold fill. A marginal
-logical bandwidth comes from the difference between 4 and 2 passes:
+logical bandwidth comes from the difference between 4 passes and 1 pass:
 
 ```
-BW = k × W × (4 − 2) / (t(4) − t(2))
+BW = k × W × (4 − 1) / (t(4) − t(1))
 ```
 
 where `W` is the working set in bytes, `k` is the sweeps per pass and `t(n)`
 is the kernel time for `n` passes. The bytes are instruction payload, counted
 whether they hit or miss. The difference cancels costs common to both runs,
 such as the launch and any initial transient (a cold first pass), only to the
-extent that those costs are equal in the 2-pass and 4-pass runs. Two
+extent that those costs are equal in the 1-pass and 4-pass runs. Two
 differences are not cancelled exactly. The `sweeps × slabs` instructions per
 wave need not divide by `burst`, so the guarded tail after the last full tile
-can differ in length between 2 and 4 passes. And write-back of dirty lines
+can differ in length between 1 and 4 passes. And write-back of dirty lines
 after the last store is not verified to cost the same in both runs; any
 write-back that outlasts the kernel is outside the measured time.
 
-The working sets span these capacities:
+The working sets fall in these capacities:
 
 | Level | Capacity | Notes |
 |---|---|---|
@@ -120,7 +138,7 @@ The working sets span these capacities:
 | MALL (Infinity Cache) | 256 MiB | Shared by all XCDs |
 | HBM | | Beyond 256 MiB |
 
-These levels are what the sizes were chosen to straddle, not something this
+These levels are what the sizes were chosen for, not something this
 benchmark measures. Where each knee falls depends on placement, replacement
 and address interleaving.
 
@@ -152,8 +170,8 @@ as that level's.
 
 ## Clock
 
-The reference campaign (7 repetitions of all 3240 configurations, through
-`scripts/collect_rocm.py`) held the GFX clock limits at 1680/1680 MHz
+The first reference campaign (7 repetitions of the earlier 3,240
+configurations, through `scripts/collect_rocm.py`) held the GFX clock limits at 1680/1680 MHz
 throughout. Its 5-second clock samples, 1719 of them across eight GFX
 domains, read 136 to 1391 MHz (median 798) and never reached the 1680 MHz cap.
 The kernels last microseconds to milliseconds, so the samples most likely
@@ -169,7 +187,7 @@ Clean the build before changing architectures.
 ```bash
 make PLATFORM=rocm
 BENCH_PARAM_operation=read BENCH_PARAM_cache_policy=device_scope \
-BENCH_PARAM_workgroups=304 BENCH_PARAM_working_set_mib=512 \
+BENCH_PARAM_workgroups=304 BENCH_PARAM_working_set_mib=320 \
 BENCH_PARAM_burst=32 BENCH_PARAM_passes=4 ./memory_level_bandwidth
 ```
 

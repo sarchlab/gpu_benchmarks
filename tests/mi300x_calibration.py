@@ -53,26 +53,30 @@ class Selection(unittest.TestCase):
         self.assertLess(normal.keys(), full.keys())
         self.assertLess(extended.keys(), full.keys())
         self.assertEqual(compact.keys(), normal.keys() & extended.keys())
-        self.assertEqual(len(normal) - len(compact), 6417)
+        self.assertEqual(len(normal) - len(compact), 5813)
         self.assertEqual(len(full) - len(normal), 20000)
         self.assertEqual(len(extended) - len(compact), 8237)
         removed = full.keys() - extended.keys()
-        self.assertEqual(len(removed), 18180)
-        # From the two v5.8.0 audit lists, independent of case numbers and ordering.
+        self.assertEqual(len(removed), 17576)
+        # From the two v5.8.0 audit lists without Memory Level Bandwidth,
+        # independent of case numbers and ordering.
         fingerprint = hashlib.sha256("\n".join(sorted(removed)).encode()).hexdigest()
-        self.assertEqual(fingerprint, "0e57dea0d739b10e7b7efb12a0f2a65f85d4e2f19b6cdddb6fdb6ebb8f27d3df")
+        self.assertEqual(fingerprint, "7055237ac00ab3526aab39be4d2429d4e7355127fde333a05175bd29e0cedbff")
         counts = Counter(extended.values())
         self.assertEqual(counts["strided_read"], 13045)
         self.assertEqual(counts["strided_write"], 9710)
-        self.assertEqual(counts["memory_level_bandwidth"], 2636)
+        self.assertEqual(counts["memory_level_bandwidth"], 240)
         self.assertEqual(counts["shared_mem_bandwidth"], 64)
         self.assertEqual(counts["parboil_cutcp"], 111)
 
     def test_full_cu_endpoint(self):
-        for args, count in (([], 3240), (["--mi300x-compact"], 2636)):
+        for args in ([], ["--mi300x-compact"]):
             with patch.dict("os.environ", GPUBENCH_ARCH="gfx942"):
                 expected = plan("--benchmark", "memory_level_bandwidth", *args)
-            self.assertEqual(len(expected), count)
+            self.assertEqual(len(expected), 240)
+            # The bandwidth is the slope over passes, so both counts must stay.
+            self.assertEqual({r["x"] for r in expected}, {1, 4})
+            self.assertEqual({r["parameters"]["working_set_mib"] for r in expected}, {8, 128, 320})
             affected = [r for r in expected if r["parameters"]["workgroups"] == 304]
             self.assertTrue(affected)
             for row in affected:
